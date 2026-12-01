@@ -1,0 +1,5 @@
+[env]
+# ts-rs writes generated TypeScript here (relative to the repo root).
+TS_RS_EXPORT_DIR = { value = "web/src/api/generated", relative = true }
+# i64 ids fit in a JS number for our data sizes.
+TS_RS_LARGE_INT = "number"

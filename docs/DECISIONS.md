@@ -119,3 +119,13 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 **Status:** Accepted (2026-12-01)
 
 **Decision.** `unsafe` and the `windows` crate live only in `spiderred-winnet/src/ffi/`. Each `unsafe` block carries a `// SAFETY:` comment. Every other crate uses `#![forbid(unsafe_code)]`. `spiderred-server` receives the OS layer as `Arc<dyn NetSource>` and never imports `spiderred-winnet`.
+
+---
+
+## ADR-013: Time with `jiff`, not `chrono`
+
+**Status:** Accepted (2026-12-01)
+
+**Context.** `cargo deny` flags `chrono` as unmaintained (RUSTSEC-2026-0543, no safe upgrade). `ts-rs` can export `jiff` types to TypeScript.
+
+**Decision.** Use `jiff::Timestamp` for instants in code. SQLite stores integer Unix milliseconds. The wire format is RFC 3339 (`jiff` serde default). `chrono` is not a dependency of our crates. Because the `cargo deny` graph also shows `chrono` through `ts-rs` dev-only code, check that `cargo deny check` stays green after each `ts-rs` upgrade.

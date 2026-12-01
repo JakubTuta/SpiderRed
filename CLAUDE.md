@@ -74,7 +74,7 @@ web/                               React app.
 - Modules: `foo.rs` plus `foo/` directory. Never `mod.rs`.
 - Docs: every crate starts with `//!`; every `pub` item has `///`.
 - Newtypes for identifiers and MACs (`DeviceId`, `MacAddress`). No bare `String` or `i64` for domain ids.
-- Time: `chrono::DateTime<Utc>` in code, integer Unix milliseconds in SQLite, RFC 3339 strings on the wire.
+- Time: `jiff::Timestamp` in code, integer Unix milliseconds in SQLite, RFC 3339 strings on the wire.
 - Async shutdown: pass a `tokio_util::sync::CancellationToken`; every long task selects on it.
 - Tests:
   - Unit tests in the same file under `#[cfg(test)] mod tests`.
