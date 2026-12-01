@@ -1,0 +1,34 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Node / bun
+node_modules/
+web/dist/
+web/.vite/
+*.tsbuildinfo
+coverage/
+
+# Tauri
+apps/desktop/gen/schemas/
+
+# Local data
+*.db
+*.db-shm
+*.db-wal
+
+# Editors / OS
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.*
+!.env.example
+
+# Claude local
+.claude/settings.local.json
