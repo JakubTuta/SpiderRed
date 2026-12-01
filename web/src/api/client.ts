@@ -1,0 +1,68 @@
+import type { ConnectionList } from './generated/ConnectionList'
+import type { Device } from './generated/Device'
+import type { DeviceList } from './generated/DeviceList'
+import type { NetworkSummary } from './generated/NetworkSummary'
+import type { Problem } from './generated/Problem'
+import type { UpdateDeviceRequest } from './generated/UpdateDeviceRequest'
+import { getApiBaseUrl } from './base-url'
+
+/** The backend answered with an error, or could not be reached. */
+export class ApiError extends Error {
+  /** HTTP status, or `0` when the backend could not be reached. */
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+const UNREACHABLE = "SpiderRed's background service is not answering. Please try again in a moment."
+const GENERIC = 'Something went wrong. Please try again.'
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`${await getApiBaseUrl()}${path}`, init)
+  } catch {
+    throw new ApiError(0, UNREACHABLE)
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, await problemMessage(response))
+  }
+  // The backend is our own and its types are generated from the Rust definitions.
+  return (await response.json()) as T
+}
+
+/** Reads the user-facing sentence of a problem+json body, or a generic one. */
+async function problemMessage(response: Response): Promise<string> {
+  try {
+    const problem = (await response.json()) as Partial<Problem>
+    return typeof problem.detail === 'string' && problem.detail !== '' ? problem.detail : GENERIC
+  } catch {
+    return GENERIC
+  }
+}
+
+export function getNetwork(): Promise<NetworkSummary> {
+  return request('/api/v1/network')
+}
+
+export async function getDevices(): Promise<Device[]> {
+  return (await request<DeviceList>('/api/v1/devices')).items
+}
+
+export async function getConnections(): Promise<ConnectionList['items']> {
+  return (await request<ConnectionList>('/api/v1/connections')).items
+}
+
+/** Sets a device's name, or removes it when `name` is `null`. */
+export function renameDevice(id: number, name: string | null): Promise<Device> {
+  const body: UpdateDeviceRequest = { name }
+  return request(`/api/v1/devices/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}

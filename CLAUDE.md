@@ -111,7 +111,7 @@ web/                               React app.
 - **Server state only through TanStack Query hooks** in `features/*/`. No `fetch` inside components. Query keys come from `api/query-keys.ts`.
 - Local UI state with `useState`/`useReducer`. No global state library without an ADR.
 - React Compiler is on: do not write `useMemo`/`useCallback`/`React.memo` by hand unless a profiler shows a need, with a comment.
-- Styling: Tailwind classes only, merge with `cn()`. No CSS files except the Tailwind entry. shadcn components live in `components/ui/`; add or update them with the shadcn CLI, do not hand-edit.
+- Styling: Tailwind classes only, merge with `cn()`. No CSS files except the Tailwind entry. shadcn components live in `components/ui/`; add or update them with the shadcn CLI (`bunx --bun shadcn@latest add <name>`), do not hand-edit. Known CLI quirk: it may write `from "cn"`; the correct import is `from "@/lib/utils"`, fix it right after adding.
 - Every query-driven view renders **loading, empty and error** states. Each route has an error boundary.
 - Accessibility: use Radix/shadcn primitives, every control has an accessible name, everything is keyboard reachable, color is never the only signal.
 - Tests (Vitest + Testing Library + MSW): query by role or label, never by CSS class or test id unless nothing else works. Test behavior, not implementation.

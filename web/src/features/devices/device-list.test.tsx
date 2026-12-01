@@ -1,0 +1,91 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http } from 'msw'
+import { describe, expect, it } from 'vitest'
+
+import { api, fake, problem } from '@/test/handlers'
+import { renderWithProviders } from '@/test/render'
+import { server } from '@/test/server'
+
+import { DeviceList } from './device-list'
+
+describe('DeviceList', () => {
+  it('lists devices with plain-language status and badges', async () => {
+    renderWithProviders(<DeviceList />)
+
+    const router = (await screen.findByRole('heading', { name: 'Your router' })).closest('li')
+    expect(router).not.toBeNull()
+    expect(within(router as HTMLElement).getByText('Router')).toBeInTheDocument()
+    expect(within(router as HTMLElement).getByText('Online')).toBeInTheDocument()
+
+    const thisPc = screen.getByRole('heading', { name: 'This PC' }).closest('li') as HTMLElement
+    expect(
+      within(thisPc).getByText('This PC', { selector: '[data-slot="badge"]' }),
+    ).toBeInTheDocument()
+
+    const unnamed = screen
+      .getByRole('heading', { name: 'Unnamed device' })
+      .closest('li') as HTMLElement
+    expect(within(unnamed).getByText('Private address')).toBeInTheDocument()
+    expect(within(unnamed).getByText('Not seen right now')).toBeInTheDocument()
+    expect(within(unnamed).getByText(/last seen/)).toBeInTheDocument()
+  })
+
+  it('shows an empty state when nothing is known yet', async () => {
+    fake.devices = []
+    renderWithProviders(<DeviceList />)
+    expect(await screen.findByText('No devices yet')).toBeInTheDocument()
+  })
+
+  it('shows an error when the service does not answer', async () => {
+    server.use(http.get(api('/api/v1/devices'), () => problem(500, 'SpiderRed hit a problem.')))
+    renderWithProviders(<DeviceList />)
+    expect(await screen.findByText('SpiderRed hit a problem.')).toBeInTheDocument()
+  })
+
+  it('renames a device and shows the new name', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<DeviceList />)
+
+    await user.click(await screen.findByRole('button', { name: 'Rename Unnamed device' }))
+    const input = await screen.findByLabelText('Device name')
+    await user.type(input, 'Anna phone')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('heading', { name: 'Anna phone' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(fake.devices.find((d) => d.id === 3)?.userName).toBe('Anna phone')
+  })
+
+  it('removes a name again', async () => {
+    fake.devices = fake.devices.map((d) =>
+      d.id === 3 ? { ...d, userName: 'Old name', name: 'Old name' } : d,
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<DeviceList />)
+
+    await user.click(await screen.findByRole('button', { name: 'Rename Old name' }))
+    await user.click(await screen.findByRole('button', { name: 'Remove name' }))
+
+    expect(await screen.findByRole('heading', { name: 'Unnamed device' })).toBeInTheDocument()
+  })
+
+  it('explains why a name was refused', async () => {
+    server.use(
+      http.patch(api('/api/v1/devices/:id'), () =>
+        problem(422, 'Please use 64 characters or fewer.'),
+      ),
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<DeviceList />)
+
+    await user.click(await screen.findByRole('button', { name: 'Rename Unnamed device' }))
+    await user.type(await screen.findByLabelText('Device name'), 'x')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Please use 64 characters or fewer.')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+})

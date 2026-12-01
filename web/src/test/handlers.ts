@@ -1,0 +1,152 @@
+import { http, HttpResponse } from 'msw'
+
+import type { Connection } from '@/api/generated/Connection'
+import type { Device } from '@/api/generated/Device'
+import type { NetworkSummary } from '@/api/generated/NetworkSummary'
+import type { Problem } from '@/api/generated/Problem'
+
+/** Full URL of an API path as seen by the tests (see `VITE_API_BASE_URL` in vite.config.ts). */
+export function api(path: string): string {
+  return `http://api.test${path}`
+}
+
+export const connectedNetwork: NetworkSummary = {
+  connected: true,
+  adapterKind: 'ethernet',
+  adapterName: 'Ethernet',
+  adapterDescription: 'Realtek Gaming 2.5GbE Family Controller',
+  localIp: '192.168.18.110',
+  subnet: '192.168.18.0/24',
+  gatewayIp: '192.168.18.1',
+  dnsServers: ['192.168.18.1', '1.1.1.1'],
+  deviceCount: 3,
+  onlineDeviceCount: 2,
+}
+
+export const disconnectedNetwork: NetworkSummary = {
+  connected: false,
+  adapterKind: null,
+  adapterName: null,
+  adapterDescription: null,
+  localIp: null,
+  subnet: null,
+  gatewayIp: null,
+  dnsServers: [],
+  deviceCount: 0,
+  onlineDeviceCount: 0,
+}
+
+function device(overrides: Partial<Device> & Pick<Device, 'id' | 'mac' | 'name'>): Device {
+  return {
+    userName: null,
+    isRouter: false,
+    isThisPc: false,
+    usesPrivateAddress: false,
+    online: true,
+    ips: [],
+    firstSeen: '2026-12-01T10:00:00Z',
+    lastSeen: '2026-12-01T10:00:00Z',
+    ...overrides,
+  }
+}
+
+export function initialDevices(): Device[] {
+  return [
+    device({
+      id: 1,
+      mac: '54:db:a2:92:15:a0',
+      name: 'Your router',
+      isRouter: true,
+      ips: ['192.168.18.1'],
+    }),
+    device({
+      id: 2,
+      mac: '74:56:3c:e5:cb:be',
+      name: 'This PC',
+      isThisPc: true,
+      ips: ['192.168.18.110'],
+    }),
+    device({
+      id: 3,
+      mac: 'da:a1:19:00:00:01',
+      name: 'Unnamed device',
+      usesPrivateAddress: true,
+      online: false,
+      ips: ['192.168.18.105'],
+    }),
+  ]
+}
+
+export const sampleConnections: Connection[] = [
+  {
+    program: 'vivaldi',
+    processId: 8572,
+    localAddress: '192.168.18.110',
+    localPort: 1183,
+    remoteAddress: '44.255.220.134',
+    remotePort: 443,
+    remoteKind: 'internet',
+    remoteName: 'Internet',
+  },
+  {
+    program: 'vivaldi',
+    processId: 8572,
+    localAddress: '192.168.18.110',
+    localPort: 1431,
+    remoteAddress: '146.75.122.214',
+    remotePort: 443,
+    remoteKind: 'internet',
+    remoteName: 'Internet',
+  },
+  {
+    program: 'vivaldi',
+    processId: 8572,
+    localAddress: '192.168.18.110',
+    localPort: 1500,
+    remoteAddress: '192.168.18.1',
+    remotePort: 80,
+    remoteKind: 'device',
+    remoteName: 'Your router',
+  },
+]
+
+/** Mutable state behind the fake API, so a rename shows up in the next list request. */
+export const fake = {
+  network: connectedNetwork,
+  devices: initialDevices(),
+  connections: sampleConnections,
+}
+
+export function resetFake(): void {
+  fake.network = connectedNetwork
+  fake.devices = initialDevices()
+  fake.connections = sampleConnections
+}
+
+export function problem(status: number, detail: string): Response {
+  const body: Problem = { type: 'about:blank', title: 'Problem', status, detail }
+  return HttpResponse.json(body, {
+    status,
+    headers: { 'Content-Type': 'application/problem+json' },
+  })
+}
+
+export const handlers = [
+  http.get(api('/api/v1/network'), () => HttpResponse.json(fake.network)),
+  http.get(api('/api/v1/devices'), () => HttpResponse.json({ items: fake.devices })),
+  http.get(api('/api/v1/connections'), () => HttpResponse.json({ items: fake.connections })),
+  http.patch(api('/api/v1/devices/:id'), async ({ params, request }) => {
+    const body = (await request.json()) as { name: string | null }
+    const found = fake.devices.find((d) => String(d.id) === params.id)
+    if (!found) return problem(404, 'There is no device with this id.')
+    const updated: Device = {
+      ...found,
+      userName: body.name,
+      name:
+        body.name ??
+        (found.isRouter ? 'Your router' : found.isThisPc ? 'This PC' : 'Unnamed device'),
+    }
+    fake.devices = fake.devices.map((d) => (d.id === updated.id ? updated : d))
+    return HttpResponse.json(updated)
+  }),
+]

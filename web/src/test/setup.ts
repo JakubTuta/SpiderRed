@@ -1,0 +1,48 @@
+import '@testing-library/jest-dom/vitest'
+import { cleanup } from '@testing-library/react'
+import { afterAll, afterEach, beforeAll, vi } from 'vitest'
+
+import { FakeEventSource } from './fake-event-source'
+import { resetFake } from './handlers'
+import { server } from './server'
+
+/** Adds a browser feature that jsdom lacks. Does nothing if it already exists. */
+function polyfill(target: object, name: string, value: unknown): void {
+  if (!(name in target)) {
+    Object.defineProperty(target, name, { value, configurable: true, writable: true })
+  }
+}
+
+// jsdom lacks a few browser features that Radix UI relies on.
+class ResizeObserverStub {
+  observe = vi.fn()
+  unobserve = vi.fn()
+  disconnect = vi.fn()
+}
+vi.stubGlobal('ResizeObserver', ResizeObserverStub)
+vi.stubGlobal('EventSource', FakeEventSource)
+polyfill(window, 'matchMedia', (query: string) => ({
+  matches: false,
+  media: query,
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
+}))
+polyfill(Element.prototype, 'hasPointerCapture', () => false)
+polyfill(Element.prototype, 'setPointerCapture', vi.fn())
+polyfill(Element.prototype, 'releasePointerCapture', vi.fn())
+polyfill(Element.prototype, 'scrollIntoView', vi.fn())
+
+beforeAll(() => {
+  server.listen({ onUnhandledFrame: 'error' })
+})
+
+afterEach(() => {
+  cleanup()
+  server.resetHandlers()
+  resetFake()
+  FakeEventSource.instances.length = 0
+})
+
+afterAll(() => {
+  server.close()
+})
