@@ -66,6 +66,8 @@ print_stderr = "deny"
 dbg_macro = "deny"
 # foo.rs + foo/, never mod.rs
 mod_module_files = "deny"
+# every unsafe block explains why it is sound
+undocumented_unsafe_blocks = "deny"
 # Pedantic lints that add noise without value for this codebase
 module_name_repetitions = "allow"
 missing_errors_doc = "allow"

@@ -1,0 +1,45 @@
+//! [`WinNetSource`]: the Windows implementation of `NetSource`.
+
+use std::collections::HashMap;
+
+use spiderred_core::net_source::{
+    NetSource, NetSourceError, ProcessLabel, RawConnection, RawNeighbor, RawNetwork,
+};
+
+use crate::ffi::{adapters, neighbors, process, tcp};
+use crate::primary;
+
+/// Reads network state from the Windows IP Helper API. Stateless and cheap to create.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct WinNetSource;
+
+impl WinNetSource {
+    /// Creates a source.
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl NetSource for WinNetSource {
+    fn network(&self) -> Result<Option<RawNetwork>, NetSourceError> {
+        let all = adapters::list()?;
+        Ok(primary::select(&all).and_then(primary::to_raw_network))
+    }
+
+    fn neighbors(&self) -> Result<Vec<RawNeighbor>, NetSourceError> {
+        neighbors::list()
+    }
+
+    fn connections(&self) -> Result<Vec<RawConnection>, NetSourceError> {
+        let mut connections = tcp::list()?;
+        // One process lookup per process id per poll.
+        let mut labels: HashMap<u32, ProcessLabel> = HashMap::new();
+        for connection in &mut connections {
+            connection.process = labels
+                .entry(connection.pid)
+                .or_insert_with(|| process::label(connection.pid))
+                .clone();
+        }
+        Ok(connections)
+    }
+}
