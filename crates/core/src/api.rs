@@ -1,0 +1,241 @@
+//! Wire types of the HTTP API (`/api/v1`).
+//!
+//! Every type the UI receives or sends is defined here, once. TypeScript versions are generated
+//! into `web/src/api/generated/` by `bun run gen:types`. Never hand-write them.
+//!
+//! Conventions: camelCase JSON, RFC 3339 timestamps, list responses wrapped as `{ "items": [] }`.
+
+use jiff::Timestamp;
+use serde::{Deserialize, Deserializer, Serialize};
+use ts_rs::TS;
+
+/// Answer of `GET /api/v1/health`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Health {
+    /// Always `"ok"` when the server answers.
+    pub status: String,
+    /// Backend version.
+    pub version: String,
+    /// Seconds since the backend started.
+    pub uptime_secs: u64,
+}
+
+/// How this PC is connected to the network.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum AdapterKind {
+    /// Wireless (Wi-Fi).
+    Wifi,
+    /// Network cable.
+    Ethernet,
+    /// Anything else (VPN, mobile broadband, ...).
+    Other,
+}
+
+/// Answer of `GET /api/v1/network`: the network this PC is on right now.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NetworkSummary {
+    /// `false` when this PC has no usable network connection.
+    pub connected: bool,
+    /// Cable or Wi-Fi.
+    pub adapter_kind: Option<AdapterKind>,
+    /// Short adapter name, for example `Ethernet`.
+    pub adapter_name: Option<String>,
+    /// Longer adapter description, for example the chip name.
+    pub adapter_description: Option<String>,
+    /// This PC's address on the network (IPv4 preferred).
+    pub local_ip: Option<String>,
+    /// The network in CIDR form, for example `192.168.1.0/24`.
+    pub subnet: Option<String>,
+    /// The router's address.
+    pub gateway_ip: Option<String>,
+    /// DNS servers this PC uses.
+    pub dns_servers: Vec<String>,
+    /// Devices known on this network, online or not.
+    pub device_count: u32,
+    /// Devices seen right now.
+    pub online_device_count: u32,
+}
+
+/// A device on the local network.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "flat JSON flags are the clearest API shape"
+)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Device {
+    /// Stable identifier.
+    pub id: i64,
+    /// Hardware address, lowercase `aa:bb:cc:dd:ee:ff`.
+    pub mac: String,
+    /// Name to show: the user's name, else "Your router" / "This PC" / "Unnamed device".
+    pub name: String,
+    /// The name the user gave, if any.
+    pub user_name: Option<String>,
+    /// This device is the router.
+    pub is_router: bool,
+    /// This device is the PC running SpiderRed.
+    pub is_this_pc: bool,
+    /// The device uses a random ("private") hardware address, so it may show up as several devices.
+    pub uses_private_address: bool,
+    /// Seen on the network right now.
+    pub online: bool,
+    /// Current addresses (IPv4 first); last known ones when offline.
+    pub ips: Vec<String>,
+    /// When SpiderRed first saw it.
+    pub first_seen: Timestamp,
+    /// When it was last confirmed on the network (updated about once a minute).
+    pub last_seen: Timestamp,
+}
+
+/// Answer of `GET /api/v1/devices`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DeviceList {
+    /// All known devices, most relevant first.
+    pub items: Vec<Device>,
+}
+
+/// Body of `PATCH /api/v1/devices/{id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct UpdateDeviceRequest {
+    /// New name (trimmed, 1 to 64 characters), or `null` to remove the name. The key must be present.
+    #[serde(deserialize_with = "present_nullable")]
+    pub name: Option<String>,
+}
+
+/// Makes a nullable field required: a missing key is an error instead of silently `None`.
+fn present_nullable<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer)
+}
+
+/// Who is on the other end of a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RemoteKind {
+    /// This PC talking to itself over its network address.
+    ThisPc,
+    /// A known device on the local network.
+    Device,
+    /// An address on the local network that SpiderRed has no device for.
+    LocalUnknown,
+    /// A server on the internet.
+    Internet,
+}
+
+/// One active connection of a program on this PC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Connection {
+    /// Program name to show, for example `chrome`.
+    pub program: String,
+    /// Windows process id.
+    pub process_id: u32,
+    /// This PC's address.
+    pub local_address: String,
+    /// This PC's port.
+    pub local_port: u16,
+    /// The other side's address.
+    pub remote_address: String,
+    /// The other side's port.
+    pub remote_port: u16,
+    /// What the other side is.
+    pub remote_kind: RemoteKind,
+    /// Name to show for the other side: a device name, "This PC", or "Internet".
+    pub remote_name: String,
+}
+
+/// Answer of `GET /api/v1/connections`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ConnectionList {
+    /// Active connections.
+    pub items: Vec<Connection>,
+}
+
+/// Error body, RFC 9457 `application/problem+json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Problem {
+    /// URI reference identifying the problem type.
+    #[serde(rename = "type")]
+    #[ts(rename = "type")]
+    pub kind: String,
+    /// Short, human-readable summary.
+    pub title: String,
+    /// HTTP status code.
+    pub status: u16,
+    /// Explanation for the user. Never contains internal details.
+    pub detail: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn update_request_accepts_string_and_null() {
+        let named: UpdateDeviceRequest = serde_json::from_str(r#"{"name":"TV"}"#).expect("valid");
+        assert_eq!(named.name.as_deref(), Some("TV"));
+        let cleared: UpdateDeviceRequest = serde_json::from_str(r#"{"name":null}"#).expect("valid");
+        assert_eq!(cleared.name, None);
+    }
+
+    #[test]
+    fn update_request_rejects_missing_name_and_unknown_fields() {
+        assert!(serde_json::from_str::<UpdateDeviceRequest>("{}").is_err());
+        assert!(serde_json::from_str::<UpdateDeviceRequest>(r#"{"name":"a","mac":"x"}"#).is_err());
+    }
+
+    #[test]
+    fn problem_serializes_type_key() {
+        let problem = Problem {
+            kind: "about:blank".into(),
+            title: "Not found".into(),
+            status: 404,
+            detail: "No such device.".into(),
+        };
+        let json = serde_json::to_value(&problem).expect("serializable");
+        assert_eq!(json["type"], "about:blank");
+        assert_eq!(json["status"], 404);
+    }
+
+    #[test]
+    fn device_uses_camel_case_and_rfc3339() {
+        let device = Device {
+            id: 1,
+            mac: "aa:bb:cc:dd:ee:ff".into(),
+            name: "Your router".into(),
+            user_name: None,
+            is_router: true,
+            is_this_pc: false,
+            uses_private_address: false,
+            online: true,
+            ips: vec!["192.168.1.1".into()],
+            first_seen: Timestamp::from_millisecond(0).expect("valid"),
+            last_seen: Timestamp::from_millisecond(1_000).expect("valid"),
+        };
+        let json = serde_json::to_value(&device).expect("serializable");
+        assert_eq!(json["isRouter"], true);
+        assert_eq!(json["firstSeen"], "1970-01-01T00:00:00Z");
+        assert_eq!(json["lastSeen"], "1970-01-01T00:00:01Z");
+    }
+}

@@ -1,2 +1,15 @@
-//! SpiderRed core crate (skeleton).
+//! Pure domain model, API types and logic for `SpiderRed`.
+//!
+//! This crate performs no I/O. The operating system is reached only through the
+//! [`net_source::NetSource`] trait, which other crates implement.
 #![forbid(unsafe_code)]
+
+pub mod api;
+pub mod connections;
+pub mod devices;
+#[cfg(any(test, feature = "testing"))]
+pub mod fake;
+pub mod live;
+pub mod model;
+pub mod net_source;
+pub mod network;

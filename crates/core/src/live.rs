@@ -1,0 +1,98 @@
+//! The live view of the network, and detecting what changed between two views.
+
+use crate::api::{Connection, Device, NetworkSummary};
+
+/// Everything the UI shows, as of one poll.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LiveState {
+    /// Network summary.
+    pub network: NetworkSummary,
+    /// Known devices.
+    pub devices: Vec<Device>,
+    /// Active connections.
+    pub connections: Vec<Connection>,
+}
+
+/// A kind of data the UI can refetch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Resource {
+    /// `GET /api/v1/network`.
+    Network,
+    /// `GET /api/v1/devices`.
+    Devices,
+    /// `GET /api/v1/connections`.
+    Connections,
+}
+
+impl Resource {
+    /// Server-sent event name, `<resource>.changed`.
+    pub const fn event_name(self) -> &'static str {
+        match self {
+            Self::Network => "network.changed",
+            Self::Devices => "devices.changed",
+            Self::Connections => "connections.changed",
+        }
+    }
+}
+
+/// Which resources differ between two live states.
+pub fn changed_resources(previous: &LiveState, next: &LiveState) -> Vec<Resource> {
+    let mut changed = Vec::new();
+    if previous.network != next.network {
+        changed.push(Resource::Network);
+    }
+    if previous.devices != next.devices {
+        changed.push(Resource::Devices);
+    }
+    if previous.connections != next.connections {
+        changed.push(Resource::Connections);
+    }
+    changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::RemoteKind;
+
+    fn connection() -> Connection {
+        Connection {
+            program: "chrome".into(),
+            process_id: 1,
+            local_address: "192.168.1.2".into(),
+            local_port: 1000,
+            remote_address: "8.8.8.8".into(),
+            remote_port: 443,
+            remote_kind: RemoteKind::Internet,
+            remote_name: "Internet".into(),
+        }
+    }
+
+    #[test]
+    fn reports_nothing_when_equal() {
+        let state = LiveState::default();
+        assert!(changed_resources(&state, &state.clone()).is_empty());
+    }
+
+    #[test]
+    fn reports_only_resources_that_changed() {
+        let before = LiveState::default();
+        let mut after = before.clone();
+        after.connections.push(connection());
+        assert_eq!(
+            changed_resources(&before, &after),
+            vec![Resource::Connections]
+        );
+
+        after.network.connected = true;
+        assert_eq!(
+            changed_resources(&before, &after),
+            vec![Resource::Network, Resource::Connections]
+        );
+    }
+
+    #[test]
+    fn event_names_follow_convention() {
+        assert_eq!(Resource::Devices.event_name(), "devices.changed");
+    }
+}

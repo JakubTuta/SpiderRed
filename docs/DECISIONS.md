@@ -128,4 +128,4 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 **Context.** `cargo deny` flags `chrono` as unmaintained (RUSTSEC-2026-0543, no safe upgrade). `ts-rs` can export `jiff` types to TypeScript.
 
-**Decision.** Use `jiff::Timestamp` for instants in code. SQLite stores integer Unix milliseconds. The wire format is RFC 3339 (`jiff` serde default). `chrono` is not a dependency of our crates. Because the `cargo deny` graph also shows `chrono` through `ts-rs` dev-only code, check that `cargo deny check` stays green after each `ts-rs` upgrade.
+**Decision.** Use `jiff::Timestamp` for instants in code. SQLite stores integer Unix milliseconds. The wire format is RFC 3339 (`jiff` serde default). `chrono` is not in the dependency tree; keep it that way (`cargo tree -i chrono` must find nothing).

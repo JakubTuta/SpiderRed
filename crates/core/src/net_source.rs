@@ -1,0 +1,173 @@
+//! The boundary between SpiderRed and the operating system.
+//!
+//! `spiderred-winnet` implements [`NetSource`] with Windows APIs. Tests use
+//! [`crate::fake::FakeNetSource`]. All methods block, so async code must call them through
+//! `spawn_blocking`.
+
+use std::net::IpAddr;
+
+use crate::api::AdapterKind;
+use crate::model::MacAddress;
+
+/// Failure while reading from the operating system.
+#[derive(Debug, thiserror::Error)]
+pub enum NetSourceError {
+    /// A Windows API call returned an error code.
+    #[error("{operation} failed with Windows error code {code}")]
+    Os {
+        /// Name of the API that failed.
+        operation: &'static str,
+        /// Windows error code.
+        code: u32,
+    },
+    /// Any other failure.
+    #[error("{0}")]
+    Other(String),
+}
+
+/// Reads the network state of this PC.
+pub trait NetSource: Send + Sync {
+    /// The primary network connection, or `None` when this PC is offline.
+    fn network(&self) -> Result<Option<RawNetwork>, NetSourceError>;
+
+    /// Every entry of the neighbor (ARP / NDP) table, for all interfaces.
+    fn neighbors(&self) -> Result<Vec<RawNeighbor>, NetSourceError>;
+
+    /// Every TCP connection with its owning program.
+    fn connections(&self) -> Result<Vec<RawConnection>, NetSourceError>;
+}
+
+/// The primary network adapter and its configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawNetwork {
+    /// Windows interface index; neighbors are matched to it.
+    pub interface_index: u32,
+    /// Short name, for example `Ethernet`.
+    pub adapter_name: String,
+    /// Description, for example the chip name.
+    pub adapter_description: String,
+    /// Cable, Wi-Fi or other.
+    pub kind: AdapterKind,
+    /// Hardware address of the adapter.
+    pub mac: MacAddress,
+    /// Addresses assigned to this PC on the adapter.
+    pub local_ips: Vec<IpAddr>,
+    /// Prefix length (for example 24) of the first IPv4 address.
+    pub ipv4_prefix_len: Option<u8>,
+    /// Default gateways (the router).
+    pub gateways: Vec<IpAddr>,
+    /// DNS servers.
+    pub dns_servers: Vec<IpAddr>,
+}
+
+/// State of a neighbor-table entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NeighborState {
+    /// Address could not be resolved.
+    Unreachable,
+    /// Resolution in progress.
+    Incomplete,
+    /// Confirming reachability.
+    Probe,
+    /// Waiting before confirming reachability.
+    Delay,
+    /// Known, but not confirmed recently.
+    Stale,
+    /// Confirmed recently.
+    Reachable,
+    /// Entered by hand or by the system.
+    Permanent,
+}
+
+impl NeighborState {
+    /// The entry has a usable hardware address.
+    pub const fn is_usable(self) -> bool {
+        !matches!(self, Self::Unreachable | Self::Incomplete)
+    }
+
+    /// The device answered recently, so it is online now.
+    pub const fn is_confirmed(self) -> bool {
+        matches!(
+            self,
+            Self::Probe | Self::Delay | Self::Reachable | Self::Permanent
+        )
+    }
+}
+
+/// One entry of the neighbor table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawNeighbor {
+    /// Interface the neighbor was seen on.
+    pub interface_index: u32,
+    /// Its network address.
+    pub ip: IpAddr,
+    /// Its hardware address.
+    pub mac: MacAddress,
+    /// Entry state.
+    pub state: NeighborState,
+}
+
+/// TCP connection state (mirrors the Windows `MIB_TCP_STATE` values).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    missing_docs,
+    reason = "variant names are the standard TCP state names"
+)]
+pub enum TcpState {
+    Closed,
+    Listen,
+    SynSent,
+    SynReceived,
+    Established,
+    FinWait1,
+    FinWait2,
+    CloseWait,
+    Closing,
+    LastAck,
+    TimeWait,
+    DeleteTcb,
+}
+
+/// What we know about the program that owns a connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProcessLabel {
+    /// Program name without the `.exe` extension.
+    Named(String),
+    /// The Windows kernel itself (process id 4).
+    System,
+    /// Windows refused to tell us (needs administrator rights).
+    Protected,
+    /// The program ended before we could look it up.
+    Unknown,
+}
+
+impl ProcessLabel {
+    /// Plain-language name for the UI.
+    pub fn display_name(&self) -> String {
+        match self {
+            Self::Named(name) => name.clone(),
+            Self::System => "Windows system".to_owned(),
+            Self::Protected => "Protected program (needs admin)".to_owned(),
+            Self::Unknown => "Unknown program".to_owned(),
+        }
+    }
+}
+
+/// One TCP connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawConnection {
+    /// This PC's address.
+    pub local_ip: IpAddr,
+    /// This PC's port.
+    pub local_port: u16,
+    /// The other side's address.
+    pub remote_ip: IpAddr,
+    /// The other side's port.
+    pub remote_port: u16,
+    /// Connection state.
+    pub state: TcpState,
+    /// Owning process id.
+    pub pid: u32,
+    /// Owning program.
+    pub process: ProcessLabel,
+}

@@ -1,0 +1,395 @@
+//! Turns neighbor-table entries and stored devices into the device list.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap};
+use std::net::IpAddr;
+
+use jiff::Timestamp;
+
+use crate::api::Device;
+use crate::model::{DeviceId, IpScope, MacAddress, ip_scope};
+use crate::net_source::{RawNeighbor, RawNetwork};
+
+/// How many remembered addresses an offline device shows.
+const OFFLINE_IPS_SHOWN: usize = 4;
+
+/// A device seen in the neighbor table during one poll (or this PC itself).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sighting {
+    /// Hardware address, the device identity.
+    pub mac: MacAddress,
+    /// Addresses seen now, IPv4 first.
+    pub ips: Vec<IpAddr>,
+    /// Confirmed reachable now. `false` means only a stale table entry.
+    pub confirmed: bool,
+    /// This is the PC running SpiderRed.
+    pub is_this_pc: bool,
+}
+
+/// A remembered address of a stored device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredIp {
+    /// The address.
+    pub ip: IpAddr,
+    /// When it was last seen.
+    pub last_seen: Timestamp,
+}
+
+/// A device as saved in the database.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredDevice {
+    /// Database id.
+    pub id: DeviceId,
+    /// Hardware address.
+    pub mac: MacAddress,
+    /// Name given by the user.
+    pub user_name: Option<String>,
+    /// First sighting.
+    pub first_seen: Timestamp,
+    /// Last confirmed sighting.
+    pub last_seen: Timestamp,
+    /// Remembered addresses.
+    pub ips: Vec<StoredIp>,
+}
+
+/// Groups neighbor-table entries by hardware address and adds this PC.
+///
+/// Dropped: entries of other interfaces, unresolved entries, zero or multicast hardware
+/// addresses, and multicast, loopback or unspecified network addresses.
+pub fn sightings(net: &RawNetwork, neighbors: &[RawNeighbor]) -> Vec<Sighting> {
+    let mut by_mac: BTreeMap<MacAddress, Sighting> = BTreeMap::new();
+
+    if !net.mac.is_zero() {
+        by_mac.insert(
+            net.mac,
+            Sighting {
+                mac: net.mac,
+                ips: net.local_ips.clone(),
+                confirmed: true,
+                is_this_pc: true,
+            },
+        );
+    }
+
+    for neighbor in neighbors {
+        if neighbor.interface_index != net.interface_index
+            || !neighbor.state.is_usable()
+            || neighbor.mac.is_zero()
+            || neighbor.mac.is_multicast()
+            || !matches!(ip_scope(neighbor.ip), IpScope::Lan | IpScope::Internet)
+        {
+            continue;
+        }
+        let sighting = by_mac.entry(neighbor.mac).or_insert_with(|| Sighting {
+            mac: neighbor.mac,
+            ips: Vec::new(),
+            confirmed: false,
+            is_this_pc: false,
+        });
+        if !sighting.ips.contains(&neighbor.ip) {
+            sighting.ips.push(neighbor.ip);
+        }
+        sighting.confirmed |= neighbor.state.is_confirmed();
+    }
+
+    let mut result: Vec<Sighting> = by_mac.into_values().collect();
+    for sighting in &mut result {
+        sighting.ips.sort_by_key(|ip| (ip.is_ipv6(), *ip));
+    }
+    result
+}
+
+/// Builds the API device list from stored devices and what was seen in the last poll.
+///
+/// Order: router, this PC, online devices (by address), then offline devices (newest first).
+pub fn build_devices(
+    stored: &[StoredDevice],
+    sightings: &[Sighting],
+    net: Option<&RawNetwork>,
+) -> Vec<Device> {
+    let live: HashMap<MacAddress, &Sighting> = sightings.iter().map(|s| (s.mac, s)).collect();
+    let gateways: &[IpAddr] = net.map_or(&[], |n| n.gateways.as_slice());
+
+    let mut devices: Vec<Device> = stored
+        .iter()
+        .map(|device| {
+            let seen = live.get(&device.mac).copied();
+            let is_router = seen.is_some_and(|s| s.ips.iter().any(|ip| gateways.contains(ip)));
+            let is_this_pc = net.is_some_and(|n| n.mac == device.mac);
+            let ips = match seen {
+                Some(s) => s.ips.clone(),
+                None => remembered_ips(&device.ips),
+            };
+            Device {
+                id: device.id.0,
+                mac: device.mac.to_string(),
+                name: display_name(device.user_name.as_deref(), is_router, is_this_pc),
+                user_name: device.user_name.clone(),
+                is_router,
+                is_this_pc,
+                uses_private_address: device.mac.is_locally_administered(),
+                online: seen.is_some_and(|s| s.confirmed),
+                ips: ips.iter().map(ToString::to_string).collect(),
+                first_seen: device.first_seen,
+                last_seen: device.last_seen,
+            }
+        })
+        .collect();
+
+    devices.sort_by_cached_key(sort_key);
+    devices
+}
+
+/// Name precedence: the user's name, then "Your router", then "This PC", then "Unnamed device".
+pub fn display_name(user_name: Option<&str>, is_router: bool, is_this_pc: bool) -> String {
+    if let Some(name) = user_name {
+        name.to_owned()
+    } else if is_router {
+        "Your router".to_owned()
+    } else if is_this_pc {
+        "This PC".to_owned()
+    } else {
+        "Unnamed device".to_owned()
+    }
+}
+
+fn remembered_ips(ips: &[StoredIp]) -> Vec<IpAddr> {
+    let mut sorted: Vec<&StoredIp> = ips.iter().collect();
+    sorted.sort_by_key(|entry| (Reverse(entry.last_seen), entry.ip.is_ipv6(), entry.ip));
+    sorted
+        .into_iter()
+        .take(OFFLINE_IPS_SHOWN)
+        .map(|entry| entry.ip)
+        .collect()
+}
+
+/// Sort key: group, then address (online) or newest first (offline), then hardware address.
+fn sort_key(device: &Device) -> (u8, Reverse<Timestamp>, Vec<IpAddr>, String) {
+    let group = if device.is_router {
+        0
+    } else if device.is_this_pc {
+        1
+    } else if device.online {
+        2
+    } else {
+        3
+    };
+    let recency = if device.online {
+        Timestamp::MIN
+    } else {
+        device.last_seen
+    };
+    let addresses = device.ips.iter().filter_map(|ip| ip.parse().ok()).collect();
+    (group, Reverse(recency), addresses, device.mac.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::AdapterKind;
+    use crate::net_source::NeighborState;
+
+    const PC: MacAddress = MacAddress::new([0x00, 0x11, 0x22, 0x33, 0x44, 0x55]);
+    const ROUTER: MacAddress = MacAddress::new([0x10, 0x20, 0x30, 0x40, 0x50, 0x60]);
+    const PHONE: MacAddress = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x01]);
+
+    fn ip(text: &str) -> IpAddr {
+        text.parse().unwrap()
+    }
+
+    fn net() -> RawNetwork {
+        RawNetwork {
+            interface_index: 7,
+            adapter_name: "Ethernet".into(),
+            adapter_description: "Test".into(),
+            kind: AdapterKind::Ethernet,
+            mac: PC,
+            local_ips: vec![ip("192.168.1.57")],
+            ipv4_prefix_len: Some(24),
+            gateways: vec![ip("192.168.1.1")],
+            dns_servers: vec![],
+        }
+    }
+
+    fn neighbor(index: u32, address: &str, mac: MacAddress, state: NeighborState) -> RawNeighbor {
+        RawNeighbor {
+            interface_index: index,
+            ip: ip(address),
+            mac,
+            state,
+        }
+    }
+
+    fn ts(ms: i64) -> Timestamp {
+        Timestamp::from_millisecond(ms).unwrap()
+    }
+
+    fn stored(
+        id: i64,
+        mac: MacAddress,
+        name: Option<&str>,
+        last_seen: i64,
+        ips: &[&str],
+    ) -> StoredDevice {
+        StoredDevice {
+            id: DeviceId(id),
+            mac,
+            user_name: name.map(str::to_owned),
+            first_seen: ts(0),
+            last_seen: ts(last_seen),
+            ips: ips
+                .iter()
+                .map(|text| StoredIp {
+                    ip: ip(text),
+                    last_seen: ts(last_seen),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn groups_ipv4_and_ipv6_of_one_mac_into_one_sighting() {
+        let neighbors = [
+            neighbor(7, "fe80::1", ROUTER, NeighborState::Stale),
+            neighbor(7, "192.168.1.1", ROUTER, NeighborState::Reachable),
+        ];
+        let result = sightings(&net(), &neighbors);
+        let router = result.iter().find(|s| s.mac == ROUTER).unwrap();
+        assert_eq!(router.ips, vec![ip("192.168.1.1"), ip("fe80::1")]);
+        assert!(router.confirmed);
+    }
+
+    #[test]
+    fn stale_only_entries_are_not_confirmed() {
+        let neighbors = [neighbor(7, "192.168.1.20", PHONE, NeighborState::Stale)];
+        let result = sightings(&net(), &neighbors);
+        assert!(!result.iter().find(|s| s.mac == PHONE).unwrap().confirmed);
+    }
+
+    #[test]
+    fn drops_unusable_foreign_and_non_device_entries() {
+        let neighbors = [
+            neighbor(7, "192.168.1.30", PHONE, NeighborState::Incomplete),
+            neighbor(7, "192.168.1.31", PHONE, NeighborState::Unreachable),
+            neighbor(9, "172.20.0.2", PHONE, NeighborState::Reachable),
+            neighbor(
+                7,
+                "224.0.0.251",
+                MacAddress::new([1, 0, 0x5e, 0, 0, 0xfb]),
+                NeighborState::Permanent,
+            ),
+            neighbor(
+                7,
+                "192.168.1.255",
+                MacAddress::new([0xff; 6]),
+                NeighborState::Permanent,
+            ),
+            neighbor(
+                7,
+                "192.168.1.40",
+                MacAddress::new([0; 6]),
+                NeighborState::Reachable,
+            ),
+            neighbor(7, "239.255.255.250", PHONE, NeighborState::Permanent),
+        ];
+        let result = sightings(&net(), &neighbors);
+        assert_eq!(result.len(), 1, "only this PC remains: {result:?}");
+        assert!(result[0].is_this_pc);
+    }
+
+    #[test]
+    fn always_includes_this_pc_as_confirmed() {
+        let result = sightings(&net(), &[]);
+        assert_eq!(result.len(), 1);
+        assert!(result[0].is_this_pc && result[0].confirmed);
+        assert_eq!(result[0].ips, vec![ip("192.168.1.57")]);
+    }
+
+    #[test]
+    fn names_follow_precedence() {
+        assert_eq!(display_name(Some("Kitchen"), true, true), "Kitchen");
+        assert_eq!(display_name(None, true, true), "Your router");
+        assert_eq!(display_name(None, false, true), "This PC");
+        assert_eq!(display_name(None, false, false), "Unnamed device");
+    }
+
+    #[test]
+    fn marks_router_this_pc_private_address_and_orders_list() {
+        let network = net();
+        let seen = sightings(
+            &network,
+            &[
+                neighbor(7, "192.168.1.1", ROUTER, NeighborState::Reachable),
+                neighbor(7, "192.168.1.20", PHONE, NeighborState::Reachable),
+            ],
+        );
+        let rows = [
+            stored(1, PHONE, None, 50, &["192.168.1.20"]),
+            stored(2, ROUTER, None, 50, &["192.168.1.1"]),
+            stored(3, PC, None, 50, &["192.168.1.57"]),
+            stored(
+                4,
+                MacAddress::new([9, 9, 9, 9, 9, 9]),
+                Some("Old TV"),
+                10,
+                &["192.168.1.99"],
+            ),
+        ];
+        let devices = build_devices(&rows, &seen, Some(&network));
+        let names: Vec<&str> = devices.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["Your router", "This PC", "Unnamed device", "Old TV"]
+        );
+        assert!(devices[0].is_router && devices[0].online);
+        assert!(devices[1].is_this_pc);
+        assert!(devices[2].uses_private_address);
+        assert!(!devices[3].online);
+        assert_eq!(devices[3].ips, vec!["192.168.1.99".to_owned()]);
+    }
+
+    #[test]
+    fn stale_device_is_listed_but_offline() {
+        let network = net();
+        let seen = sightings(
+            &network,
+            &[neighbor(7, "192.168.1.20", PHONE, NeighborState::Stale)],
+        );
+        let devices = build_devices(
+            &[stored(1, PHONE, None, 5, &["192.168.1.20"])],
+            &seen,
+            Some(&network),
+        );
+        assert!(!devices[0].online);
+        assert_eq!(devices[0].ips, vec!["192.168.1.20".to_owned()]);
+    }
+
+    #[test]
+    fn offline_devices_show_newest_addresses_first_and_cap_at_four() {
+        let mut device = stored(1, PHONE, None, 100, &[]);
+        for (i, text) in ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5"]
+            .iter()
+            .enumerate()
+        {
+            device.ips.push(StoredIp {
+                ip: ip(text),
+                last_seen: ts(i64::try_from(i).unwrap()),
+            });
+        }
+        let devices = build_devices(&[device], &[], None);
+        assert_eq!(
+            devices[0].ips,
+            ["10.0.0.5", "10.0.0.4", "10.0.0.3", "10.0.0.2"]
+        );
+    }
+
+    #[test]
+    fn offline_devices_are_ordered_newest_first() {
+        let rows = [
+            stored(1, PHONE, None, 10, &[]),
+            stored(2, ROUTER, None, 90, &[]),
+        ];
+        let devices = build_devices(&rows, &[], None);
+        assert_eq!(devices[0].id, 2);
+    }
+}
