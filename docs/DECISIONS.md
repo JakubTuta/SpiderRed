@@ -1,0 +1,121 @@
+# Decisions (ADRs)
+
+Architecture Decision Records. One entry per decision. Append only: to change a decision, add a new ADR that supersedes the old one and mark the old one `Superseded by ADR-NNN`.
+
+Format: **Status** · **Context** · **Decision** · **Consequences**.
+
+---
+
+## ADR-001: Rust backend, React frontend, bun for the web toolchain
+
+**Status:** Accepted (2026-12-01)
+
+**Context.** The app needs low-level Windows APIs, low resource use and long-running reliability, plus a modern, accessible UI.
+
+**Decision.** Backend in Rust (edition 2024, pinned toolchain). Frontend in React 19 + TypeScript (Vite, TanStack Router and Query, Tailwind v4, shadcn/ui). Bun is the package manager and script runner; root `package.json` scripts are the task runner (no `just`/`make`).
+
+**Consequences.** Two toolchains. One command (`bun run check`) verifies both.
+
+---
+
+## ADR-002: Tauri v2 shell, with the backend reachable over HTTP + SSE on 127.0.0.1
+
+**Status:** Accepted (2026-12-01)
+
+**Context.** Users want a normal desktop app. Later the backend must run as a Windows Service (to read ETW with admin rights) while the UI stays unprivileged.
+
+**Decision.** The UI is a Tauri v2 app. The backend (`spiderred-server`, axum) exposes JSON over HTTP plus Server-Sent Events on loopback. In M0 it runs inside the Tauri process on a random port that the UI obtains through a Tauri command. A separate console binary (`spiderred-service`) runs the same server on a fixed port for browser development and tests, and becomes the Windows Service in M2. The React app does not change when the backend moves.
+
+**Consequences.** One API for all clients, browser-based dev with hot reload, no Tauri-specific IPC for data. Requires `Host`/`Origin` validation (see ADR-010).
+
+---
+
+## ADR-003: OS APIs only, no packet capture
+
+**Status:** Accepted (2026-12-01)
+
+**Context.** Npcap is a kernel NDIS filter driver plus libpcap: raw frames, injection, monitor mode. It has no process attribution, and its free license allows 5 installs and no redistribution (OEM is about 60–80k USD). Windows APIs give programs (IP Helper), bytes and domains (ETW) without it.
+
+**Decision.** Use operating-system APIs only. Packet capture (pktmon or Npcap) is in the parking lot and needs a new ADR before any capture code is written.
+
+**Consequences.** No driver install, no license trouble. We cannot see SNI or other devices' unicast traffic. Accepted.
+
+---
+
+## ADR-004: English only
+
+**Status:** Accepted (2026-12-01)
+
+**Decision.** UI text, documentation, code and commit messages are English. No i18n library.
+
+**Consequences.** Simpler code and copy. If localisation is wanted later, supersede this ADR; keep user-facing strings in one place per feature to make that cheap.
+
+---
+
+## ADR-005: License MIT OR Apache-2.0
+
+**Status:** Accepted (2026-12-01)
+
+**Decision.** Dual license `MIT OR Apache-2.0`, the Rust ecosystem default. Files `LICENSE-MIT` and `LICENSE-APACHE`. Dependencies must pass `cargo-deny` (see `deny.toml` and CLAUDE.md).
+
+---
+
+## ADR-006: SQLite via rusqlite (bundled), embedded migrations
+
+**Status:** Accepted (2026-12-01)
+
+**Decision.** `rusqlite` with the `bundled` feature, `rusqlite_migration` with SQL files embedded in the binary. WAL mode, `foreign_keys=ON`, `busy_timeout=5000`, `STRICT` tables. Migrations are append-only. Access from async code goes through `spawn_blocking`.
+
+**Consequences.** No system SQLite dependency. A synchronous API wrapped at the edge.
+
+---
+
+## ADR-007: Wire types are generated from Rust with ts-rs
+
+**Status:** Accepted (2026-12-01)
+
+**Decision.** Every API type is defined once in `spiderred-core::api` with `#[derive(Serialize, TS)]`. TypeScript files are generated into `web/src/api/generated/` (`bun run gen:types`) and checked in. CI fails if regeneration changes anything. Never hand-write API types in TypeScript.
+
+---
+
+## ADR-008: SSE is an invalidation channel, REST is the source of truth
+
+**Status:** Accepted (2026-12-01)
+
+**Decision.** `GET /api/v1/events` emits small events named `<resource>.changed` (network, devices, connections). The UI reacts by invalidating the matching TanStack Query keys and refetching through REST. Events carry no data.
+
+**Consequences.** No sync logic, no missed-event repair: a reconnect simply refetches.
+
+---
+
+## ADR-009: Device identity is the MAC address
+
+**Status:** Accepted (2026-12-01)
+
+**Decision.** A device is keyed by its lowercase MAC (`aa:bb:cc:dd:ee:ff`). IPv4 and IPv6 neighbors with the same MAC are one device. Addresses with the locally-administered bit set (`mac[0] & 0x02`) are flagged "private address" in the UI. Merging devices that rotate private MACs is M1.
+
+---
+
+## ADR-010: No API token in M0; mandatory before anything elevated
+
+**Status:** Accepted (2026-12-01)
+
+**Context.** In M0 the API only exposes what any local process can already read through IP Helper, and the server runs as the user.
+
+**Decision.** M0 protects the API by binding to loopback only and validating `Host` (must be `127.0.0.1:<port>` or `localhost:<port>`, against DNS rebinding) and `Origin` (allowlist: `http://tauri.localhost`, plus `http://localhost:5173` in debug builds). No token. Before the backend runs elevated (M2), a token scheme gets its own ADR and is mandatory.
+
+---
+
+## ADR-011: New listeners and outbound calls need an ADR
+
+**Status:** Accepted (2026-12-01)
+
+**Decision.** The app listens only on `127.0.0.1` and makes no outbound network calls (no telemetry, no update ping, no online lookups) until an ADR approves a specific one. The updater (M6) will need one.
+
+---
+
+## ADR-012: Windows FFI is confined to one crate
+
+**Status:** Accepted (2026-12-01)
+
+**Decision.** `unsafe` and the `windows` crate live only in `spiderred-winnet/src/ffi/`. Each `unsafe` block carries a `// SAFETY:` comment. Every other crate uses `#![forbid(unsafe_code)]`. `spiderred-server` receives the OS layer as `Arc<dyn NetSource>` and never imports `spiderred-winnet`.

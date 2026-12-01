@@ -1,0 +1,77 @@
+# Development
+
+Standards live in [CLAUDE.md](../CLAUDE.md). Decisions live in [DECISIONS.md](DECISIONS.md). This file is about getting set up.
+
+## Requirements
+
+| Tool | Version | Notes |
+|---|---|---|
+| Windows | 10 22H2 or 11 | The OS layer is Windows only |
+| Rust | pinned in `rust-toolchain.toml` | Installed automatically by `rustup` on first `cargo` call |
+| MSVC build tools | Visual Studio 2022 Build Tools, "Desktop development with C++" | Required by Rust and Tauri |
+| WebView2 | any recent | Preinstalled on Windows 11 |
+| bun | 1.3 or newer | Package manager and script runner |
+| cargo-deny | latest | `cargo install --locked cargo-deny` |
+
+## First run
+
+```powershell
+bun install
+bun run dev
+```
+
+`bun run dev` starts the Tauri desktop app. The backend runs inside it on a random loopback port.
+
+### Browser mode (no Tauri)
+
+Two terminals:
+
+```powershell
+bun run dev:server   # backend on 127.0.0.1:47821
+bun run dev:web      # UI on http://localhost:5173, proxies /api to the backend
+```
+
+## Everyday commands
+
+See the table in CLAUDE.md, section 3. The one to remember is:
+
+```powershell
+bun run check
+```
+
+It is exactly what CI runs.
+
+## Layout
+
+See CLAUDE.md, section 4.
+
+## API types
+
+Rust types in `crates/core/src/api/` are the source. After changing one:
+
+```powershell
+bun run gen:types
+```
+
+Commit the regenerated files in `web/src/api/generated/`. CI fails if they are stale.
+
+## Where data lives
+
+| Mode | Database path |
+|---|---|
+| Desktop app | `%LOCALAPPDATA%\<app identifier>\spiderred.db` (Tauri app local data dir) |
+| `spiderred-service` | `--db <path>`, default `%LOCALAPPDATA%\SpiderRed\spiderred.db` |
+
+Delete the file to reset all data.
+
+## Troubleshooting
+
+- **`link.exe` not found:** install the MSVC build tools (see Requirements).
+- **Tauri build fails with "frontendDist doesn't exist":** run `bun run --cwd web build` once. Tauri's compile-time context needs `web/dist`.
+- **Port 47821 in use:** another `spiderred-service` is running. Pass `--port` or stop it.
+- **Devices list is short:** the neighbor table only holds devices this PC talked to recently. Full discovery arrives in M1.
+- **Connections list is missing some programs:** protected programs show as "Protected program (needs admin)". Expected.
+
+## CI
+
+GitHub Actions on `windows-latest`. Private repositories are billed 2x for Windows minutes, so CI cancels superseded runs and skips documentation-only changes.
