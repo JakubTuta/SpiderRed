@@ -50,18 +50,18 @@ On a normal switched home network a PC sees its own traffic, plus broadcasts and
 
 ## 3. Milestones
 
-### M0: Foundation (current)
+### M0: Foundation (done)
 
 Repo, CI, standards, and the thinnest end-to-end slice: Tauri window → React UI → HTTP/SSE → axum → SQLite + Windows IP Helper.
 
-- [ ] Repo, licenses, docs, CLAUDE.md, README
-- [ ] Rust workspace (`core`, `winnet`, `store`, `server`, `service`) and Tauri desktop crate
-- [ ] Network summary (adapter, this PC's IP, router, DNS)
-- [ ] LAN devices from the neighbor table, saved in SQLite, rename persists
-- [ ] This PC's connections grouped by program
-- [ ] Live updates through SSE
-- [ ] Tray icon, close-to-tray, single instance
-- [ ] CI green (fmt, clippy, tests, cargo-deny, web lint/typecheck/tests/build)
+- [x] Repo, licenses, docs, CLAUDE.md, README
+- [x] Rust workspace (`core`, `winnet`, `store`, `server`, `service`) and Tauri desktop crate
+- [x] Network summary (adapter, this PC's IP, router, DNS)
+- [x] LAN devices from the neighbor table, saved in SQLite, rename persists
+- [x] This PC's connections grouped by program
+- [x] Live updates through SSE
+- [x] Tray icon, close-to-tray, single instance
+- [x] CI green (fmt, clippy, tests, cargo-deny, web lint/typecheck/tests/build)
 
 ### M1: Discover (3–5 weeks)
 

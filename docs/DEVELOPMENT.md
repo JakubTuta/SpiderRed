@@ -59,10 +59,19 @@ Commit the regenerated files in `web/src/api/generated/`. CI fails if they are s
 
 | Mode | Database path |
 |---|---|
-| Desktop app | `%LOCALAPPDATA%\<app identifier>\spiderred.db` (Tauri app local data dir) |
+| Desktop app | `%LOCALAPPDATA%\dev.spiderred.app\spiderred.db` (Tauri app local data dir) |
 | `spiderred-service` | `--db <path>`, default `%LOCALAPPDATA%\SpiderRed\spiderred.db` |
 
 Delete the file to reset all data.
+
+## Adding a UI component
+
+```powershell
+cd web
+bunx --bun shadcn@latest add <name>
+```
+
+The CLI may write `from "cn"`; change it to `from "@/lib/utils"` (see CLAUDE.md, section 8).
 
 ## Troubleshooting
 
