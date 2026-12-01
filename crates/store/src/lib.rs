@@ -1,2 +1,11 @@
-//! SpiderRed store crate (skeleton).
+//! SQLite storage for `SpiderRed`.
+//!
+//! The API is synchronous. Async code must call it through `tokio::task::spawn_blocking`.
+//! All SQL lives in this crate. Schema changes are append-only files in `migrations/`.
 #![forbid(unsafe_code)]
+
+mod error;
+mod store;
+
+pub use error::StoreError;
+pub use store::Store;

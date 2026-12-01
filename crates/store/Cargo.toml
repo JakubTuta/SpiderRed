@@ -1,6 +1,6 @@
 [package]
 name = "spiderred-store"
-description = "SpiderRed store crate"
+description = "SpiderRed SQLite storage"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,11 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+jiff.workspace = true
+rusqlite.workspace = true
+rusqlite_migration.workspace = true
+spiderred-core.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true
