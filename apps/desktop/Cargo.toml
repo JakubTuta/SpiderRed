@@ -1,0 +1,27 @@
+[package]
+name = "spiderred-desktop"
+description = "SpiderRed desktop app (Tauri window, tray, in-process backend)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+spiderred-server.workspace = true
+spiderred-store.workspace = true
+spiderred-winnet.workspace = true
+tauri.workspace = true
+tauri-plugin-single-instance.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

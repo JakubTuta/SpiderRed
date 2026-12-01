@@ -31,6 +31,7 @@ polyfill(Element.prototype, 'hasPointerCapture', () => false)
 polyfill(Element.prototype, 'setPointerCapture', vi.fn())
 polyfill(Element.prototype, 'releasePointerCapture', vi.fn())
 polyfill(Element.prototype, 'scrollIntoView', vi.fn())
+vi.stubGlobal('scrollTo', vi.fn())
 
 beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' })
