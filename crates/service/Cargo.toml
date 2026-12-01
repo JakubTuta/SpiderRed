@@ -9,6 +9,18 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+clap.workspace = true
+spiderred-core.workspace = true
+spiderred-server.workspace = true
+spiderred-store.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+spiderred-winnet.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,138 @@
+//! HTTP handlers for `/api/v1`.
+
+use std::convert::Infallible;
+use std::time::Duration;
+
+use axum::extract::rejection::PathRejection;
+use axum::extract::{Path, State};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::routing::{get, patch};
+use axum::{Json, Router};
+use futures_util::{Stream, StreamExt};
+use spiderred_core::api::{
+    ConnectionList, Device, DeviceList, Health, NetworkSummary, UpdateDeviceRequest,
+};
+use spiderred_core::devices::display_name;
+use spiderred_core::model::{DeviceId, DeviceName};
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
+
+use crate::error::{ApiError, ApiJson};
+use crate::state::AppState;
+
+/// How often an idle event stream sends a comment so proxies and browsers keep it open.
+const KEEP_ALIVE: Duration = Duration::from_secs(15);
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/health", get(health))
+        .route("/api/v1/network", get(network))
+        .route("/api/v1/devices", get(devices))
+        .route("/api/v1/devices/{id}", patch(update_device))
+        .route("/api/v1/connections", get(connections))
+        .route("/api/v1/events", get(events))
+        .fallback(not_found)
+        .method_not_allowed_fallback(method_not_allowed)
+}
+
+async fn not_found() -> ApiError {
+    ApiError::not_found("There is nothing at this address.")
+}
+
+async fn method_not_allowed() -> ApiError {
+    ApiError::method_not_allowed()
+}
+
+async fn health(State(state): State<AppState>) -> Json<Health> {
+    Json(Health {
+        status: "ok".to_owned(),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        uptime_secs: state.started.elapsed().as_secs(),
+    })
+}
+
+async fn network(State(state): State<AppState>) -> Json<NetworkSummary> {
+    let live = state.live.borrow().clone();
+    Json(live.network.clone())
+}
+
+async fn devices(State(state): State<AppState>) -> Json<DeviceList> {
+    let live = state.live.borrow().clone();
+    Json(DeviceList {
+        items: live.devices.clone(),
+    })
+}
+
+async fn connections(State(state): State<AppState>) -> Json<ConnectionList> {
+    let live = state.live.borrow().clone();
+    Json(ConnectionList {
+        items: live.connections.clone(),
+    })
+}
+
+async fn update_device(
+    State(state): State<AppState>,
+    id: Result<Path<i64>, PathRejection>,
+    ApiJson(request): ApiJson<UpdateDeviceRequest>,
+) -> Result<Json<Device>, ApiError> {
+    let Path(id) = id?;
+    let name = request.name.as_deref().map(DeviceName::parse).transpose()?;
+
+    let store = std::sync::Arc::clone(&state.store);
+    let updated =
+        tokio::task::spawn_blocking(move || store.rename_device(DeviceId(id), name.as_ref()))
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "rename task failed");
+                ApiError::internal()
+            })??;
+    let Some(updated) = updated else {
+        return Err(ApiError::not_found("There is no device with this id."));
+    };
+
+    // Ask the monitor to republish with the new name, and answer with it right away.
+    state.refresh.notify_one();
+    let live = state.live.borrow().clone();
+    let device = live
+        .devices
+        .iter()
+        .find(|device| device.id == id)
+        .map_or_else(
+            || {
+                spiderred_core::devices::build_devices(std::slice::from_ref(&updated), &[], None)
+                    .into_iter()
+                    .next()
+            },
+            |current| {
+                let mut device: Device = current.clone();
+                device.user_name.clone_from(&updated.user_name);
+                device.name = display_name(
+                    device.user_name.as_deref(),
+                    device.is_router,
+                    device.is_this_pc,
+                );
+                Some(device)
+            },
+        );
+    device.map(Json).ok_or_else(ApiError::internal)
+}
+
+/// Server-sent events: `network.changed`, `devices.changed`, `connections.changed`.
+///
+/// Events carry no data. The UI refetches the matching resource. If a slow client misses events
+/// it receives `resync` and should refetch everything.
+async fn events(
+    State(state): State<AppState>,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let stream = BroadcastStream::new(state.events.subscribe())
+        .map(|received| {
+            let event = match received {
+                Ok(resource) => Event::default().event(resource.event_name()),
+                Err(BroadcastStreamRecvError::Lagged(_)) => Event::default().event("resync"),
+            };
+            // A non-empty data line is required: browsers drop events without data.
+            Ok(event.data("{}"))
+        })
+        .take_until(state.shutdown.clone().cancelled_owned());
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(KEEP_ALIVE))
+}

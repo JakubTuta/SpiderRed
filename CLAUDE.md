@@ -81,7 +81,7 @@ web/                               React app.
   - Integration tests in the crate's `tests/` directory.
   - Name tests `does_x_when_y`.
   - Prefer hand-written fakes (`FakeNetSource`) over mock frameworks.
-  - Tests may use `unwrap`/`expect`.
+  - Tests may use `unwrap`/`expect`. Integration test files (`tests/*.rs`) start with `#![allow(clippy::unwrap_used, clippy::expect_used, reason = "test helpers may panic on failure")]`.
 - Formatting and lint config live in `rustfmt.toml`, `clippy.toml` and `[workspace.lints]`. Do not add `#[allow]` without a one-line reason comment.
 
 ## 6. API rules

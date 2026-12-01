@@ -1,0 +1,149 @@
+//! API errors, rendered as RFC 9457 `application/problem+json`.
+
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{FromRequest, Request};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use spiderred_core::api::Problem;
+use spiderred_core::model::DeviceNameError;
+use spiderred_store::StoreError;
+
+/// An error that becomes an HTTP problem response.
+#[derive(Debug)]
+pub(crate) struct ApiError {
+    status: StatusCode,
+    kind: &'static str,
+    title: &'static str,
+    detail: String,
+}
+
+impl ApiError {
+    pub(crate) fn not_found(detail: &str) -> Self {
+        Self::new(StatusCode::NOT_FOUND, "about:blank", "Not found", detail)
+    }
+
+    pub(crate) fn method_not_allowed() -> Self {
+        Self::new(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "about:blank",
+            "Method not allowed",
+            "This address does not support that action.",
+        )
+    }
+
+    pub(crate) fn forbidden() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "about:blank",
+            "Forbidden",
+            "This request is not allowed.",
+        )
+    }
+
+    pub(crate) fn bad_request(detail: &str) -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "about:blank",
+            "Bad request",
+            detail,
+        )
+    }
+
+    pub(crate) fn internal() -> Self {
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "about:blank",
+            "Something went wrong",
+            "SpiderRed hit a problem. Please try again.",
+        )
+    }
+
+    fn new(status: StatusCode, kind: &'static str, title: &'static str, detail: &str) -> Self {
+        Self {
+            status,
+            kind,
+            title,
+            detail: detail.to_owned(),
+        }
+    }
+}
+
+impl From<DeviceNameError> for ApiError {
+    fn from(error: DeviceNameError) -> Self {
+        let detail = match error {
+            DeviceNameError::Empty => "Please type a name.",
+            DeviceNameError::TooLong => "Please use 64 characters or fewer.",
+            DeviceNameError::InvalidCharacters => {
+                "Please use letters, numbers and punctuation only."
+            }
+        };
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:spiderred:problem:invalid-device-name",
+            "That name cannot be used",
+            detail,
+        )
+    }
+}
+
+impl From<StoreError> for ApiError {
+    fn from(error: StoreError) -> Self {
+        // The cause is logged for the developer and never sent to the client.
+        tracing::error!(%error, "database error while serving a request");
+        Self::internal()
+    }
+}
+
+impl From<PathRejection> for ApiError {
+    fn from(_: PathRejection) -> Self {
+        Self::bad_request("The address contains an invalid id.")
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let problem = Problem {
+            kind: self.kind.to_owned(),
+            title: self.title.to_owned(),
+            status: self.status.as_u16(),
+            detail: self.detail,
+        };
+        let body = serde_json::to_vec(&problem).unwrap_or_default();
+        let mut response = (self.status, body).into_response();
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/problem+json"),
+        );
+        response
+    }
+}
+
+/// `Json` extractor whose failures are problem responses instead of plain text.
+pub(crate) struct ApiJson<T>(pub T);
+
+impl<S, T> FromRequest<S> for ApiJson<T>
+where
+    S: Send + Sync,
+    axum::Json<T>: FromRequest<S, Rejection = JsonRejection>,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        match axum::Json::<T>::from_request(request, state).await {
+            Ok(axum::Json(value)) => Ok(Self(value)),
+            Err(JsonRejection::MissingJsonContentType(_)) => Err(ApiError::new(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "about:blank",
+                "Unsupported media type",
+                "Send the request as JSON.",
+            )),
+            Err(JsonRejection::JsonDataError(_)) => Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "about:blank",
+                "Invalid request",
+                "The request does not have the expected fields.",
+            )),
+            Err(_) => Err(ApiError::bad_request("The request is not valid JSON.")),
+        }
+    }
+}

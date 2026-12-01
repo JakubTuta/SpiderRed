@@ -1,6 +1,6 @@
 [package]
 name = "spiderred-server"
-description = "SpiderRed server crate"
+description = "SpiderRed HTTP API, live monitor loop and server-sent events"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,23 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+axum.workspace = true
+futures-util.workspace = true
+jiff.workspace = true
+serde_json.workspace = true
+spiderred-core.workspace = true
+spiderred-store.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tokio-util.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+spiderred-core = { workspace = true, features = ["testing"] }
+tower.workspace = true
 
 [lints]
 workspace = true

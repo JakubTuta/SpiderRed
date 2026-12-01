@@ -1,2 +1,17 @@
-//! SpiderRed server crate (skeleton).
+//! `SpiderRed` HTTP API (`/api/v1`), live monitor loop and server-sent events.
+//!
+//! The server only listens on the loopback interface and checks the `Host` and `Origin` headers
+//! of every request. It never imports the Windows layer: the operating system is passed in as
+//! an `Arc<dyn NetSource>` by the binary that starts it.
 #![forbid(unsafe_code)]
+
+mod app;
+mod config;
+mod error;
+mod monitor;
+mod routes;
+mod security;
+mod state;
+
+pub use app::{App, run};
+pub use config::{ServerConfig, ServerError};
