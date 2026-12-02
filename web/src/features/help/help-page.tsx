@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
 
 import { EmptyState } from '@/components/layout/state-views'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { WelcomeDialog } from '@/features/onboarding/welcome-dialog'
 import { plural } from '@/lib/format'
 import { GLOSSARY, searchGlossary } from '@/lib/glossary'
+import { rememberWelcomeSeen } from '@/lib/welcome'
 
 /** The id of the heading for one word. Links to `/help#word-router` jump to it. */
 export function wordAnchor(id: string): string {
@@ -18,6 +21,7 @@ export function wordAnchor(id: string): string {
  */
 export function HelpPage({ focus }: { focus?: string }) {
   const [query, setQuery] = useState('')
+  const [welcomeOpen, setWelcomeOpen] = useState(false)
   const found = searchGlossary(query)
 
   useEffect(() => {
@@ -37,6 +41,30 @@ export function HelpPage({ focus }: { focus?: string }) {
           Short answers about the words you see in SpiderRed.
         </p>
       </div>
+
+      <section aria-labelledby="start-heading" className="space-y-3">
+        <h3 id="start-heading" className="text-lg font-semibold">
+          Getting started
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          A short tour of what SpiderRed does, what it never does, and where to find things.
+        </p>
+        <Button
+          variant="outline"
+          onClick={() => {
+            setWelcomeOpen(true)
+          }}
+        >
+          Show the welcome again
+        </Button>
+        <WelcomeDialog
+          open={welcomeOpen}
+          onOpenChange={(next) => {
+            setWelcomeOpen(next)
+            if (!next) rememberWelcomeSeen()
+          }}
+        />
+      </section>
 
       <section aria-labelledby="words-heading" className="space-y-3">
         <h3 id="words-heading" className="text-lg font-semibold">

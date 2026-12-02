@@ -1,6 +1,8 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
+
+import { rememberWelcomeSeen } from '@/lib/welcome'
 
 import { resetFake } from './handlers'
 import { server } from './server'
@@ -35,8 +37,14 @@ beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' })
 })
 
+beforeEach(() => {
+  // Most tests are not about the welcome, and it would sit on top of everything they look at.
+  rememberWelcomeSeen()
+})
+
 afterEach(() => {
   cleanup()
+  window.localStorage.clear()
   server.resetHandlers()
   resetFake()
 })
