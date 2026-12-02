@@ -141,3 +141,22 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 **Decision.** Ship a Tauri NSIS installer in per-user mode (no administrator prompt, installs under `%LOCALAPPDATA%`). It bundles the WebView2 bootstrapper so installing needs no internet. The wizard's finish page offers the desktop shortcut. A custom hook (`apps/desktop/windows/hooks.nsh`) adds a third checkbox to the wizard's last page, "Start SpiderRed when I sign in to Windows" (unchecked on a first install, checked if autostart is already on). Ticking it writes a per-user `Run` entry that starts the app with `--minimized` (tray only); unticking removes it. Silent and passive installs skip the page, so they never add autostart. The uninstaller removes the entry. Moving to a Windows Service (M2) will need a new ADR for per-machine installation.
 
 **Consequences.** The installer is unsigned until M6, so Windows SmartScreen will warn. A later in-app "start with Windows" setting is not built yet.
+
+---
+
+## ADR-015: LAN-only active discovery
+
+**Status:** Accepted (2026-12-02)
+
+**Context.** The neighbor table only lists devices this PC talked to recently, so the Devices page is incomplete. M1 needs active discovery: asking the network who is there. ADR-011 and ground rule 6 require an ADR before any new outbound network traffic.
+
+**Decision.** Active discovery is allowed under these limits.
+
+- **Destinations.** Only addresses inside the primary adapter's private IPv4 subnet, the link-local multicast groups for mDNS (`224.0.0.251`, `ff02::fb`) and SSDP (`239.255.255.250`), the subnet broadcast address (NetBIOS), the router, and DNS servers that are inside the LAN. The code checks `ip_scope(..) == IpScope::Lan` before every send. Internet addresses are never contacted.
+- **Methods.** Each lands in its own M1 slice: ARP requests through `SendARP`; mDNS, SSDP and NetBIOS name queries; reverse DNS (PTR) lookups only to LAN DNS servers (skipped when the PC uses a public resolver); UPnP IGD requests to the router.
+- **Sockets.** UDP only, on ephemeral ports, bound for the length of one query window and then closed. No permanent listener beyond `127.0.0.1`, and nothing accepts TCP connections.
+- **Rate limits.** At most 8 probes in flight, at least 20 ms between probes, at most 1024 addresses per sweep (a subnet larger than /22 is cut to this PC's own /24), one sweep every 5 minutes.
+- **One switch.** All active discovery sits behind one setting, "Search my network" (Settings page). It is **off by default**.
+- **Data.** Metadata only (addresses, names). Nothing leaves the LAN. ADR-011 still applies to everything else.
+
+**Consequences.** A /24 sweep sends about 254 small ARP packets every 5 minutes. Some security suites may log it. Devices that ignore ARP stay unseen. Any new discovery method or destination class needs a new ADR or an amendment to this one.
