@@ -9,6 +9,7 @@ use jiff::Timestamp;
 use crate::api::Device;
 use crate::model::{DeviceId, IpScope, MacAddress, ip_scope};
 use crate::net_source::{RawNeighbor, RawNetwork};
+use crate::presence::Presence;
 
 /// How many remembered addresses an offline device shows.
 const OFFLINE_IPS_SHOWN: usize = 4;
@@ -101,11 +102,15 @@ pub fn sightings(net: &RawNetwork, neighbors: &[RawNeighbor]) -> Vec<Sighting> {
 
 /// Builds the API device list from stored devices and what was seen in the last poll.
 ///
+/// A device is online when `presence` confirmed it within the presence window.
+///
 /// Order: router, this PC, online devices (by address), then offline devices (newest first).
 pub fn build_devices(
     stored: &[StoredDevice],
     sightings: &[Sighting],
     net: Option<&RawNetwork>,
+    presence: &Presence,
+    now: Timestamp,
 ) -> Vec<Device> {
     let live: HashMap<MacAddress, &Sighting> = sightings.iter().map(|s| (s.mac, s)).collect();
     let gateways: &[IpAddr] = net.map_or(&[], |n| n.gateways.as_slice());
@@ -128,7 +133,7 @@ pub fn build_devices(
                 is_router,
                 is_this_pc,
                 uses_private_address: device.mac.is_locally_administered(),
-                online: seen.is_some_and(|s| s.confirmed),
+                online: presence.is_online(device.mac, now),
                 ips: ips.iter().map(ToString::to_string).collect(),
                 first_seen: device.first_seen,
                 last_seen: device.last_seen,
@@ -188,7 +193,9 @@ mod tests {
     use super::*;
     use crate::api::AdapterKind;
     use crate::net_source::NeighborState;
+    use crate::presence::PRESENCE_WINDOW;
 
+    const NOW_MS: i64 = 1_000_000_000;
     const PC: MacAddress = MacAddress::new([0x00, 0x11, 0x22, 0x33, 0x44, 0x55]);
     const ROUTER: MacAddress = MacAddress::new([0x10, 0x20, 0x30, 0x40, 0x50, 0x60]);
     const PHONE: MacAddress = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x01]);
@@ -222,6 +229,13 @@ mod tests {
 
     fn ts(ms: i64) -> Timestamp {
         Timestamp::from_millisecond(ms).unwrap()
+    }
+
+    /// Presence as the monitor builds it: every confirmed sighting is confirmed right now.
+    fn presence_of(seen: &[Sighting]) -> Presence {
+        let mut presence = Presence::new();
+        presence.confirm_seen(seen, ts(NOW_MS));
+        presence
     }
 
     fn stored(
@@ -335,7 +349,13 @@ mod tests {
                 &["192.168.1.99"],
             ),
         ];
-        let devices = build_devices(&rows, &seen, Some(&network));
+        let devices = build_devices(
+            &rows,
+            &seen,
+            Some(&network),
+            &presence_of(&seen),
+            ts(NOW_MS),
+        );
         let names: Vec<&str> = devices.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(
             names,
@@ -359,9 +379,32 @@ mod tests {
             &[stored(1, PHONE, None, 5, &["192.168.1.20"])],
             &seen,
             Some(&network),
+            &presence_of(&seen),
+            ts(NOW_MS),
         );
         assert!(!devices[0].online);
         assert_eq!(devices[0].ips, vec!["192.168.1.20".to_owned()]);
+    }
+
+    #[test]
+    fn device_stays_online_when_confirmed_by_a_sweep_but_missing_from_the_table() {
+        let mut presence = Presence::new();
+        presence.confirm(PHONE, ts(NOW_MS));
+        let rows = [stored(1, PHONE, None, 5, &["192.168.1.20"])];
+        let devices = build_devices(&rows, &[], None, &presence, ts(NOW_MS + 60_000));
+        assert!(devices[0].online);
+    }
+
+    #[test]
+    fn device_goes_offline_when_confirmation_is_older_than_the_window() {
+        let mut presence = Presence::new();
+        presence.confirm(PHONE, ts(NOW_MS));
+        let rows = [stored(1, PHONE, None, 5, &["192.168.1.20"])];
+        let window_ms: i64 = PRESENCE_WINDOW.as_millis().try_into().unwrap();
+        let at_edge = build_devices(&rows, &[], None, &presence, ts(NOW_MS + window_ms));
+        assert!(at_edge[0].online);
+        let after = build_devices(&rows, &[], None, &presence, ts(NOW_MS + window_ms + 1));
+        assert!(!after[0].online);
     }
 
     #[test]
@@ -376,7 +419,7 @@ mod tests {
                 last_seen: ts(i64::try_from(i).unwrap()),
             });
         }
-        let devices = build_devices(&[device], &[], None);
+        let devices = build_devices(&[device], &[], None, &Presence::new(), ts(NOW_MS));
         assert_eq!(
             devices[0].ips,
             ["10.0.0.5", "10.0.0.4", "10.0.0.3", "10.0.0.2"]
@@ -389,7 +432,7 @@ mod tests {
             stored(1, PHONE, None, 10, &[]),
             stored(2, ROUTER, None, 90, &[]),
         ];
-        let devices = build_devices(&rows, &[], None);
+        let devices = build_devices(&rows, &[], None, &Presence::new(), ts(NOW_MS));
         assert_eq!(devices[0].id, 2);
     }
 }

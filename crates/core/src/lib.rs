@@ -7,9 +7,11 @@
 pub mod api;
 pub mod connections;
 pub mod devices;
+pub mod discovery;
 #[cfg(any(test, feature = "testing"))]
 pub mod fake;
 pub mod live;
 pub mod model;
 pub mod net_source;
 pub mod network;
+pub mod presence;

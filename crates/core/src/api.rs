@@ -60,6 +60,31 @@ pub struct NetworkSummary {
     pub device_count: u32,
     /// Devices seen right now.
     pub online_device_count: u32,
+    /// A search of the network (see [`Settings::discovery_enabled`]) is running now.
+    pub searching: bool,
+    /// When the last search ended. `None` if none has finished since SpiderRed started.
+    pub last_search_at: Option<Timestamp>,
+}
+
+/// Answer of `GET /api/v1/settings`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Settings {
+    /// "Search my network" is on: SpiderRed asks every address on the home network who is
+    /// there (ADR-015). Off by default.
+    pub discovery_enabled: bool,
+}
+
+/// Body of `PATCH /api/v1/settings`. Only the fields you send change.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct UpdateSettingsRequest {
+    /// Turn "Search my network" on or off. Absent means unchanged.
+    #[serde(default)]
+    #[ts(optional)]
+    pub discovery_enabled: Option<bool>,
 }
 
 /// A device on the local network.
@@ -203,6 +228,29 @@ mod tests {
     fn update_request_rejects_missing_name_and_unknown_fields() {
         assert!(serde_json::from_str::<UpdateDeviceRequest>("{}").is_err());
         assert!(serde_json::from_str::<UpdateDeviceRequest>(r#"{"name":"a","mac":"x"}"#).is_err());
+    }
+
+    #[test]
+    fn settings_request_accepts_empty_body_and_a_flag() {
+        let empty: UpdateSettingsRequest = serde_json::from_str("{}").expect("valid");
+        assert_eq!(empty.discovery_enabled, None);
+        let on: UpdateSettingsRequest =
+            serde_json::from_str(r#"{"discoveryEnabled":true}"#).expect("valid");
+        assert_eq!(on.discovery_enabled, Some(true));
+    }
+
+    #[test]
+    fn settings_request_rejects_unknown_fields_and_wrong_types() {
+        assert!(serde_json::from_str::<UpdateSettingsRequest>(r#"{"other":1}"#).is_err());
+        assert!(
+            serde_json::from_str::<UpdateSettingsRequest>(r#"{"discoveryEnabled":"yes"}"#).is_err()
+        );
+    }
+
+    #[test]
+    fn settings_are_off_by_default_and_use_camel_case() {
+        let json = serde_json::to_value(Settings::default()).expect("serializable");
+        assert_eq!(json["discoveryEnabled"], false);
     }
 
     #[test]

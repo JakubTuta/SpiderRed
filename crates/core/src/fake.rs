@@ -1,7 +1,10 @@
 //! A scriptable in-memory [`NetSource`] for tests.
 
+use std::collections::HashMap;
+use std::net::Ipv4Addr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use crate::model::MacAddress;
 use crate::net_source::{NetSource, NetSourceError, RawConnection, RawNeighbor, RawNetwork};
 
 #[derive(Default)]
@@ -9,6 +12,8 @@ struct State {
     network: Option<RawNetwork>,
     neighbors: Vec<RawNeighbor>,
     connections: Vec<RawConnection>,
+    arp_replies: HashMap<Ipv4Addr, MacAddress>,
+    probed: Vec<Ipv4Addr>,
     fail: bool,
 }
 
@@ -43,6 +48,16 @@ impl FakeNetSource {
         self.state().connections = connections;
     }
 
+    /// Sets which addresses answer an ARP probe, and with which hardware address.
+    pub fn set_arp_replies(&self, replies: HashMap<Ipv4Addr, MacAddress>) {
+        self.state().arp_replies = replies;
+    }
+
+    /// Every address that was probed so far, in order.
+    pub fn probed(&self) -> Vec<Ipv4Addr> {
+        self.state().probed.clone()
+    }
+
     /// Makes every call fail (or succeed again).
     pub fn set_failing(&self, fail: bool) {
         self.state().fail = fail;
@@ -74,5 +89,12 @@ impl NetSource for FakeNetSource {
         let state = self.state();
         Self::check(&state)?;
         Ok(state.connections.clone())
+    }
+
+    fn arp_probe(&self, target: Ipv4Addr) -> Result<Option<MacAddress>, NetSourceError> {
+        let mut state = self.state();
+        Self::check(&state)?;
+        state.probed.push(target);
+        Ok(state.arp_replies.get(&target).copied())
     }
 }

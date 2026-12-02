@@ -4,7 +4,7 @@
 //! [`crate::fake::FakeNetSource`]. All methods block, so async code must call them through
 //! `spawn_blocking`.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 
 use crate::api::AdapterKind;
 use crate::model::MacAddress;
@@ -35,6 +35,12 @@ pub trait NetSource: Send + Sync {
 
     /// Every TCP connection with its owning program.
     fn connections(&self) -> Result<Vec<RawConnection>, NetSourceError>;
+
+    /// Asks one address on the local network for its hardware address (one ARP packet).
+    ///
+    /// `Ok(None)` means nobody answered. Blocks for up to a few seconds. Active discovery:
+    /// only call it for addresses inside this PC's own subnet (ADR-015).
+    fn arp_probe(&self, target: Ipv4Addr) -> Result<Option<MacAddress>, NetSourceError>;
 }
 
 /// The primary network adapter and its configuration.
