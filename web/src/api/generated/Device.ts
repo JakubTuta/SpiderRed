@@ -13,13 +13,22 @@ id: number,
  */
 mac: string, 
 /**
- * Name to show: the user's name, else "Your router" / "This PC" / "Unnamed device".
+ * Name to show: the user's name, else "Your router" / "This PC", else the name the device
+ * gave itself, else "Unnamed device".
  */
 name: string, 
 /**
  * The name the user gave, if any.
  */
 userName: string | null, 
+/**
+ * The name the device gave itself when asked (needs "Search my network").
+ */
+discoveredName: string | null, 
+/**
+ * The model the device reported, if it did.
+ */
+model: string | null, 
 /**
  * This device is the router.
  */

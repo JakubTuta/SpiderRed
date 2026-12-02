@@ -56,6 +56,14 @@ function DeviceCard({ device }: { device: Device }) {
           <div className="flex flex-wrap items-center gap-2">
             <DeviceIcon device={device} />
             <h3 className="font-medium">{device.name}</h3>
+            {device.userName === null &&
+            !device.isRouter &&
+            !device.isThisPc &&
+            device.discoveredName !== null ? (
+              <HelpTip label="Where does this name come from?">
+                The device told SpiderRed its own name. You can rename it any time.
+              </HelpTip>
+            ) : null}
             {device.isRouter ? <Badge variant="secondary">Router</Badge> : null}
             {device.isThisPc ? <Badge variant="secondary">This PC</Badge> : null}
             {device.usesPrivateAddress ? (
@@ -77,6 +85,9 @@ function DeviceCard({ device }: { device: Device }) {
               A device counts as online if SpiderRed saw it on your network in the last 10 minutes.
             </HelpTip>
           </p>
+          {device.model !== null ? (
+            <p className="text-sm text-muted-foreground">Model: {device.model}</p>
+          ) : null}
           <p className="text-sm break-all text-muted-foreground">
             {device.ips.length > 0 ? device.ips.join(', ') : 'No address known'}
           </p>

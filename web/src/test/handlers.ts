@@ -45,6 +45,8 @@ export const disconnectedNetwork: NetworkSummary = {
 function device(overrides: Partial<Device> & Pick<Device, 'id' | 'mac' | 'name'>): Device {
   return {
     userName: null,
+    discoveredName: null,
+    model: null,
     isRouter: false,
     isThisPc: false,
     usesPrivateAddress: false,
@@ -162,7 +164,11 @@ export const handlers = [
       userName: body.name,
       name:
         body.name ??
-        (found.isRouter ? 'Your router' : found.isThisPc ? 'This PC' : 'Unnamed device'),
+        (found.isRouter
+          ? 'Your router'
+          : found.isThisPc
+            ? 'This PC'
+            : (found.discoveredName ?? 'Unnamed device')),
     }
     fake.devices = fake.devices.map((d) => (d.id === updated.id ? updated : d))
     return HttpResponse.json(updated)

@@ -31,6 +31,42 @@ describe('DeviceList', () => {
     expect(within(unnamed).getByText(/last seen/)).toBeInTheDocument()
   })
 
+  it('shows the name and model a device gave itself', async () => {
+    fake.devices = fake.devices.map((d) =>
+      d.id === 3
+        ? { ...d, name: 'Living Room TV', discoveredName: 'Living Room TV', model: 'Chromecast' }
+        : d,
+    )
+    renderWithProviders(<DeviceList />)
+
+    const tv = (await screen.findByRole('heading', { name: 'Living Room TV' })).closest(
+      'li',
+    ) as HTMLElement
+    expect(within(tv).getByText('Model: Chromecast')).toBeInTheDocument()
+
+    const help = within(tv).getByRole('button', { name: 'Where does this name come from?' })
+    act(() => {
+      help.focus()
+    })
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/told SpiderRed its own name/)
+  })
+
+  it('does not explain a name the person chose', async () => {
+    fake.devices = fake.devices.map((d) =>
+      d.id === 3
+        ? { ...d, name: 'Anna phone', userName: 'Anna phone', discoveredName: 'Galaxy S23' }
+        : d,
+    )
+    renderWithProviders(<DeviceList />)
+
+    const phone = (await screen.findByRole('heading', { name: 'Anna phone' })).closest(
+      'li',
+    ) as HTMLElement
+    expect(
+      within(phone).queryByRole('button', { name: 'Where does this name come from?' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('explains what online means', async () => {
     renderWithProviders(<DeviceList />)
 
