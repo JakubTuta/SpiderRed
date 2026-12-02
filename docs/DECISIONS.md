@@ -231,3 +231,30 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - **What it stops.** Web pages (together with the `Host`/`Origin` checks), other Windows accounts when the file permissions say so, and remote sessions.
 - **What it does not stop.** A program that runs as the signed-in user can read the token or the process memory. That is accepted: such a program can already read everything the app shows through the same Windows APIs. This is stated in the docs.
 - Every client sends the header, including tests. A new client needs the token from the same place.
+
+---
+
+## ADR-020: The backend runs as a Windows Service
+
+**Status:** Accepted (2026-12-02). Supersedes the per-user installer of ADR-014 and amends ADR-002 (the backend no longer always runs inside the desktop app).
+
+**Context.** Bytes per program and the websites a program talks to come from Event Tracing for Windows (ETW, M2). Starting a trace session needs administrator rights. Asking for them every time the window opens is wrong for a tray app, and running the whole window elevated is worse. A Windows Service starts with Windows, runs without a window, and can hold the rights the trace needs. ADR-019 supplies the token that keeps other programs from using it.
+
+**Decision.**
+
+- **The service.** `SpiderRed` runs `spiderred-service.exe service` as `LocalSystem`. It starts automatically, restarts after a crash (after 5, 15 and 60 seconds, counted from a clean day), and keeps only the privileges it needs (`SeChangeNotifyPrivilege`), with the others removed from its token. It has no window and no console.
+- **Data.** `%ProgramData%\SpiderRed\` holds the database, the logs and `endpoint.json`. The folder is readable by `SYSTEM` and Administrators only, so other users cannot read the database.
+- **Finding it.** The service listens on a random loopback port (ADR-011 still holds: nothing but `127.0.0.1`). It writes `endpoint.json` (port and token, ADR-019) with a permission list that lets interactive users read that one file. The token is new on every start.
+- **Alerts.** A service runs in session 0 and cannot show notifications. Alerts about new devices are kept in a short list behind `GET /api/v1/alerts?after=<id>`, and the desktop app polls it and shows the notification itself.
+- **The desktop app.** At start it looks for the service: it reads `endpoint.json` and asks `GET /api/v1/health` with the token. If that answers, it uses the service. Otherwise it starts the backend inside its own process as before (fail open: the app works without the service, only the data that needs ETW is missing). Once it fell back it stays in process until the next start. Debug builds always run in process, unless `SPIDERRED_USE_SERVICE=1` is set, so a developer's build never talks to an installed service by accident. `GET /api/v1/health` says which mode answered.
+- **The installer.** Per-machine (`installMode: perMachine`), so it asks for administrator rights once. It installs the service executable, registers and starts the service (`spiderred-service.exe install`), and copies the database of the old per-user install into `%ProgramData%\SpiderRed` once, when none is there yet. Uninstall stops and removes the service. Deleting the data stays the checkbox it was.
+- **Where the code lives.** `spiderred-winnet` becomes the whole Windows layer: besides the network calls it wraps the service control calls and file permissions. The service dispatcher needs a macro that expands to `unsafe` code, so it sits in `winnet/src/ffi/` (ADR-012). `spiderred-service` stays free of `unsafe`.
+- **Logging.** A service has no console. It writes `%ProgramData%\SpiderRed\logs\service.log` (cut to nothing at start when it is over 5 MB). The rules about what to log do not change.
+- **New dependency.** `windows-service` (MIT OR Apache-2.0) for the dispatcher and for registering the service.
+
+**Consequences.**
+
+- One administrator prompt at install. The README says why.
+- `endpoint.json` can be read by every user who is signed in at the PC, not only the one who installed. On a family PC that is the same household. The token still keeps web pages and remote sessions out. A program that runs as one of those users can read it, as ADR-019 says.
+- Two backends can exist: the service and a desktop app that fell back. Both are read-only observers except for the shared device names, and they use different databases (`%ProgramData%` against `%LOCALAPPDATA%`). A name given while the app ran in process is not seen by the service. This is accepted for the rare fallback.
+- Other trace sessions: the service must stop a stale `SpiderRed` session left behind by a crash (ADR-021).
