@@ -2,24 +2,89 @@
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddrV4};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
+use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    NetSource, NetSourceError, ProcessLabel, RawConnection, RawNeighbor, RawNetwork, TcpLimits,
-    UdpQuery, UdpReply,
+    NetSource, NetSourceError, ProcessLabel, ProgramBytes, RawConnection, RawNeighbor, RawNetwork,
+    TcpLimits, TrafficReading, UdpQuery, UdpReply,
 };
 
+use crate::ffi::etw::Session;
 use crate::ffi::{adapters, arp, neighbors, process, tcp};
 use crate::{lan, primary};
 
-/// Reads network state from the Windows IP Helper API. Stateless and cheap to create.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct WinNetSource;
+/// How long to wait before trying again after the trace session could not be started or ended.
+const TRACE_RETRY: Duration = Duration::from_secs(60);
+
+/// Reads network state from the Windows IP Helper API, and traffic per program from ETW.
+///
+/// Cheap to create. The trace session starts the first time traffic is asked for, and stops when
+/// the source is dropped.
+#[derive(Debug, Default)]
+pub struct WinNetSource {
+    trace: Mutex<Trace>,
+}
+
+/// The state of the trace session behind [`NetSource::program_traffic`].
+#[derive(Default)]
+enum Trace {
+    /// Nobody asked for traffic yet.
+    #[default]
+    NotStarted,
+    /// Events are being counted.
+    Running(Session),
+    /// The session could not start, or ended. Tried again after [`TRACE_RETRY`].
+    Failed(Instant),
+}
+
+impl std::fmt::Debug for Trace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NotStarted => "NotStarted",
+            Self::Running(_) => "Running",
+            Self::Failed(_) => "Failed",
+        })
+    }
+}
 
 impl WinNetSource {
     /// Creates a source.
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+}
+
+/// The trace session, started if it is not running and it is time to try. `None` when it
+/// cannot run: no rights for either provider, or it ended and the pause before the next try
+/// has not passed.
+fn running(trace: &mut Trace) -> Option<&Session> {
+    if let Trace::Running(session) = trace
+        && !session.is_alive()
+    {
+        tracing::warn!("the trace session ended; will try to start it again");
+        *trace = Trace::Failed(Instant::now());
+    }
+    let may_start = match trace {
+        Trace::NotStarted => true,
+        Trace::Failed(at) => at.elapsed() >= TRACE_RETRY,
+        Trace::Running(_) => false,
+    };
+    if may_start {
+        *trace = match Session::start() {
+            Ok(session) => Trace::Running(session),
+            Err(error) => {
+                // Not having the rights is normal outside the service.
+                tracing::info!(%error, "network events are not available");
+                Trace::Failed(Instant::now())
+            }
+        };
+    }
+    match trace {
+        Trace::Running(session) => Some(session),
+        _ => None,
     }
 }
 
@@ -44,6 +109,39 @@ impl NetSource for WinNetSource {
                 .clone();
         }
         Ok(connections)
+    }
+
+    fn program_traffic(&self) -> Result<TrafficReading, NetSourceError> {
+        let mut trace = self.trace.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(session) = running(&mut trace) else {
+            return Ok(TrafficReading::Unavailable);
+        };
+        if !session.enabled().traffic {
+            // The session runs for the lookups only: no rights to watch bytes.
+            return Ok(TrafficReading::Unavailable);
+        }
+        let moved = session
+            .take_bytes()
+            .into_iter()
+            .map(|moved| ProgramBytes {
+                pid: moved.pid,
+                process: process::label(moved.pid),
+                sent: moved.sent,
+                received: moved.received,
+            })
+            .collect();
+        Ok(TrafficReading::Counters(moved))
+    }
+
+    fn dns_answers(&self) -> Result<Vec<DnsAnswer>, NetSourceError> {
+        let mut trace = self.trace.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(running(&mut trace).map_or_else(Vec::new, |session| {
+            if session.enabled().lookups {
+                session.take_lookups()
+            } else {
+                Vec::new()
+            }
+        }))
     }
 
     fn arp_probe(&self, target: Ipv4Addr) -> Result<Option<MacAddress>, NetSourceError> {

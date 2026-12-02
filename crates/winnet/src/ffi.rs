@@ -3,6 +3,7 @@
 pub(crate) mod acl;
 pub(crate) mod adapters;
 pub(crate) mod arp;
+pub(crate) mod etw;
 pub(crate) mod neighbors;
 pub(crate) mod process;
 pub(crate) mod service_config;
