@@ -1,6 +1,7 @@
 import type { ConnectionList } from './generated/ConnectionList'
 import type { Device } from './generated/Device'
 import type { DeviceList } from './generated/DeviceList'
+import type { MergeDeviceRequest } from './generated/MergeDeviceRequest'
 import type { NetworkSummary } from './generated/NetworkSummary'
 import type { Problem } from './generated/Problem'
 import type { Settings } from './generated/Settings'
@@ -69,6 +70,16 @@ export function updateSettings(change: UpdateSettingsRequest): Promise<Settings>
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(change),
+  })
+}
+
+/** Makes `otherId` part of the device `keepId`. Answers with the merged device. */
+export function mergeDevice(keepId: number, otherId: number): Promise<Device> {
+  const body: MergeDeviceRequest = { otherId }
+  return request(`/api/v1/devices/${keepId}/merge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
   })
 }
 

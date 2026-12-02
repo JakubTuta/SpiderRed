@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { timeAgo } from '@/lib/format'
 
 import { kindIcons, kindLabels } from './device-kind'
+import { MergeDeviceDialog } from './merge-device-dialog'
 import { RenameDeviceDialog } from './rename-device-dialog'
 import { useDevices } from './use-devices'
 
@@ -92,8 +93,16 @@ function DeviceCard({ device }: { device: Device }) {
             {device.ips.length > 0 ? device.ips.join(', ') : 'No address known'}
           </p>
           <p className="text-xs break-all text-muted-foreground">Hardware address: {device.mac}</p>
+          {device.otherMacs.length > 0 ? (
+            <p className="text-xs break-all text-muted-foreground">
+              Also seen as: {device.otherMacs.join(', ')}
+            </p>
+          ) : null}
         </div>
-        <RenameDeviceDialog device={device} />
+        <div className="flex flex-wrap gap-2">
+          <RenameDeviceDialog device={device} />
+          {device.isRouter || device.isThisPc ? null : <MergeDeviceDialog device={device} />}
+        </div>
       </CardContent>
     </Card>
   )

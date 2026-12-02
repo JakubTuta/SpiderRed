@@ -14,6 +14,10 @@ id: number,
  */
 mac: string, 
 /**
+ * The hardware addresses of entries that were merged into this device, oldest first.
+ */
+otherMacs: Array<string>, 
+/**
  * Name to show: the user's name, else "Your router" / "This PC", else the name the device
  * gave itself, else "Unnamed device".
  */

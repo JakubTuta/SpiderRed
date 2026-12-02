@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw'
 
 import type { Connection } from '@/api/generated/Connection'
 import type { Device } from '@/api/generated/Device'
+import type { MergeDeviceRequest } from '@/api/generated/MergeDeviceRequest'
 import type { NetworkSummary } from '@/api/generated/NetworkSummary'
 import type { Problem } from '@/api/generated/Problem'
 import type { Settings } from '@/api/generated/Settings'
@@ -48,6 +49,7 @@ export const disconnectedNetwork: NetworkSummary = {
 
 function device(overrides: Partial<Device> & Pick<Device, 'id' | 'mac' | 'name'>): Device {
   return {
+    otherMacs: [],
     userName: null,
     discoveredName: null,
     model: null,
@@ -160,6 +162,25 @@ export const handlers = [
     const change = (await request.json()) as UpdateSettingsRequest
     fake.settings = { ...fake.settings, ...change }
     return HttpResponse.json(fake.settings)
+  }),
+  http.post(api('/api/v1/devices/:id/merge'), async ({ params, request }) => {
+    const body = (await request.json()) as MergeDeviceRequest
+    const keep = fake.devices.find((d) => String(d.id) === params.id)
+    const other = fake.devices.find((d) => d.id === body.otherId)
+    if (!keep || !other) return problem(404, 'There is no device with this id.')
+    if (keep.id === other.id) return problem(422, 'Pick a different device.')
+    const merged: Device = {
+      ...keep,
+      otherMacs: [...keep.otherMacs, other.mac, ...other.otherMacs],
+      ips: [...keep.ips, ...other.ips],
+      online: keep.online || other.online,
+      name: keep.userName ?? other.userName ?? keep.name,
+      userName: keep.userName ?? other.userName,
+    }
+    fake.devices = fake.devices
+      .filter((d) => d.id !== other.id)
+      .map((d) => (d.id === keep.id ? merged : d))
+    return HttpResponse.json(merged)
   }),
   http.patch(api('/api/v1/devices/:id'), async ({ params, request }) => {
     const body = (await request.json()) as { name: string | null }
