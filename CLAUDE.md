@@ -95,6 +95,7 @@ web/                               React app.
 - Deleting a whole collection is `DELETE /api/v1/<resource>` and answers 204 with no body (`DELETE /api/v1/history`).
 - Errors are RFC 9457 `application/problem+json` with `type`, `title`, `status`, `detail`. Never leak internal error text or file paths in `detail`.
 - Every request carries `Authorization: Bearer <token>` (ADR-019), except the CORS preflight. The web app reads the token through `api/connection.ts`; never put it in a URL or a log.
+- Plain-word explanations of programs and websites are long. A list that repeats names (`ConnectionList`) sends them once in an `about` map keyed by name; a short list (`NamedUsage`) carries `about` on each item.
 - Live updates: `GET /api/v1/events` (SSE). The web app reads it with `fetch`, because `EventSource` cannot send the header. Event names are `<resource>.changed`. Events carry no data (ADR-008).
 - **Every wire type is defined in `spiderred-core::api`** with `#[derive(Serialize, TS)]` and `#[serde(rename_all = "camelCase")]`. Generated TypeScript lands in `web/src/api/generated/`. Regenerate with `bun run gen:types`. Never hand-write API types in TypeScript and never edit generated files.
 - A new endpoint needs: DTO in `core::api`, route in `server`, an `oneshot` test in `crates/server/tests/`, a handler in `web/src/test/handlers.ts`, and a line in this section if it sets a new convention.

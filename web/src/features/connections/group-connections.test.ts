@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import type { About } from '@/api/generated/About'
 import type { Connection } from '@/api/generated/Connection'
 
 import { groupByProgram } from './group-connections'
@@ -37,6 +38,34 @@ describe('groupByProgram', () => {
     expect(groups[0]?.peers).toEqual([
       { kind: 'internet', name: 'Internet', count: 2 },
       { kind: 'device', name: 'Living room TV', count: 1 },
+    ])
+  })
+
+  it('puts the websites of one service together and carries what is known', () => {
+    const youtube: About = {
+      title: 'YouTube',
+      category: 'streaming',
+      explanation: 'A site for watching and sharing videos.',
+      madeBy: 'Google',
+      source: 'directory',
+    }
+    const chrome: About = { ...youtube, title: 'Google Chrome', category: 'browser' }
+    const groups = groupByProgram(
+      [
+        connection('chrome', 'website', 'www.youtube.com'),
+        connection('chrome', 'website', 'rr3---sn-abc.googlevideo.com'),
+        connection('chrome', 'website', 'example.org'),
+      ],
+      {
+        programs: { chrome },
+        websites: { 'www.youtube.com': youtube, 'rr3---sn-abc.googlevideo.com': youtube },
+      },
+    )
+
+    expect(groups[0]?.about).toEqual(chrome)
+    expect(groups[0]?.peers).toEqual([
+      { kind: 'website', name: 'example.org', count: 1 },
+      { kind: 'website', name: 'YouTube', count: 2, about: youtube },
     ])
   })
 

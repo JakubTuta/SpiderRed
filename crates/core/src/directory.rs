@@ -7,8 +7,11 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use crate::api::{About, AboutSource, ServiceCategory};
+use crate::api::{
+    About, AboutSource, Connection, ConnectionAbout, NamedUsage, RemoteKind, ServiceCategory,
+};
 use crate::net_source::{PROTECTED_PROGRAM, SYSTEM_PROGRAM, UNKNOWN_PROGRAM};
+use crate::program_files::ProgramFiles;
 
 /// `id<TAB>category<TAB>made by<TAB>title<TAB>explanation`, with `#` comment lines.
 const SERVICE_DATA: &str = include_str!("../data/services.tsv");
@@ -94,6 +97,72 @@ pub fn about_program(name: &str) -> Option<About> {
 /// The words for a website, from the directory.
 pub fn about_website(host: &str) -> Option<About> {
     website(host).map(Service::about)
+}
+
+/// How many website names a group lists in [`NamedUsage::includes`].
+pub const MAX_INCLUDED_WEBSITES: usize = 20;
+
+/// The words for every program and website in `connections`, each name once. A program the
+/// directory does not know gets what its file says about itself, when that is known. A name that
+/// nothing is known about is left out.
+pub fn connection_about(connections: &[Connection], files: &ProgramFiles) -> ConnectionAbout {
+    let mut about = ConnectionAbout::default();
+    for connection in connections {
+        if !about.programs.contains_key(&connection.program)
+            && let Some(found) = files.about(&connection.program)
+        {
+            about.programs.insert(connection.program.clone(), found);
+        }
+        if connection.remote_kind == RemoteKind::Website
+            && !about.websites.contains_key(&connection.remote_name)
+            && let Some(found) = about_website(&connection.remote_name)
+        {
+            about.websites.insert(connection.remote_name.clone(), found);
+        }
+    }
+    about
+}
+
+/// Biggest first, then by name.
+fn biggest_first(a: &NamedUsage, b: &NamedUsage) -> std::cmp::Ordering {
+    let total = |usage: &NamedUsage| usage.received_bytes.saturating_add(usage.sent_bytes);
+    total(b).cmp(&total(a)).then_with(|| a.name.cmp(&b.name))
+}
+
+/// Puts the websites of one service together: dozens of video servers become `YouTube`. A
+/// group is named after the service, carries its words and lists up to
+/// [`MAX_INCLUDED_WEBSITES`] of the names it counts, biggest first. A website the directory does
+/// not know stays as it is. Returns the `limit` biggest, biggest first.
+pub fn group_websites(mut websites: Vec<NamedUsage>, limit: usize) -> Vec<NamedUsage> {
+    websites.sort_by(biggest_first);
+    let mut grouped: Vec<NamedUsage> = Vec::new();
+    let mut places: HashMap<&str, usize> = HashMap::new();
+    for website in websites {
+        let Some(service) = self::website(&website.name) else {
+            grouped.push(website);
+            continue;
+        };
+        let place = *places.entry(service.id).or_insert_with(|| {
+            grouped.push(NamedUsage {
+                name: service.title.to_owned(),
+                received_bytes: 0,
+                sent_bytes: 0,
+                about: Some(service.about()),
+                includes: Vec::new(),
+            });
+            grouped.len() - 1
+        });
+        if let Some(group) = grouped.get_mut(place) {
+            group.received_bytes = group.received_bytes.saturating_add(website.received_bytes);
+            group.sent_bytes = group.sent_bytes.saturating_add(website.sent_bytes);
+            if group.includes.len() < MAX_INCLUDED_WEBSITES {
+                group.includes.push(website.name);
+            }
+        }
+    }
+    grouped.sort_by(biggest_first);
+    grouped.truncate(limit);
+    grouped
 }
 
 /// The three data files, read once.
@@ -462,5 +531,131 @@ mod tests {
 
     fn unique<'a>(items: &[&'a str]) -> HashSet<&'a str> {
         items.iter().copied().collect()
+    }
+
+    fn connection(program: &str, kind: RemoteKind, remote: &str) -> Connection {
+        Connection {
+            program: program.to_owned(),
+            process_id: 1,
+            local_address: "192.168.1.2".to_owned(),
+            local_port: 50_000,
+            remote_address: "93.184.216.34".to_owned(),
+            remote_port: 443,
+            remote_kind: kind,
+            remote_name: remote.to_owned(),
+        }
+    }
+
+    fn usage(name: &str, received: u64, sent: u64) -> NamedUsage {
+        NamedUsage {
+            name: name.to_owned(),
+            received_bytes: received,
+            sent_bytes: sent,
+            about: None,
+            includes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn explains_each_known_name_of_the_connections_once() {
+        let connections = [
+            connection("msedge", RemoteKind::Website, "www.youtube.com"),
+            connection("msedge", RemoteKind::Website, "www.youtube.com"),
+            connection("msedge", RemoteKind::Website, "unknown.example"),
+            connection("hellotool", RemoteKind::Internet, "Internet"),
+            connection("msedge", RemoteKind::Device, "youtube.com"),
+        ];
+        let about = connection_about(&connections, &ProgramFiles::default());
+
+        assert_eq!(
+            about.programs.keys().collect::<Vec<_>>(),
+            ["msedge"],
+            "hellotool is unknown"
+        );
+        assert_eq!(
+            about.websites.keys().collect::<Vec<_>>(),
+            ["www.youtube.com"],
+            "a device that happens to be named like a website is not a website"
+        );
+        assert_eq!(
+            about
+                .websites
+                .get("www.youtube.com")
+                .map(|a| a.title.as_str()),
+            Some("YouTube")
+        );
+    }
+
+    #[test]
+    fn explains_an_unlisted_program_with_what_its_file_says() {
+        let mut files = ProgramFiles::default();
+        files.record(&crate::net_source::ProgramFile {
+            program: "hellotool".to_owned(),
+            description: Some("Hello Greeter".to_owned()),
+            company: Some("Example Ltd".to_owned()),
+        });
+        let about = connection_about(
+            &[connection("hellotool", RemoteKind::Internet, "Internet")],
+            &files,
+        );
+        let found = about.programs.get("hellotool").unwrap();
+        assert_eq!(found.title, "Hello Greeter");
+        assert_eq!(found.source, AboutSource::ProgramFile);
+        assert_eq!(found.category, None);
+    }
+
+    #[test]
+    fn puts_the_websites_of_one_service_together() {
+        let grouped = group_websites(
+            vec![
+                usage("rr3---sn-abc.googlevideo.com", 9_000, 100),
+                usage("www.youtube.com", 500, 50),
+                usage("i.ytimg.com", 300, 0),
+                usage("example.org", 2_000, 0),
+            ],
+            10,
+        );
+
+        let names: Vec<&str> = grouped.iter().map(|usage| usage.name.as_str()).collect();
+        assert_eq!(names, ["YouTube", "example.org"]);
+        let youtube = grouped.first().unwrap();
+        assert_eq!((youtube.received_bytes, youtube.sent_bytes), (9_800, 150));
+        assert_eq!(
+            youtube.includes,
+            [
+                "rr3---sn-abc.googlevideo.com",
+                "www.youtube.com",
+                "i.ytimg.com"
+            ],
+            "biggest first"
+        );
+        assert_eq!(
+            youtube.about.as_ref().map(|a| a.source),
+            Some(AboutSource::Directory)
+        );
+        let other = grouped.get(1).unwrap();
+        assert_eq!(other.about, None);
+        assert!(other.includes.is_empty());
+    }
+
+    #[test]
+    fn keeps_the_biggest_and_lists_a_limited_number_of_names() {
+        let mut websites: Vec<NamedUsage> = (0..30)
+            .map(|number| usage(&format!("v{number}.googlevideo.com"), 1_000 + number, 0))
+            .collect();
+        websites.push(usage("a.example", 10, 0));
+        websites.push(usage("b.example", 20, 0));
+        websites.push(usage("c.example", 30, 0));
+
+        let grouped = group_websites(websites, 2);
+        let names: Vec<&str> = grouped.iter().map(|usage| usage.name.as_str()).collect();
+        assert_eq!(names, ["YouTube", "c.example"]);
+        let youtube = grouped.first().unwrap();
+        assert_eq!(youtube.includes.len(), MAX_INCLUDED_WEBSITES);
+        assert_eq!(
+            youtube.received_bytes,
+            (0..30).map(|number| 1_000 + number).sum::<u64>(),
+            "the total counts every name, listed or not"
+        );
     }
 }

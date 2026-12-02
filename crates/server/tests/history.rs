@@ -459,7 +459,15 @@ async fn answers_the_busiest_programs_and_websites() {
         .iter()
         .map(|item| (item.name.as_str(), item.received_bytes, item.sent_bytes))
         .collect();
-    assert_eq!(listed, [("www.youtube.com", 10_000, 1_000)]);
+    assert_eq!(
+        listed,
+        [("YouTube", 10_000, 1_000)],
+        "the website names of one service are counted together"
+    );
+    assert_eq!(
+        websites.items.first().unwrap().includes,
+        ["www.youtube.com"]
+    );
     assert_eq!(
         (websites.other_received_bytes, websites.other_sent_bytes),
         (2_000, 100),

@@ -83,18 +83,123 @@ describe('HistoryPage', () => {
     expect(within(home).queryByText(/Downloaded/)).not.toBeInTheDocument()
   })
 
+  it('names the programs that SpiderRed knows and groups the websites of one service', async () => {
+    fake.history.usage = [bucket(0)]
+    fake.history.programs = {
+      items: [
+        {
+          name: 'msedge',
+          receivedBytes: 8_000_000_000,
+          sentBytes: 1_000_000_000,
+          about: {
+            title: 'Microsoft Edge',
+            category: 'browser',
+            explanation: 'A web browser. You use it to open web pages.',
+            madeBy: 'Microsoft',
+            source: 'directory',
+          },
+          includes: [],
+        },
+        {
+          name: 'hellotool',
+          receivedBytes: 500_000_000,
+          sentBytes: 20_000_000,
+          about: {
+            title: 'Hello Greeter',
+            category: null,
+            explanation: null,
+            madeBy: 'Example Ltd',
+            source: 'programFile',
+          },
+          includes: [],
+        },
+      ],
+      otherReceivedBytes: 0,
+      otherSentBytes: 0,
+    }
+    fake.history.websites = {
+      items: [
+        {
+          name: 'YouTube',
+          receivedBytes: 6_000_000_000,
+          sentBytes: 50_000_000,
+          about: {
+            title: 'YouTube',
+            category: 'streaming',
+            explanation: 'A site for watching and sharing videos.',
+            madeBy: 'Google',
+            source: 'directory',
+          },
+          includes: [
+            'rr3---sn-abc.googlevideo.com',
+            'www.youtube.com',
+            'i.ytimg.com',
+            'yt3.ggpht.com',
+          ],
+        },
+      ],
+      otherReceivedBytes: 0,
+      otherSentBytes: 0,
+    }
+    const user = userEvent.setup()
+    renderWithProviders(<Page />)
+
+    const programs = await screen.findByRole('region', {
+      name: 'Programs that used the most data',
+    })
+    // A known program shows its common name, with the file name next to it.
+    expect(within(programs).getByText('Microsoft Edge')).toBeInTheDocument()
+    expect(within(programs).getByText('msedge')).toBeInTheDocument()
+    // A program that only describes itself keeps its file name as the name.
+    expect(within(programs).getByText('hellotool')).toBeInTheDocument()
+    expect(within(programs).queryByText('Hello Greeter')).not.toBeInTheDocument()
+    await user.click(within(programs).getByRole('button', { name: 'What is hellotool?' }))
+    expect(
+      await screen.findByText(/describes itself as “Hello Greeter”, from Example Ltd/),
+    ).toBeVisible()
+
+    const websites = screen.getByRole('region', { name: 'Websites that used the most data' })
+    expect(within(websites).getByText('YouTube')).toBeInTheDocument()
+    expect(
+      within(websites).getByText(
+        'Also counts: rr3---sn-abc.googlevideo.com, www.youtube.com, i.ytimg.com and more',
+      ),
+    ).toBeInTheDocument()
+    expect(within(websites).getByRole('button', { name: 'What is YouTube?' })).toBeInTheDocument()
+  })
+
   it('lists the programs and websites that used the most, and everything else', async () => {
     fake.history.usage = [bucket(0)]
     fake.history.programs = {
       items: [
-        { name: 'chrome', receivedBytes: 8_000_000_000, sentBytes: 1_000_000_000 },
-        { name: 'steam', receivedBytes: 500_000_000, sentBytes: 20_000_000 },
+        {
+          name: 'chrome',
+          receivedBytes: 8_000_000_000,
+          sentBytes: 1_000_000_000,
+          about: null,
+          includes: [],
+        },
+        {
+          name: 'steam',
+          receivedBytes: 500_000_000,
+          sentBytes: 20_000_000,
+          about: null,
+          includes: [],
+        },
       ],
       otherReceivedBytes: 100_000_000,
       otherSentBytes: 5_000_000,
     }
     fake.history.websites = {
-      items: [{ name: 'www.youtube.com', receivedBytes: 6_000_000_000, sentBytes: 50_000_000 }],
+      items: [
+        {
+          name: 'www.youtube.com',
+          receivedBytes: 6_000_000_000,
+          sentBytes: 50_000_000,
+          about: null,
+          includes: [],
+        },
+      ],
       otherReceivedBytes: 0,
       otherSentBytes: 0,
     }

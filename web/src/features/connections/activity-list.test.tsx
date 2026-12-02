@@ -1,9 +1,11 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { http } from 'msw'
 import { describe, expect, it } from 'vitest'
 
+import type { About } from '@/api/generated/About'
 import { api, fake, problem, sampleConnections } from '@/test/handlers'
-import { renderWithProviders } from '@/test/render'
+import { renderApp, renderWithProviders } from '@/test/render'
 import { server } from '@/test/server'
 
 import { ActivityList } from './activity-list'
@@ -14,7 +16,12 @@ describe('ActivityList', () => {
 
     expect(await screen.findByRole('heading', { name: 'vivaldi' })).toBeInTheDocument()
     expect(screen.getByText('3 connections')).toBeInTheDocument()
-    expect(screen.getByText('Talking to: Internet (2), Your router (1)')).toBeInTheDocument()
+    const peers = screen.getByRole('list', { name: 'Talking to:' })
+    expect(
+      within(peers)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Internet (2)', 'Your router (1)'])
   })
 
   it('shows website names and says honestly that they are a guess', async () => {
@@ -25,7 +32,8 @@ describe('ActivityList', () => {
     )
     renderWithProviders(<ActivityList />)
 
-    expect(await screen.findByText(/www\.youtube\.com \(1\)/)).toBeInTheDocument()
+    const peers = await screen.findByRole('list', { name: 'Talking to:' })
+    expect(within(peers).getByText('www.youtube.com')).toBeInTheDocument()
     expect(screen.getByText(/Website names are a guess/)).toBeInTheDocument()
   })
 
@@ -80,5 +88,130 @@ describe('ActivityList', () => {
     server.use(http.get(api('/api/v1/connections'), () => problem(500, 'SpiderRed hit a problem.')))
     renderWithProviders(<ActivityList />)
     expect(await screen.findByText('SpiderRed hit a problem.')).toBeInTheDocument()
+  })
+
+  describe('plain words', () => {
+    const vivaldi: About = {
+      title: 'Vivaldi Browser',
+      category: 'browser',
+      explanation: 'A web browser. You use it to open web pages.',
+      madeBy: 'Vivaldi Technologies',
+      source: 'directory',
+    }
+    const youtube: About = {
+      title: 'YouTube',
+      category: 'streaming',
+      explanation: 'A site for watching and sharing videos.',
+      madeBy: 'Google',
+      source: 'directory',
+    }
+
+    it('names a program that SpiderRed knows and keeps its file name next to it', async () => {
+      fake.connectionAbout = { programs: { vivaldi }, websites: {} }
+      renderWithProviders(<ActivityList />)
+
+      expect(await screen.findByRole('heading', { name: 'Vivaldi Browser' })).toBeInTheDocument()
+      expect(screen.getByText('vivaldi')).toBeInTheDocument()
+    })
+
+    it('says what a program is and how SpiderRed knows', async () => {
+      fake.connectionAbout = { programs: { vivaldi }, websites: {} }
+      const user = userEvent.setup()
+      await renderApp('/activity')
+
+      await user.click(await screen.findByRole('button', { name: 'What is Vivaldi Browser?' }))
+
+      const box = await screen.findByRole('dialog', { name: 'About Vivaldi Browser' })
+      expect(within(box).getByText('A web browser. You use it to open web pages.')).toBeVisible()
+      expect(within(box).getByText('Web browser')).toBeVisible()
+      expect(within(box).getByText('Made by Vivaldi Technologies.')).toBeVisible()
+      expect(within(box).getByText(/knows this program by its file name, “vivaldi”/)).toBeVisible()
+    })
+
+    it('keeps the file name as the heading for a program that only describes itself', async () => {
+      fake.connectionAbout = {
+        programs: {
+          vivaldi: {
+            title: 'Hello Greeter',
+            category: null,
+            explanation: null,
+            madeBy: 'Example Ltd',
+            source: 'programFile',
+          },
+        },
+        websites: {},
+      }
+      const user = userEvent.setup()
+      await renderApp('/activity')
+
+      expect(await screen.findByRole('heading', { name: 'vivaldi' })).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'What is vivaldi?' }))
+
+      const box = await screen.findByRole('dialog', { name: 'About vivaldi' })
+      expect(
+        within(box).getByText(
+          'This program describes itself as “Hello Greeter”, from Example Ltd. SpiderRed has not checked this.',
+        ),
+      ).toBeVisible()
+      expect(within(box).queryByText('Made by Example Ltd.')).not.toBeInTheDocument()
+    })
+
+    it('counts the websites of one service as one', async () => {
+      fake.connections = sampleConnections.map((connection, index) =>
+        index < 2
+          ? {
+              ...connection,
+              remoteKind: 'website' as const,
+              remoteName: index === 0 ? 'www.youtube.com' : 'rr3---sn-abc.googlevideo.com',
+            }
+          : connection,
+      )
+      fake.connectionAbout = {
+        programs: {},
+        websites: { 'www.youtube.com': youtube, 'rr3---sn-abc.googlevideo.com': youtube },
+      }
+      renderWithProviders(<ActivityList />)
+
+      const peers = await screen.findByRole('list', { name: 'Talking to:' })
+      expect(
+        within(peers)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(['Your router (1)', 'YouTube (2)'])
+      expect(screen.getByRole('button', { name: 'What is YouTube?' })).toBeInTheDocument()
+    })
+
+    it('links to the Help page for a kind of service that has a word there', async () => {
+      fake.connections = sampleConnections.map((connection, index) =>
+        index === 0
+          ? { ...connection, remoteKind: 'website' as const, remoteName: 'a248.e.akamai.net' }
+          : connection,
+      )
+      fake.connectionAbout = {
+        programs: {},
+        websites: {
+          'a248.e.akamai.net': {
+            title: 'Akamai',
+            category: 'cdn',
+            explanation: 'A delivery network. Many big websites use it to reach you faster.',
+            madeBy: 'Akamai',
+            source: 'directory',
+          },
+        },
+      }
+      const user = userEvent.setup()
+      await renderApp('/activity')
+
+      await user.click(await screen.findByRole('button', { name: 'What is Akamai?' }))
+
+      const link = await screen.findByRole('link', { name: 'What is a delivery network?' })
+      expect(link).toHaveAttribute('href', '/help#word-cdn')
+    })
+
+    it('shows no "What is this?" button for a name nobody knows', async () => {
+      renderWithProviders(<ActivityList />)
+      expect(await screen.findByRole('heading', { name: 'vivaldi' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^What is/ })).not.toBeInTheDocument()
+    })
   })
 })

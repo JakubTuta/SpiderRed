@@ -8,10 +8,12 @@ use axum::routing::{delete, get};
 use axum::{Json, Router};
 use jiff::Timestamp;
 use spiderred_core::api::{
-    DevicePresence, DevicePresenceList, HistoryRange, NamedUsageList, UsageHistory,
+    DevicePresence, DevicePresenceList, HistoryRange, NamedUsage, NamedUsageList, UsageHistory,
 };
+use spiderred_core::directory::group_websites;
 use spiderred_core::history::{self, NameKind, Scope};
 use spiderred_core::live::Resource;
+use spiderred_core::program_files::ProgramFiles;
 use spiderred_store::StoreError;
 
 use crate::error::ApiError;
@@ -19,6 +21,10 @@ use crate::state::AppState;
 
 /// How many programs or websites a top list names. The rest is "everything else".
 const TOP_NAMES: usize = 10;
+
+/// How many websites are read before they are grouped by service. One service can have dozens of
+/// names, so the busiest ten names would be one service and its helpers.
+const WEBSITE_CANDIDATES: usize = 500;
 
 /// How many devices the presence view lists.
 const MOST_DEVICES: usize = 50;
@@ -136,8 +142,16 @@ async fn top_list(
     let window = window(state, query)?;
     let resolution = window.range.resolution();
     let (from, to) = (window.from_ms, window.to_ms);
-    let (items, total) = read(state, move |store| {
-        let items = store.top_names(kind, resolution, from, to, TOP_NAMES)?;
+    let candidates = match kind {
+        NameKind::Program => TOP_NAMES,
+        NameKind::Website => WEBSITE_CANDIDATES,
+    };
+    let (items, files, total) = read(state, move |store| {
+        let items = store.top_names(kind, resolution, from, to, candidates)?;
+        let files = match kind {
+            NameKind::Program => ProgramFiles::from_saved(store.program_files()?),
+            NameKind::Website => ProgramFiles::default(),
+        };
         let total = store
             .usage_rows(resolution, from, to)?
             .iter()
@@ -148,9 +162,10 @@ async fn top_list(
                     sent.saturating_add(row.totals.sent),
                 )
             });
-        Ok((items, total))
+        Ok((items, files, total))
     })
     .await?;
+    let items = explain(kind, items, &files);
     let listed = items.iter().fold((0_u64, 0_u64), |(received, sent), item| {
         (
             received.saturating_add(item.received_bytes),
@@ -163,6 +178,21 @@ async fn top_list(
         other_received_bytes: total.0.saturating_sub(listed.0),
         other_sent_bytes: total.1.saturating_sub(listed.1),
     }))
+}
+
+/// Adds the plain words: to a program from the directory or what its file says, and to websites
+/// of one service together (ADR-025).
+fn explain(kind: NameKind, items: Vec<NamedUsage>, files: &ProgramFiles) -> Vec<NamedUsage> {
+    match kind {
+        NameKind::Program => items
+            .into_iter()
+            .map(|item| NamedUsage {
+                about: files.about(&item.name),
+                ..item
+            })
+            .collect(),
+        NameKind::Website => group_websites(items, TOP_NAMES),
+    }
 }
 
 /// How long each device was online, per bucket. The router and this PC are always there, so

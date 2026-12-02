@@ -78,6 +78,7 @@ async fn connections(State(state): State<AppState>) -> Json<ConnectionList> {
     let live = state.live.borrow().clone();
     Json(ConnectionList {
         items: live.connections.clone(),
+        about: live.connection_about.clone(),
     })
 }
 

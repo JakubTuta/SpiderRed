@@ -67,8 +67,8 @@ export async function getDevices(): Promise<Device[]> {
   return (await request<DeviceList>('/api/v1/devices')).items
 }
 
-export async function getConnections(): Promise<ConnectionList['items']> {
-  return (await request<ConnectionList>('/api/v1/connections')).items
+export function getConnections(): Promise<ConnectionList> {
+  return request('/api/v1/connections')
 }
 
 export function getTraffic(): Promise<TrafficList> {

@@ -5,6 +5,8 @@
 //!
 //! Conventions: camelCase JSON, RFC 3339 timestamps, list responses wrapped as `{ "items": [] }`.
 
+use std::collections::BTreeMap;
+
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
@@ -310,6 +312,21 @@ pub struct Connection {
 pub struct ConnectionList {
     /// Active connections.
     pub items: Vec<Connection>,
+    /// Plain words for the programs and websites in `items`. Said once per name, not once per
+    /// connection.
+    pub about: ConnectionAbout,
+}
+
+/// Plain words for the names in a list of connections. A name that nothing is known about is
+/// not in the map.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ConnectionAbout {
+    /// By program name, as in [`Connection::program`].
+    pub programs: BTreeMap<String, About>,
+    /// By website name, as in [`Connection::remote_name`] when the other side is a website.
+    pub websites: BTreeMap<String, About>,
 }
 
 /// How fast one program is using the network.
@@ -488,6 +505,10 @@ pub struct NamedUsage {
     pub received_bytes: u64,
     /// Bytes uploaded.
     pub sent_bytes: u64,
+    /// Plain words for the name. For a group of websites this is the service they belong to.
+    pub about: Option<About>,
+    /// The website names counted in a group, biggest first. Empty when `name` is not a group.
+    pub includes: Vec<String>,
 }
 
 /// Answer of `GET /api/v1/history/programs` and `GET /api/v1/history/websites`.

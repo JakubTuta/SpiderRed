@@ -9,6 +9,7 @@ use jiff::Timestamp;
 use spiderred_core::api::TrafficList;
 use spiderred_core::connections::build_connections;
 use spiderred_core::devices::{Sighting, StoredDevice, build_devices, sightings};
+use spiderred_core::directory::connection_about;
 use spiderred_core::discovery::{DeviceHint, DiscoveryStatus};
 use spiderred_core::dns_cache::DnsCache;
 use spiderred_core::history::{HistoryBatch, HistoryBuffer, NameKind, PcUse};
@@ -567,15 +568,17 @@ impl Monitor {
             &self.presence,
             Timestamp::now(),
         );
+        let connections = build_connections(
+            &self.connections,
+            &devices,
+            self.network.as_ref(),
+            &self.lookups,
+            Timestamp::now(),
+        );
         let next = LiveState {
             network: network_summary(self.network.as_ref(), &devices, &self.discovery),
-            connections: build_connections(
-                &self.connections,
-                &devices,
-                self.network.as_ref(),
-                &self.lookups,
-                Timestamp::now(),
-            ),
+            connection_about: connection_about(&connections, &self.program_files),
+            connections,
             devices,
             traffic: TrafficList {
                 available: self.traffic_available,

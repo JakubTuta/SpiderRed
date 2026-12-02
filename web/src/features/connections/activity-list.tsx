@@ -1,6 +1,10 @@
+import { useId } from 'react'
+
 import type { ProgramTraffic } from '@/api/generated/ProgramTraffic'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/layout/state-views'
 import { Card, CardContent } from '@/components/ui/card'
+import { AboutPopover } from '@/features/directory/about-popover'
+import { displayTitle, showsOriginalName } from '@/features/directory/about-text'
 import { formatRate, plural } from '@/lib/format'
 
 import { groupByProgram, type ProgramActivity } from './group-connections'
@@ -24,7 +28,7 @@ export function ActivityList() {
           Only programs on this PC are shown. Some Windows programs are protected, so we cannot
           always tell their name.
         </p>
-        {connections.data?.some((connection) => connection.remoteKind === 'website') ? (
+        {connections.data?.items.some((connection) => connection.remoteKind === 'website') ? (
           <p className="mt-1 text-sm text-muted-foreground">
             Website names are a guess. SpiderRed learns them from the lookups your programs make, so
             a name can be wrong or missing.
@@ -45,14 +49,14 @@ export function ActivityList() {
           onRetry={() => void connections.refetch()}
         />
       ) : null}
-      {connections.isSuccess && connections.data.length === 0 ? (
+      {connections.isSuccess && connections.data.items.length === 0 ? (
         <EmptyState title="Nothing is using the network right now">
           Open a web page and it will show up here.
         </EmptyState>
       ) : null}
-      {connections.isSuccess && connections.data.length > 0 ? (
+      {connections.isSuccess && connections.data.items.length > 0 ? (
         <ul className="space-y-3">
-          {groupByProgram(connections.data).map((activity) => (
+          {groupByProgram(connections.data.items, connections.data.about).map((activity) => (
             <li key={activity.program}>
               <ProgramCard
                 activity={activity}
@@ -76,18 +80,39 @@ function ProgramCard({
   speed: ProgramTraffic | undefined
   speedsKnown: boolean
 }) {
+  const peersId = useId()
+  const title = displayTitle(activity.program, activity.about)
   return (
     <Card>
       <CardContent className="space-y-1">
         <div className="flex items-baseline justify-between gap-3">
-          <h3 className="font-medium">{activity.program}</h3>
-          <span className="text-sm text-muted-foreground">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <h3 className="font-medium">{title}</h3>
+            {showsOriginalName(activity.program, activity.about) ? (
+              <span className="text-sm text-muted-foreground">{activity.program}</span>
+            ) : null}
+            {activity.about ? (
+              <AboutPopover name={activity.program} about={activity.about} kind="program" />
+            ) : null}
+          </div>
+          <span className="shrink-0 text-sm text-muted-foreground">
             {plural(activity.connectionCount, 'connection')}
           </span>
         </div>
-        <p className="text-sm text-muted-foreground">
-          Talking to: {activity.peers.map((peer) => `${peer.name} (${peer.count})`).join(', ')}
+        <p id={peersId} className="text-sm text-muted-foreground">
+          Talking to:
         </p>
+        <ul aria-labelledby={peersId} className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {activity.peers.map((peer) => (
+            <li key={`${peer.kind}:${peer.name}`} className="flex items-center gap-1">
+              <span className="break-all">{peer.name}</span>{' '}
+              <span className="text-muted-foreground">({peer.count})</span>
+              {peer.about ? (
+                <AboutPopover name={peer.name} about={peer.about} kind="website" />
+              ) : null}
+            </li>
+          ))}
+        </ul>
         {speedsKnown ? <Speed speed={speed} /> : null}
       </CardContent>
     </Card>

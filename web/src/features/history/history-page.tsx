@@ -115,6 +115,7 @@ function HistoryContent({ range }: { range: HistoryRange }) {
         {(list) => (
           <TopList
             title="Programs that used the most data"
+            kind="program"
             help="Programs on this PC. Some Windows programs are protected, so we cannot always tell their name."
             emptyText="No program use was measured. To count it, SpiderRed's background helper has to be running."
             list={list}
@@ -125,6 +126,7 @@ function HistoryContent({ range }: { range: HistoryRange }) {
         {(list) => (
           <TopList
             title="Websites that used the most data"
+            kind="website"
             help="Websites that programs on this PC talked to. SpiderRed saves the website name and how much data it used. It never saves the address, and never what was sent."
             note="Website names are a good guess, not a promise. Several websites can share one address, and some programs look names up in ways SpiderRed cannot see."
             emptyText="No website use was measured."

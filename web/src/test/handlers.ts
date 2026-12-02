@@ -1,6 +1,7 @@
 import { http, HttpResponse } from 'msw'
 
 import type { Connection } from '@/api/generated/Connection'
+import type { ConnectionAbout } from '@/api/generated/ConnectionAbout'
 import type { Device } from '@/api/generated/Device'
 import type { DevicePresenceList } from '@/api/generated/DevicePresenceList'
 import type { HistoryRange } from '@/api/generated/HistoryRange'
@@ -178,11 +179,18 @@ function rangeOf(request: Request): HistoryRange {
   return (range ?? 'day') as HistoryRange
 }
 
+/** No plain words for any program or website. */
+function noWords(): ConnectionAbout {
+  return { programs: {}, websites: {} }
+}
+
 /** Mutable state behind the fake API, so a rename shows up in the next list request. */
 export const fake = {
   network: connectedNetwork,
   devices: initialDevices(),
   connections: sampleConnections,
+  /** Plain words for the programs and websites of `connections`. Empty: nothing is known. */
+  connectionAbout: noWords(),
   settings: initialSettings(),
   traffic: initialTraffic(),
   history: initialHistory(),
@@ -216,6 +224,7 @@ export function resetFake(): void {
   fake.network = connectedNetwork
   fake.devices = initialDevices()
   fake.connections = sampleConnections
+  fake.connectionAbout = noWords()
   fake.settings = initialSettings()
   fake.traffic = initialTraffic()
   fake.history = initialHistory()
@@ -255,7 +264,9 @@ export const handlers = [
   http.get(api('/api/v1/alerts'), () => HttpResponse.json({ items: [] })),
   http.get(api('/api/v1/network'), () => HttpResponse.json(fake.network)),
   http.get(api('/api/v1/devices'), () => HttpResponse.json({ items: fake.devices })),
-  http.get(api('/api/v1/connections'), () => HttpResponse.json({ items: fake.connections })),
+  http.get(api('/api/v1/connections'), () =>
+    HttpResponse.json({ items: fake.connections, about: fake.connectionAbout }),
+  ),
   http.get(api('/api/v1/traffic'), () => HttpResponse.json(fake.traffic)),
   http.get(api('/api/v1/history/usage'), ({ request }) => {
     const range = rangeOf(request)

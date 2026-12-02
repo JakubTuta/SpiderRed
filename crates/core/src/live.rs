@@ -1,6 +1,6 @@
 //! The live view of the network, and detecting what changed between two views.
 
-use crate::api::{Connection, Device, NetworkSummary, TrafficList};
+use crate::api::{Connection, ConnectionAbout, Device, NetworkSummary, TrafficList};
 
 /// Everything the UI shows, as of one poll.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -11,6 +11,8 @@ pub struct LiveState {
     pub devices: Vec<Device>,
     /// Active connections.
     pub connections: Vec<Connection>,
+    /// Plain words for the programs and websites of `connections`.
+    pub connection_about: ConnectionAbout,
     /// How fast each program uses the network.
     pub traffic: TrafficList,
 }
@@ -53,7 +55,9 @@ pub fn changed_resources(previous: &LiveState, next: &LiveState) -> Vec<Resource
     if previous.devices != next.devices {
         changed.push(Resource::Devices);
     }
-    if previous.connections != next.connections {
+    if previous.connections != next.connections
+        || previous.connection_about != next.connection_about
+    {
         changed.push(Resource::Connections);
     }
     if previous.traffic != next.traffic {
@@ -100,6 +104,20 @@ mod tests {
         assert_eq!(
             changed_resources(&before, &after),
             vec![Resource::Network, Resource::Connections]
+        );
+    }
+
+    #[test]
+    fn reports_connections_when_only_their_words_changed() {
+        let before = LiveState::default();
+        let mut after = before.clone();
+        after.connection_about.programs.insert(
+            "chrome".to_owned(),
+            crate::directory::about_program("chrome").unwrap(),
+        );
+        assert_eq!(
+            changed_resources(&before, &after),
+            vec![Resource::Connections]
         );
     }
 

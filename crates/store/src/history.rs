@@ -200,6 +200,8 @@ impl Store {
                     name: row.get(0)?,
                     received_bytes: to_u64(row.get(1)?),
                     sent_bytes: to_u64(row.get(2)?),
+                    about: None,
+                    includes: Vec::new(),
                 })
             },
         )?;
