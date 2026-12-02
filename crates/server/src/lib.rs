@@ -8,6 +8,7 @@
 mod app;
 mod config;
 mod error;
+mod home_traffic;
 mod monitor;
 mod namer;
 mod routes;

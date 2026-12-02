@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::config::{ServerConfig, ServerError};
+use crate::home_traffic::HomeTrafficPoller;
 use crate::monitor::Monitor;
 use crate::routes;
 use crate::security::{Guard, guard};
@@ -31,6 +32,7 @@ pub struct App {
     router: Router,
     monitor: Monitor,
     sweeper: Sweeper,
+    traffic: HomeTrafficPoller,
     shutdown: CancellationToken,
 }
 
@@ -65,10 +67,19 @@ impl App {
         };
         let router = build_router(state, local_addr, &config.allowed_origins);
 
+        let (wan_tx, wan_rx) = watch::channel(None);
+        let traffic = HomeTrafficPoller::new(
+            Arc::clone(&source),
+            settings.subscribe(),
+            wan_rx,
+            discovery_tx.clone(),
+            &config,
+        );
         let sweeper = Sweeper::new(
             Arc::clone(&source),
             settings.subscribe(),
             discovery_tx,
+            wan_tx,
             &config,
         );
         let mut monitor = Monitor::new(
@@ -86,6 +97,7 @@ impl App {
             router,
             monitor,
             sweeper,
+            traffic,
             shutdown,
         })
     }
@@ -107,16 +119,25 @@ impl App {
         self.monitor.apply_discovery_updates_now().await;
     }
 
+    /// Reads the router's byte counters once, if search is on and the router shares them,
+    /// then saves and republishes. For tests: the real server reads them in the background.
+    pub async fn measure_traffic_now(&mut self) {
+        self.traffic.measure_once().await;
+        self.monitor.apply_discovery_updates_now().await;
+    }
+
     /// Serves until the shutdown token is cancelled, then stops the monitor and the sweeper.
     pub async fn serve(self, listener: TcpListener) -> Result<(), ServerError> {
         let Self {
             router,
             monitor,
             sweeper,
+            traffic,
             shutdown,
         } = self;
         let monitor_task = tokio::spawn(monitor.run(shutdown.clone()));
         let sweeper_task = tokio::spawn(sweeper.run(shutdown.clone()));
+        let traffic_task = tokio::spawn(traffic.run(shutdown.clone()));
 
         let result = axum::serve(listener, router)
             .with_graceful_shutdown(shutdown.clone().cancelled_owned())
@@ -126,6 +147,7 @@ impl App {
         shutdown.cancel();
         let _ = monitor_task.await;
         let _ = sweeper_task.await;
+        let _ = traffic_task.await;
         result.map_err(ServerError::from)
     }
 }

@@ -19,6 +19,9 @@ pub struct ServerConfig {
     /// How long a name search waits for answers to a question sent to the whole network.
     /// A question to one device waits half as long.
     pub name_window: Duration,
+    /// How often the router's byte counters are read while "Search my network" is on
+    /// (ADR-017).
+    pub home_traffic_interval: Duration,
 }
 
 impl Default for ServerConfig {
@@ -31,6 +34,7 @@ impl Default for ServerConfig {
             probe_spacing: Duration::from_millis(20),
             max_probes_in_flight: 8,
             name_window: Duration::from_millis(1500),
+            home_traffic_interval: Duration::from_secs(10),
         }
     }
 }

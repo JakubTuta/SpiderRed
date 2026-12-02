@@ -19,7 +19,7 @@ use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 
 use crate::config::ServerConfig;
-use crate::sweeper::DiscoveryUpdate;
+use crate::sweeper::{DiscoveryUpdate, TrafficReport};
 
 /// Owns the latest raw readings and republishes the live view when something changes.
 pub(crate) struct Monitor {
@@ -216,6 +216,24 @@ impl Monitor {
                     }
                 }
             }
+            DiscoveryUpdate::Traffic(report) => match report {
+                TrafficReport::Cleared => {
+                    self.discovery.router_shares_traffic = None;
+                    self.discovery.home_traffic = None;
+                }
+                TrafficReport::Unavailable => {
+                    self.discovery.router_shares_traffic = Some(false);
+                    self.discovery.home_traffic = None;
+                }
+                TrafficReport::Working => {
+                    self.discovery.router_shares_traffic = Some(true);
+                    self.discovery.home_traffic = None;
+                }
+                TrafficReport::Rate(speed) => {
+                    self.discovery.router_shares_traffic = Some(true);
+                    self.discovery.home_traffic = Some(speed);
+                }
+            },
             DiscoveryUpdate::Ended { completed, at } => {
                 self.discovery.searching = false;
                 if completed {

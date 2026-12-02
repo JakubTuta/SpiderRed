@@ -11,9 +11,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use spiderred_core::api::Settings;
+use spiderred_core::api::{HomeTraffic, Settings};
 use spiderred_core::devices::Sighting;
 use spiderred_core::discovery::{DeviceHint, sweep_targets};
+use spiderred_core::lan::upnp::WanEndpoint;
 use spiderred_core::model::{IpScope, MacAddress, ip_scope};
 use spiderred_core::net_source::{NetSource, NetSourceError, RawNetwork};
 use tokio::sync::{mpsc, watch};
@@ -39,9 +40,24 @@ pub(crate) enum DiscoveryUpdate {
     Found(Sighting),
     /// Devices said what they are called, which model they are and what they offer.
     Hints(Vec<DeviceHint>),
+    /// What the router says about the whole home's internet use.
+    Traffic(TrafficReport),
     /// The sweep is over. `completed` is `false` when it was cut short (switched off, shut down
     /// or too many errors).
     Ended { completed: bool, at: Timestamp },
+}
+
+/// What is known about the whole home's internet use.
+#[derive(Debug)]
+pub(crate) enum TrafficReport {
+    /// Not measuring: search is off.
+    Cleared,
+    /// The router does not share its byte counters, or stopped answering.
+    Unavailable,
+    /// The router answers. A speed needs one more reading.
+    Working,
+    /// The speed between the last two readings.
+    Rate(HomeTraffic),
 }
 
 type ProbeResult = (Ipv4Addr, Result<Option<MacAddress>, NetSourceError>);
@@ -60,6 +76,10 @@ pub(crate) struct Sweeper {
     settings: watch::Receiver<Settings>,
     updates: mpsc::Sender<DiscoveryUpdate>,
     namer: Namer,
+    /// Where the router answers counter requests, as found by the last searches.
+    wan: watch::Sender<Option<WanEndpoint>>,
+    /// Searches in a row that did not find the router's counters.
+    wan_misses: u32,
     sweep_interval: Duration,
     probe_spacing: Duration,
     max_in_flight: usize,
@@ -70,10 +90,13 @@ impl Sweeper {
         source: Arc<dyn NetSource>,
         settings: watch::Receiver<Settings>,
         updates: mpsc::Sender<DiscoveryUpdate>,
+        wan: watch::Sender<Option<WanEndpoint>>,
         config: &ServerConfig,
     ) -> Self {
         Self {
             namer: Namer::new(Arc::clone(&source), config),
+            wan,
+            wan_misses: 0,
             source,
             settings,
             updates,
@@ -128,9 +151,10 @@ impl Sweeper {
         let (found, completed) = self.probe_all(targets, shutdown).await;
         tracing::info!(found = found.len(), completed, "network search finished");
         if completed && self.enabled() {
-            let hints = self.namer.collect(&network, &found, shutdown).await;
-            if !hints.is_empty() {
-                self.emit(DiscoveryUpdate::Hints(hints)).await;
+            let search = self.namer.collect(&network, &found, shutdown).await;
+            self.publish_wan(search.wan).await;
+            if !search.hints.is_empty() {
+                self.emit(DiscoveryUpdate::Hints(search.hints)).await;
             }
         }
         self.emit(DiscoveryUpdate::Ended {
@@ -138,6 +162,24 @@ impl Sweeper {
             at: Timestamp::now(),
         })
         .await;
+    }
+
+    /// Hands the router's counter address to the traffic poller. A router that was found
+    /// before must be missed by two searches in a row before it counts as gone, because a single
+    /// lost packet should not flip the screen.
+    async fn publish_wan(&mut self, wan: Option<WanEndpoint>) {
+        if wan.is_some() {
+            self.wan_misses = 0;
+            self.wan.send_replace(wan);
+            return;
+        }
+        self.wan_misses += 1;
+        let known_before = self.wan.borrow().is_some();
+        if !known_before || self.wan_misses >= 2 {
+            self.wan.send_replace(None);
+            self.emit(DiscoveryUpdate::Traffic(TrafficReport::Unavailable))
+                .await;
+        }
     }
 
     fn enabled(&self) -> bool {

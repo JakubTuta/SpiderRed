@@ -21,7 +21,9 @@ use spiderred_core::lan::mdns;
 use spiderred_core::lan::names::clean_name;
 use spiderred_core::lan::netbios;
 use spiderred_core::lan::ssdp;
-use spiderred_core::lan::upnp::{hint_from_description, parse_description};
+use spiderred_core::lan::upnp::{
+    WanEndpoint, hint_from_description, parse_description, wan_endpoint,
+};
 use spiderred_core::model::{IpScope, ip_scope};
 use spiderred_core::net_source::{
     NetSource, NetSourceError, RawNetwork, TcpLimits, UdpQuery, UdpReply,
@@ -51,6 +53,16 @@ const FAILURE_TTL: Duration = Duration::from_mins(10);
 struct CachedHint {
     at: Instant,
     hint: Option<DeviceHint>,
+    /// Where the router answers byte-counter requests (only for the router).
+    wan: Option<WanEndpoint>,
+}
+
+/// What a name search found.
+pub(crate) struct NameSearch {
+    /// What devices said about themselves.
+    pub(crate) hints: Vec<DeviceHint>,
+    /// Where the router reports how many bytes crossed the internet link, if it does.
+    pub(crate) wan: Option<WanEndpoint>,
 }
 
 impl CachedHint {
@@ -97,13 +109,19 @@ impl Namer {
         net: &RawNetwork,
         found: &[Ipv4Addr],
         shutdown: &CancellationToken,
-    ) -> Vec<DeviceHint> {
+    ) -> NameSearch {
         let Some(local) = first_ipv4(net) else {
-            return Vec::new();
+            return NameSearch {
+                hints: Vec::new(),
+                wan: None,
+            };
         };
         let mut hints = self.mdns(net, local, shutdown).await;
+        let mut wan = None;
         if !shutdown.is_cancelled() {
-            hints.extend(self.upnp(net, local, shutdown).await);
+            let (found, endpoint) = self.upnp(net, local, shutdown).await;
+            hints.extend(found);
+            wan = endpoint;
         }
 
         let unnamed = still_unnamed(found, &hints);
@@ -117,7 +135,7 @@ impl Namer {
 
         let hints = merge_hints(hints);
         tracing::info!(devices = hints.len(), "device names collected");
-        hints
+        NameSearch { hints, wan }
     }
 
     /// Lists the service types on the network, then asks for the devices behind each type.
@@ -176,13 +194,18 @@ impl Namer {
         hints
     }
 
-    /// Searches for UPnP devices, then reads the description each one points to.
+    /// Searches for UPnP devices, then reads the description each one points to. Also returns
+    /// where the router reports its byte counters, if its description says.
     async fn upnp(
         &self,
         net: &RawNetwork,
         local: Ipv4Addr,
         shutdown: &CancellationToken,
-    ) -> Vec<DeviceHint> {
+    ) -> (Vec<DeviceHint>, Option<WanEndpoint>) {
+        let gateway = net.gateways.iter().find_map(|ip| match ip {
+            IpAddr::V4(v4) => Some(*v4),
+            IpAddr::V6(_) => None,
+        });
         let group = SocketAddrV4::new(ssdp::GROUP, ssdp::PORT);
         // Devices wait up to `MAX_WAIT_SECS` before they answer, so listen a little longer.
         let listen = self
@@ -216,10 +239,14 @@ impl Namer {
         tracing::debug!(devices = locations.len(), "UPnP devices found");
 
         let mut hints = Vec::new();
+        let mut wan = None;
         let mut to_fetch = Vec::new();
         for (device, url) in locations {
             match self.cached(device, &url) {
-                Some(cached) => hints.extend(cached.hint),
+                Some(cached) => {
+                    hints.extend(cached.hint);
+                    wan = wan.or(cached.wan);
+                }
                 None => to_fetch.push((
                     (device, url.clone()),
                     url.address(),
@@ -228,16 +255,24 @@ impl Namer {
             }
         }
         for ((device, url), answer) in self.tcp_all(net, to_fetch, shutdown).await {
-            let hint = answer
+            let description = answer
                 .as_deref()
                 .and_then(http::parse_response)
                 .filter(|response| response.status == 200)
-                .and_then(|response| parse_description(&response.text()))
-                .and_then(|description| hint_from_description(IpAddr::V4(device), &description));
-            self.remember(device, url, hint.clone());
+                .and_then(|response| parse_description(&response.text()));
+            let hint = description
+                .as_ref()
+                .and_then(|description| hint_from_description(IpAddr::V4(device), description));
+            // Only the router's own description can say where its counters are.
+            let endpoint = description
+                .as_ref()
+                .filter(|_| gateway == Some(device))
+                .and_then(|description| wan_endpoint(description, &url, device));
+            self.remember(device, url, hint.clone(), endpoint.clone());
             hints.extend(hint);
+            wan = wan.or(endpoint);
         }
-        hints
+        (hints, wan)
     }
 
     /// Asks each address for its NetBIOS name.
@@ -349,7 +384,13 @@ impl Namer {
     }
 
     /// Keeps the outcome of a fetch and forgets outcomes that are too old to use.
-    fn remember(&self, device: Ipv4Addr, url: HttpUrl, hint: Option<DeviceHint>) {
+    fn remember(
+        &self,
+        device: Ipv4Addr,
+        url: HttpUrl,
+        hint: Option<DeviceHint>,
+        wan: Option<WanEndpoint>,
+    ) {
         let mut descriptions = self
             .descriptions
             .lock()
@@ -360,6 +401,7 @@ impl Namer {
             CachedHint {
                 at: Instant::now(),
                 hint,
+                wan,
             },
         );
     }
