@@ -164,6 +164,8 @@ pub struct Device {
     pub id: i64,
     /// Hardware address, lowercase `aa:bb:cc:dd:ee:ff`.
     pub mac: String,
+    /// The hardware addresses of entries that were merged into this device, oldest first.
+    pub other_macs: Vec<String>,
     /// Name to show: the user's name, else "Your router" / "This PC", else the name the device
     /// gave itself, else "Unnamed device".
     pub name: String,
@@ -201,6 +203,16 @@ pub struct Device {
 pub struct DeviceList {
     /// All known devices, most relevant first.
     pub items: Vec<Device>,
+}
+
+/// Body of `POST /api/v1/devices/{id}/merge`: the device in the address stays, and the device
+/// with `other_id` becomes part of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct MergeDeviceRequest {
+    /// The device that is really the same one.
+    pub other_id: i64,
 }
 
 /// Body of `PATCH /api/v1/devices/{id}`.
@@ -337,6 +349,15 @@ mod tests {
     }
 
     #[test]
+    fn merge_request_needs_the_other_id_and_nothing_else() {
+        let request: MergeDeviceRequest = serde_json::from_str(r#"{"otherId":7}"#).expect("valid");
+        assert_eq!(request.other_id, 7);
+        assert!(serde_json::from_str::<MergeDeviceRequest>("{}").is_err());
+        assert!(serde_json::from_str::<MergeDeviceRequest>(r#"{"otherId":"7"}"#).is_err());
+        assert!(serde_json::from_str::<MergeDeviceRequest>(r#"{"otherId":7,"x":1}"#).is_err());
+    }
+
+    #[test]
     fn problem_serializes_type_key() {
         let problem = Problem {
             kind: "about:blank".into(),
@@ -354,6 +375,7 @@ mod tests {
         let device = Device {
             id: 1,
             mac: "aa:bb:cc:dd:ee:ff".into(),
+            other_macs: vec![],
             name: "Your router".into(),
             user_name: None,
             discovered_name: None,

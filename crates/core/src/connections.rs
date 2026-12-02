@@ -101,6 +101,7 @@ mod tests {
         Device {
             id: 1,
             mac: "00:00:00:00:00:01".into(),
+            other_macs: vec![],
             name: name.into(),
             user_name: None,
             discovered_name: None,

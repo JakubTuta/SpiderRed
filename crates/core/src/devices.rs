@@ -57,6 +57,8 @@ pub struct StoredDevice {
     pub id: DeviceId,
     /// Hardware address.
     pub mac: MacAddress,
+    /// Hardware addresses of entries that were merged into this device.
+    pub other_macs: Vec<MacAddress>,
     /// Name given by the user.
     pub user_name: Option<String>,
     /// First sighting.
@@ -136,15 +138,25 @@ pub fn build_devices(
     let mut devices: Vec<Device> = stored
         .iter()
         .map(|device| {
-            let seen = live.get(&device.mac).copied();
-            let is_router = seen.is_some_and(|s| s.ips.iter().any(|ip| gateways.contains(ip)));
-            let is_this_pc = net.is_some_and(|n| n.mac == device.mac);
-            let ips = match seen {
-                Some(s) => s.ips.clone(),
-                None => remembered_ips(&device.ips),
+            // A merged device answers to every hardware address it ever used.
+            let macs: Vec<MacAddress> = std::iter::once(device.mac)
+                .chain(device.other_macs.iter().copied())
+                .collect();
+            let seen: Vec<&Sighting> = macs
+                .iter()
+                .filter_map(|mac| live.get(mac).copied())
+                .collect();
+            let is_router = seen
+                .iter()
+                .any(|s| s.ips.iter().any(|ip| gateways.contains(ip)));
+            let is_this_pc = net.is_some_and(|n| macs.contains(&n.mac));
+            let ips = if seen.is_empty() {
+                remembered_ips(&device.ips)
+            } else {
+                current_ips(&seen)
             };
             let discovered = discovered_name(&device.details);
-            let vendor = oui::vendor_name(device.mac);
+            let vendor = macs.iter().find_map(|mac| oui::vendor_name(*mac));
             let names: Vec<&str> = device
                 .user_name
                 .as_deref()
@@ -171,6 +183,7 @@ pub fn build_devices(
             Device {
                 id: device.id.0,
                 mac: device.mac.to_string(),
+                other_macs: device.other_macs.iter().map(ToString::to_string).collect(),
                 name: display_name(
                     device.user_name.as_deref(),
                     is_router,
@@ -184,8 +197,8 @@ pub fn build_devices(
                 kind,
                 is_router,
                 is_this_pc,
-                uses_private_address: device.mac.is_locally_administered(),
-                online: presence.is_online(device.mac, now),
+                uses_private_address: macs.iter().any(|mac| mac.is_locally_administered()),
+                online: macs.iter().any(|mac| presence.is_online(*mac, now)),
                 ips: ips.iter().map(ToString::to_string).collect(),
                 first_seen: device.first_seen,
                 last_seen: device.last_seen,
@@ -245,6 +258,20 @@ pub fn discovered_model(details: &[StoredDetail]) -> Option<&str> {
             .find(|detail| detail.source == *source)
             .and_then(|detail| detail.model.as_deref())
     })
+}
+
+/// The addresses of every sighting of one device, IPv4 first, without repeats.
+fn current_ips(seen: &[&Sighting]) -> Vec<IpAddr> {
+    let mut ips: Vec<IpAddr> = Vec::new();
+    for sighting in seen {
+        for ip in &sighting.ips {
+            if !ips.contains(ip) {
+                ips.push(*ip);
+            }
+        }
+    }
+    ips.sort_by_key(|ip| (ip.is_ipv6(), *ip));
+    ips
 }
 
 fn remembered_ips(ips: &[StoredIp]) -> Vec<IpAddr> {
@@ -337,6 +364,7 @@ mod tests {
         StoredDevice {
             id: DeviceId(id),
             mac,
+            other_macs: Vec::new(),
             user_name: name.map(str::to_owned),
             first_seen: ts(0),
             last_seen: ts(last_seen),
@@ -506,6 +534,69 @@ mod tests {
         );
         assert_eq!(devices[0].kind, DeviceKind::Router);
         assert_eq!(devices[1].kind, DeviceKind::Computer);
+    }
+
+    #[test]
+    fn a_merged_device_is_online_when_any_of_its_addresses_is() {
+        let other = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x02]);
+        let mut merged = stored(1, PHONE, None, 5, &["192.168.1.20"]);
+        merged.other_macs = vec![other];
+        let mut presence = Presence::new();
+        presence.confirm(other, ts(NOW_MS));
+
+        let devices = build_devices(&[merged], &[], None, &presence, ts(NOW_MS));
+        assert!(devices[0].online);
+        assert_eq!(devices[0].other_macs, [other.to_string()]);
+        assert!(devices[0].uses_private_address);
+    }
+
+    #[test]
+    fn a_merged_device_shows_the_addresses_of_every_sighting() {
+        let other = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x02]);
+        let network = net();
+        let seen = sightings(
+            &network,
+            &[
+                neighbor(7, "192.168.1.20", PHONE, NeighborState::Reachable),
+                neighbor(7, "192.168.1.21", other, NeighborState::Reachable),
+                neighbor(7, "192.168.1.20", other, NeighborState::Reachable),
+            ],
+        );
+        let mut merged = stored(1, PHONE, None, 5, &[]);
+        merged.other_macs = vec![other];
+
+        let devices = build_devices(
+            &[merged],
+            &seen,
+            Some(&network),
+            &presence_of(&seen),
+            ts(NOW_MS),
+        );
+        assert_eq!(devices[0].ips, ["192.168.1.20", "192.168.1.21"]);
+    }
+
+    #[test]
+    fn a_merged_device_that_includes_this_pc_or_the_router_is_marked_so() {
+        let network = net();
+        let other = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x02]);
+        let seen = sightings(
+            &network,
+            &[neighbor(7, "192.168.1.1", other, NeighborState::Reachable)],
+        );
+        let mut as_router = stored(1, PHONE, None, 5, &[]);
+        as_router.other_macs = vec![other];
+        let mut as_pc = stored(2, ROUTER, None, 5, &[]);
+        as_pc.other_macs = vec![PC];
+
+        let devices = build_devices(
+            &[as_router, as_pc],
+            &seen,
+            Some(&network),
+            &presence_of(&seen),
+            ts(NOW_MS),
+        );
+        assert!(devices.iter().find(|d| d.id == 1).unwrap().is_router);
+        assert!(devices.iter().find(|d| d.id == 2).unwrap().is_this_pc);
     }
 
     #[test]
