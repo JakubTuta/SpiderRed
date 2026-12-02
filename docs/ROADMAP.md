@@ -63,14 +63,14 @@ Repo, CI, standards, and the thinnest end-to-end slice: Tauri window → React U
 - [x] Tray icon, close-to-tray, single instance
 - [x] CI green (fmt, clippy, tests, cargo-deny, web lint/typecheck/tests/build)
 
-### M1: Discover (3–5 weeks)
+### M1: Discover (done)
 
 - [x] SendARP sweep of the local subnet (opt-in, rate-limited)
 - [x] mDNS, SSDP, NetBIOS name discovery over UDP sockets (SSDP descriptions also use LAN HTTP, ADR-017)
 - [x] Reverse DNS, IEEE OUI vendor lookup (bundled, license-checked), device type heuristics
 - [x] UPnP IGD: whole-home WAN counters
 - [x] Presence (online/offline) and a tray toast for a new device
-- [ ] Device merge for MAC randomization (private-MAC bit detection, manual merge)
+- [x] Device merge for MAC randomization (private-MAC bit detection, manual merge)
 
 ### M2: This PC in depth (4–6 weeks)
 
@@ -116,7 +116,7 @@ Plain language starts in M0 and continues every milestone. This milestone adds:
 
 ### Parking lot
 
-Packet capture (pktmon / Npcap) for SNI, DHCP fingerprints and ARP-spoof detection · Linux/macOS · MCP server · OTLP export · ARP interception (never in the main build).
+Split a merged device again (undo for **Same device as…**) · Suggest merges automatically · Packet capture (pktmon / Npcap) for SNI, DHCP fingerprints and ARP-spoof detection · Linux/macOS · MCP server · OTLP export · ARP interception (never in the main build).
 
 ---
 

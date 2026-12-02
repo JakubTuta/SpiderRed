@@ -109,6 +109,9 @@ It asks each address on your home network, one by one, whether a device is there
 **Where do the device names come from?**
 The devices tell SpiderRed themselves when it asks, the same way they introduce themselves to a phone app or a printer list. If a device does not answer, it stays "Unnamed device" until you name it. A name you type always wins.
 
+**One of my phones shows up twice. What can I do?**
+Some phones and laptops use a different hardware address for each network, or change it from time to time, to protect your privacy. SpiderRed then sees two devices. Press **Same device as…** on one of them, pick the other, and SpiderRed combines them. Both addresses are remembered, so the phone stays one device. You cannot undo this yet, so check the two entries first. Entries marked "Private address" are the likely ones.
+
 **When does SpiderRed tell me about a new device?**
 When it sees a device it has never seen before. It stays quiet the first time it looks at your network, and the first time you turn on **Search my network**, because everything it finds then was already there. Phones that change their hardware address on purpose can look new each time. That is expected for now. You can turn the messages off in **Settings**.
 
