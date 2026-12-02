@@ -37,6 +37,7 @@ Run from the repository root. Use only these; do not invent parallel ways.
 | `bun run dev:server` | Backend only (`spiderred-service`) on `127.0.0.1:47821` |
 | `bun run dev:web` | Vite dev server on `http://localhost:5173` (proxies `/api` to the backend) |
 | `bun run gen:types` | Regenerate TypeScript API types from Rust |
+| `bun run data:oui` | Refresh the bundled IEEE vendor list (`crates/core/data/oui.tsv`, ADR-018). Needs internet, run by hand |
 | `bun run fmt` | Format Rust and web code |
 | `bun run check` | Everything CI runs: `check:rust` + `check:web` |
 | `bun run check:rust` | `cargo fmt --check`, clippy (`-D warnings`), tests, `cargo deny check`, generated-types drift check |
