@@ -137,7 +137,7 @@ pub fn short_vendor(registered: &str) -> String {
 
     let without_notes = strip_parentheses(registered);
     let mut words: Vec<&str> = without_notes
-        .split(|c: char| c.is_whitespace() || c == ',')
+        .split(|c: char| c.is_whitespace() || c == ',' || c == '\u{FF0C}')
         .filter(|word| !word.is_empty())
         .collect();
     while words.len() > 1
@@ -302,6 +302,14 @@ mod tests {
         );
         assert_eq!(short_vendor("Mikrotikls SIA"), "MikroTik");
         assert_eq!(short_vendor("Cisco-Linksys, LLC"), "Cisco");
+    }
+
+    #[test]
+    fn treats_a_full_width_comma_like_a_comma() {
+        assert_eq!(
+            short_vendor("Shenzhen Bilian Electronic Co.\u{FF0C}Ltd"),
+            "Shenzhen Bilian Electronic"
+        );
     }
 
     #[test]
