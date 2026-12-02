@@ -12,6 +12,7 @@ mod monitor;
 mod routes;
 mod security;
 mod state;
+mod sweeper;
 
 pub use app::{App, run};
 pub use config::{ServerConfig, ServerError};

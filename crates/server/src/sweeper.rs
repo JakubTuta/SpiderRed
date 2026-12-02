@@ -1,0 +1,257 @@
+//! The sweeper: while "Search my network" is on, asks every address of the local subnet who is
+//! there, and reports the answers to the monitor.
+//!
+//! Active discovery is limited by ADR-015: only addresses of this PC's own private subnet, at
+//! most `max_probes_in_flight` probes at once, `probe_spacing` between probes, one sweep per
+//! `sweep_interval`.
+
+use std::net::{IpAddr, Ipv4Addr};
+use std::sync::Arc;
+use std::time::Duration;
+
+use jiff::Timestamp;
+use spiderred_core::api::Settings;
+use spiderred_core::devices::Sighting;
+use spiderred_core::discovery::sweep_targets;
+use spiderred_core::model::{IpScope, MacAddress, ip_scope};
+use spiderred_core::net_source::{NetSource, NetSourceError};
+use tokio::sync::{mpsc, watch};
+use tokio::task::{JoinError, JoinSet};
+use tokio::time::{MissedTickBehavior, interval, sleep};
+use tokio_util::sync::CancellationToken;
+
+use crate::config::ServerConfig;
+
+/// Room for every update of one sweep (at most 1024 addresses answer) plus its start and end.
+pub(crate) const UPDATE_BACKLOG: usize = 2048;
+
+/// A sweep stops when this many probes in a row fail with an error (not just "no answer").
+const MAX_ERRORS_IN_A_ROW: u32 = 5;
+
+/// What the sweeper tells the monitor.
+#[derive(Debug)]
+pub(crate) enum SweepUpdate {
+    /// A sweep began.
+    Started,
+    /// An address answered with this hardware address.
+    Found(Sighting),
+    /// The sweep is over. `completed` is `false` when it was cut short (switched off, shut down
+    /// or too many errors).
+    Ended { completed: bool, at: Timestamp },
+}
+
+type ProbeResult = (Ipv4Addr, Result<Option<MacAddress>, NetSourceError>);
+
+/// Counts for one sweep. Only counts are logged, never addresses (CLAUDE.md, section 5).
+#[derive(Default)]
+struct Tally {
+    found: usize,
+    errors_in_a_row: u32,
+}
+
+/// Runs sweeps when the setting is on.
+pub(crate) struct Sweeper {
+    source: Arc<dyn NetSource>,
+    settings: watch::Receiver<Settings>,
+    updates: mpsc::Sender<SweepUpdate>,
+    sweep_interval: Duration,
+    probe_spacing: Duration,
+    max_in_flight: usize,
+}
+
+impl Sweeper {
+    pub(crate) fn new(
+        source: Arc<dyn NetSource>,
+        settings: watch::Receiver<Settings>,
+        updates: mpsc::Sender<SweepUpdate>,
+        config: &ServerConfig,
+    ) -> Self {
+        Self {
+            source,
+            settings,
+            updates,
+            sweep_interval: config.sweep_interval,
+            probe_spacing: config.probe_spacing,
+            max_in_flight: config.max_probes_in_flight.max(1),
+        }
+    }
+
+    /// Sweeps right away when the setting is switched on, then every `sweep_interval`. Runs
+    /// until `shutdown` is cancelled.
+    pub(crate) async fn run(mut self, shutdown: CancellationToken) {
+        let mut tick = interval(self.sweep_interval);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                () = shutdown.cancelled() => break,
+                _ = tick.tick() => self.sweep_once(&shutdown).await,
+                changed = self.settings.changed() => {
+                    if changed.is_err() {
+                        break;
+                    }
+                    if self.enabled() {
+                        self.sweep_once(&shutdown).await;
+                        tick.reset();
+                    }
+                }
+            }
+        }
+        tracing::debug!("sweeper stopped");
+    }
+
+    /// Runs one sweep if the setting is on. Returns when it ends or is cut short.
+    pub(crate) async fn sweep_once(&mut self, shutdown: &CancellationToken) {
+        // Mark the current setting as seen: only later changes should start another sweep.
+        self.settings.borrow_and_update();
+        if !self.enabled() {
+            return;
+        }
+        let Some(targets) = self.targets().await else {
+            return;
+        };
+        if targets.is_empty() {
+            tracing::debug!("no addresses to search on this network");
+            return;
+        }
+        if !self.emit(SweepUpdate::Started).await {
+            return;
+        }
+        tracing::info!(addresses = targets.len(), "searching the network");
+
+        let (found, completed) = self.probe_all(targets, shutdown).await;
+        tracing::info!(found, completed, "network search finished");
+        self.emit(SweepUpdate::Ended {
+            completed,
+            at: Timestamp::now(),
+        })
+        .await;
+    }
+
+    fn enabled(&self) -> bool {
+        self.settings.borrow().discovery_enabled
+    }
+
+    /// The addresses to ask, from the current network. `None` when the network cannot be read.
+    async fn targets(&self) -> Option<Vec<Ipv4Addr>> {
+        let source = Arc::clone(&self.source);
+        match tokio::task::spawn_blocking(move || source.network()).await {
+            Ok(Ok(network)) => Some(network.as_ref().map(sweep_targets).unwrap_or_default()),
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "could not read the network before searching");
+                None
+            }
+            Err(error) => {
+                tracing::warn!(%error, "network read task failed before searching");
+                None
+            }
+        }
+    }
+
+    /// Probes every target with the limits of ADR-015. Returns how many answered and whether the
+    /// sweep went through every address.
+    async fn probe_all(
+        &self,
+        targets: Vec<Ipv4Addr>,
+        shutdown: &CancellationToken,
+    ) -> (usize, bool) {
+        let mut pending = targets.into_iter();
+        let mut in_flight: JoinSet<ProbeResult> = JoinSet::new();
+        let mut tally = Tally::default();
+
+        let completed = loop {
+            if shutdown.is_cancelled() || !self.enabled() {
+                break false;
+            }
+            if in_flight.len() < self.max_in_flight {
+                if let Some(target) = pending.next() {
+                    // Defence in depth: `sweep_targets` already limits targets to the LAN.
+                    if ip_scope(IpAddr::V4(target)) != IpScope::Lan {
+                        continue;
+                    }
+                    let source = Arc::clone(&self.source);
+                    in_flight.spawn_blocking(move || (target, source.arp_probe(target)));
+                    if !self.pause(shutdown).await {
+                        break false;
+                    }
+                    // Take the answers that are already in without waiting for more.
+                    let mut keep_going = true;
+                    while keep_going && let Some(joined) = in_flight.try_join_next() {
+                        keep_going = self.record(joined, &mut tally).await;
+                    }
+                    if !keep_going {
+                        break false;
+                    }
+                    continue;
+                }
+                if in_flight.is_empty() {
+                    break true;
+                }
+            }
+            // At the limit, or nothing left to start: wait for one probe to finish.
+            let joined = tokio::select! {
+                () = shutdown.cancelled() => break false,
+                joined = in_flight.join_next() => joined,
+            };
+            match joined {
+                Some(joined) => {
+                    if !self.record(joined, &mut tally).await {
+                        break false;
+                    }
+                }
+                None => break true,
+            }
+        };
+        (tally.found, completed)
+    }
+
+    /// Waits `probe_spacing` between probes. `false` means the server is shutting down.
+    async fn pause(&self, shutdown: &CancellationToken) -> bool {
+        if self.probe_spacing.is_zero() {
+            return !shutdown.is_cancelled();
+        }
+        tokio::select! {
+            () = shutdown.cancelled() => false,
+            () = sleep(self.probe_spacing) => true,
+        }
+    }
+
+    /// Handles one finished probe. `false` means the sweep should stop.
+    async fn record(&self, joined: Result<ProbeResult, JoinError>, tally: &mut Tally) -> bool {
+        match joined {
+            Ok((target, Ok(Some(mac)))) => {
+                tally.errors_in_a_row = 0;
+                tally.found += 1;
+                self.emit(SweepUpdate::Found(Sighting {
+                    mac,
+                    ips: vec![IpAddr::V4(target)],
+                    confirmed: true,
+                    is_this_pc: false,
+                }))
+                .await
+            }
+            Ok((_, Ok(None))) => {
+                tally.errors_in_a_row = 0;
+                true
+            }
+            Ok((_, Err(error))) => Self::note_error(tally, &error),
+            Err(error) => Self::note_error(tally, &error),
+        }
+    }
+
+    /// Counts a failed probe. `false` once too many failed in a row.
+    fn note_error(tally: &mut Tally, error: &dyn std::fmt::Display) -> bool {
+        tally.errors_in_a_row += 1;
+        tracing::debug!(%error, "address probe failed");
+        if tally.errors_in_a_row >= MAX_ERRORS_IN_A_ROW {
+            tracing::warn!(%error, "network search stopped: probes keep failing");
+            false
+        } else {
+            true
+        }
+    }
+
+    /// Sends an update to the monitor. `false` when the monitor is gone.
+    async fn emit(&self, update: SweepUpdate) -> bool {
+        self.updates.send(update).await.is_ok()
+    }
+}

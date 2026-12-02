@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use spiderred_core::api::Settings;
 use spiderred_core::live::{LiveState, Resource};
 use spiderred_store::Store;
 use tokio::sync::{Notify, broadcast, watch};
@@ -15,6 +16,8 @@ pub(crate) struct AppState {
     pub events: broadcast::Sender<Resource>,
     /// The device database.
     pub store: Arc<Store>,
+    /// The saved settings. The sweeper watches this to start and stop searching.
+    pub settings: Arc<watch::Sender<Settings>>,
     /// Wakes the monitor to rebuild its view right away (after a rename).
     pub refresh: Arc<Notify>,
     /// When the server started.

@@ -1,19 +1,24 @@
 //! The monitor loop: polls the operating system, saves devices, publishes the live view.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use jiff::Timestamp;
 use spiderred_core::connections::build_connections;
 use spiderred_core::devices::{Sighting, StoredDevice, build_devices, sightings};
+use spiderred_core::discovery::DiscoveryStatus;
 use spiderred_core::live::{LiveState, Resource, changed_resources};
+use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{NetSource, NetSourceError, RawConnection, RawNetwork};
 use spiderred_core::network::network_summary;
+use spiderred_core::presence::Presence;
 use spiderred_store::{Store, StoreError};
-use tokio::sync::{Notify, broadcast, watch};
+use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 
 use crate::config::ServerConfig;
+use crate::sweeper::SweepUpdate;
 
 /// Owns the latest raw readings and republishes the live view when something changes.
 pub(crate) struct Monitor {
@@ -23,9 +28,14 @@ pub(crate) struct Monitor {
     events: broadcast::Sender<Resource>,
     refresh: Arc<Notify>,
     config: ServerConfig,
+    sweep_updates: mpsc::Receiver<SweepUpdate>,
 
     network: Option<RawNetwork>,
     sightings: Vec<Sighting>,
+    /// Devices found by sweeps and not saved yet. Saved with the next network poll.
+    swept: BTreeMap<MacAddress, Sighting>,
+    presence: Presence,
+    discovery: DiscoveryStatus,
     stored: Vec<StoredDevice>,
     connections: Vec<RawConnection>,
     failing: bool,
@@ -38,6 +48,7 @@ impl Monitor {
         live: watch::Sender<Arc<LiveState>>,
         events: broadcast::Sender<Resource>,
         refresh: Arc<Notify>,
+        sweep_updates: mpsc::Receiver<SweepUpdate>,
         config: ServerConfig,
     ) -> Self {
         Self {
@@ -47,8 +58,12 @@ impl Monitor {
             events,
             refresh,
             config,
+            sweep_updates,
             network: None,
             sightings: Vec::new(),
+            swept: BTreeMap::new(),
+            presence: Presence::new(),
+            discovery: DiscoveryStatus::default(),
             stored: Vec::new(),
             connections: Vec::new(),
             failing: false,
@@ -59,6 +74,15 @@ impl Monitor {
     pub(crate) async fn poll_now(&mut self) {
         self.poll_network().await;
         self.poll_connections().await;
+    }
+
+    /// Applies every sweep update that is waiting, then saves and republishes. For tests, which
+    /// run a sweep inline instead of in the background.
+    pub(crate) async fn apply_sweep_updates_now(&mut self) {
+        while let Ok(update) = self.sweep_updates.try_recv() {
+            self.apply_sweep_update(update);
+        }
+        self.poll_network().await;
     }
 
     /// Runs until `shutdown` is cancelled.
@@ -79,6 +103,10 @@ impl Monitor {
                 _ = network_tick.tick() => self.poll_network().await,
                 _ = connections_tick.tick() => self.poll_connections().await,
                 () = refresh.notified() => self.reload_devices().await,
+                Some(update) = self.sweep_updates.recv() => {
+                    self.apply_sweep_update(update);
+                    self.publish();
+                }
             }
         }
         tracing::debug!("monitor stopped");
@@ -107,16 +135,24 @@ impl Monitor {
             .unwrap_or_default();
         self.network = network;
 
+        let now = Timestamp::now();
+        self.presence.confirm_seen(&self.sightings, now);
+        self.presence.prune(now);
+
+        // Devices found by sweeps are saved together with the neighbor table: one write and at
+        // most one change event per poll, however many devices answered.
         let store = Arc::clone(&self.store);
-        let to_save = self.sightings.clone();
+        let mut to_save = self.sightings.clone();
+        to_save.extend(self.swept.values().cloned());
         let saved = tokio::task::spawn_blocking(move || -> Result<_, StoreError> {
-            store.record_sightings(&to_save, Timestamp::now())?;
+            store.record_sightings(&to_save, now)?;
             store.list_devices()
         })
         .await;
         match flatten(saved) {
             Ok(stored) => {
                 self.stored = stored;
+                self.swept.clear();
                 self.note_success();
             }
             Err(error) => self.note_failure("saving devices", &error),
@@ -150,10 +186,41 @@ impl Monitor {
         }
     }
 
+    /// Records what a sweep reported. Callers publish afterwards.
+    fn apply_sweep_update(&mut self, update: SweepUpdate) {
+        match update {
+            SweepUpdate::Started => self.discovery.searching = true,
+            SweepUpdate::Found(sighting) => {
+                self.presence.confirm(sighting.mac, Timestamp::now());
+                let queued = self.swept.entry(sighting.mac).or_insert_with(|| Sighting {
+                    ips: Vec::new(),
+                    ..sighting.clone()
+                });
+                for ip in sighting.ips {
+                    if !queued.ips.contains(&ip) {
+                        queued.ips.push(ip);
+                    }
+                }
+            }
+            SweepUpdate::Ended { completed, at } => {
+                self.discovery.searching = false;
+                if completed {
+                    self.discovery.last_search_at = Some(at);
+                }
+            }
+        }
+    }
+
     fn publish(&self) {
-        let devices = build_devices(&self.stored, &self.sightings, self.network.as_ref());
+        let devices = build_devices(
+            &self.stored,
+            &self.sightings,
+            self.network.as_ref(),
+            &self.presence,
+            Timestamp::now(),
+        );
         let next = LiveState {
-            network: network_summary(self.network.as_ref(), &devices),
+            network: network_summary(self.network.as_ref(), &devices, &self.discovery),
             connections: build_connections(&self.connections, &devices, self.network.as_ref()),
             devices,
         };

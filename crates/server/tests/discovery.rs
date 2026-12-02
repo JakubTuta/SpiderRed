@@ -1,0 +1,429 @@
+//! Tests of the settings API and of "Search my network", driven with a fake operating system.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test helpers may panic on failure"
+)]
+
+use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, Response, StatusCode, header};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use spiderred_core::api::AdapterKind;
+use spiderred_core::fake::FakeNetSource;
+use spiderred_core::model::MacAddress;
+use spiderred_core::net_source::{
+    NetSource, NetSourceError, RawConnection, RawNeighbor, RawNetwork,
+};
+use spiderred_server::{App, ServerConfig};
+use spiderred_store::Store;
+use tokio_util::sync::CancellationToken;
+use tower::ServiceExt;
+
+const ADDR: &str = "127.0.0.1:47821";
+const PC: MacAddress = MacAddress::new([0x74, 0x56, 0x3c, 0xe5, 0xcb, 0xbe]);
+const TV: MacAddress = MacAddress::new([0x00, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e]);
+const SPEAKER: MacAddress = MacAddress::new([0x00, 0x1a, 0x2b, 0x3c, 0x4d, 0x5f]);
+
+fn network() -> RawNetwork {
+    RawNetwork {
+        interface_index: 16,
+        adapter_name: "Ethernet".into(),
+        adapter_description: "Test adapter".into(),
+        kind: AdapterKind::Ethernet,
+        mac: PC,
+        local_ips: vec!["192.168.1.57".parse().unwrap()],
+        ipv4_prefix_len: Some(24),
+        gateways: vec!["192.168.1.1".parse().unwrap()],
+        dns_servers: vec!["192.168.1.1".parse().unwrap()],
+    }
+}
+
+/// A config without the pause between probes, so sweeps finish quickly.
+fn fast_config() -> ServerConfig {
+    ServerConfig {
+        probe_spacing: Duration::ZERO,
+        ..ServerConfig::default()
+    }
+}
+
+struct Harness {
+    app: App,
+    router: Router,
+    source: Arc<FakeNetSource>,
+}
+
+async fn harness_with(store: Arc<Store>) -> Harness {
+    let source = Arc::new(FakeNetSource::new());
+    source.set_network(Some(network()));
+    source.set_arp_replies(HashMap::from([
+        (Ipv4Addr::new(192, 168, 1, 30), TV),
+        (Ipv4Addr::new(192, 168, 1, 31), SPEAKER),
+    ]));
+    let app = App::new(
+        ADDR.parse().unwrap(),
+        fast_config(),
+        Arc::clone(&source) as _,
+        store,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    let router = app.router();
+    Harness {
+        app,
+        router,
+        source,
+    }
+}
+
+async fn harness() -> Harness {
+    harness_with(Arc::new(Store::open_in_memory().unwrap())).await
+}
+
+fn request(method: &str, path: &str) -> axum::http::request::Builder {
+    Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::HOST, ADDR)
+}
+
+async fn send(router: &Router, request: Request<Body>) -> Response<Body> {
+    router.clone().oneshot(request).await.unwrap()
+}
+
+async fn json_of(response: Response<Body>) -> Value {
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+async fn get_json(router: &Router, path: &str) -> (StatusCode, Value) {
+    let response = send(router, request("GET", path).body(Body::empty()).unwrap()).await;
+    let status = response.status();
+    (status, json_of(response).await)
+}
+
+fn patch_json(path: &str, body: &Value) -> Request<Body> {
+    request("PATCH", path)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+async fn set_search(router: &Router, enabled: bool) {
+    let response = send(
+        router,
+        patch_json("/api/v1/settings", &json!({ "discoveryEnabled": enabled })),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+fn device_names(devices: &Value) -> Vec<String> {
+    devices["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn returns_search_off_when_never_changed() {
+    let h = harness().await;
+    let (status, body) = get_json(&h.router, "/api/v1/settings").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({ "discoveryEnabled": false }));
+}
+
+#[tokio::test]
+async fn saves_settings_when_patched() {
+    let h = harness().await;
+
+    let response = send(
+        &h.router,
+        patch_json("/api/v1/settings", &json!({ "discoveryEnabled": true })),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_of(response).await, json!({ "discoveryEnabled": true }));
+    let (_, body) = get_json(&h.router, "/api/v1/settings").await;
+    assert_eq!(body["discoveryEnabled"], true);
+
+    let response = send(&h.router, patch_json("/api/v1/settings", &json!({}))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        json_of(response).await["discoveryEnabled"],
+        true,
+        "an empty patch changes nothing"
+    );
+
+    set_search(&h.router, false).await;
+    let (_, body) = get_json(&h.router, "/api/v1/settings").await;
+    assert_eq!(body["discoveryEnabled"], false);
+}
+
+#[tokio::test]
+async fn keeps_search_on_when_the_server_starts_again() {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let first = harness_with(Arc::clone(&store)).await;
+    set_search(&first.router, true).await;
+    drop(first);
+
+    let second = harness_with(store).await;
+    let (_, body) = get_json(&second.router, "/api/v1/settings").await;
+    assert_eq!(body["discoveryEnabled"], true);
+}
+
+#[tokio::test]
+async fn rejects_settings_patch_when_fields_are_unknown_or_wrong_type() {
+    let h = harness().await;
+    for bad in [
+        json!({ "discoveryEnabled": "yes" }),
+        json!({ "discoveryEnabled": null, "other": 1 }),
+        json!({ "mac": "aa:bb:cc:dd:ee:ff" }),
+    ] {
+        let response = send(&h.router, patch_json("/api/v1/settings", &bad)).await;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/problem+json"
+        );
+    }
+    let (_, body) = get_json(&h.router, "/api/v1/settings").await;
+    assert_eq!(body["discoveryEnabled"], false, "nothing was saved");
+}
+
+#[tokio::test]
+async fn sends_no_probes_when_search_is_off() {
+    let mut h = harness().await;
+    h.app.sweep_now().await;
+    assert!(h.source.probed().is_empty());
+    let (_, network) = get_json(&h.router, "/api/v1/network").await;
+    assert_eq!(network["searching"], false);
+    assert_eq!(network["lastSearchAt"], Value::Null);
+}
+
+#[tokio::test]
+async fn lists_answering_devices_as_online_when_sweep_runs() {
+    let mut h = harness().await;
+    let (_, before) = get_json(&h.router, "/api/v1/devices").await;
+    assert_eq!(device_names(&before), ["This PC"]);
+
+    set_search(&h.router, true).await;
+    h.app.sweep_now().await;
+
+    let (_, after) = get_json(&h.router, "/api/v1/devices").await;
+    let items = after["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3, "this PC and the two answering devices");
+    for device in &items[1..] {
+        assert_eq!(device["online"], true, "{device}");
+    }
+    let addresses: Vec<&str> = items[1..]
+        .iter()
+        .map(|d| d["ips"][0].as_str().unwrap())
+        .collect();
+    assert_eq!(addresses, ["192.168.1.30", "192.168.1.31"]);
+
+    // They are not in the neighbor table, yet they stay online on the next poll.
+    h.app.poll_now().await;
+    let (_, again) = get_json(&h.router, "/api/v1/devices").await;
+    assert_eq!(again["items"][1]["online"], true);
+    let (_, network) = get_json(&h.router, "/api/v1/network").await;
+    assert_eq!(network["onlineDeviceCount"], 3);
+}
+
+#[tokio::test]
+async fn probes_only_own_subnet_and_skips_this_pc_when_sweeping() {
+    let mut h = harness().await;
+    set_search(&h.router, true).await;
+    h.app.sweep_now().await;
+
+    let probed = h.source.probed();
+    assert_eq!(probed.len(), 253, "254 hosts minus this PC");
+    assert!(!probed.contains(&Ipv4Addr::new(192, 168, 1, 57)));
+    assert!(
+        probed.iter().all(|ip| ip.octets()[..3] == [192, 168, 1]
+            && ip.octets()[3] != 0
+            && ip.octets()[3] != 255),
+        "only host addresses of 192.168.1.0/24"
+    );
+}
+
+#[tokio::test]
+async fn sends_no_probes_when_the_network_is_not_private() {
+    let mut h = harness().await;
+    let mut public = network();
+    public.local_ips = vec![IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8))];
+    h.source.set_network(Some(public));
+    set_search(&h.router, true).await;
+    h.app.sweep_now().await;
+    assert!(h.source.probed().is_empty());
+}
+
+#[tokio::test]
+async fn reports_last_search_time_when_sweep_ends() {
+    let mut h = harness().await;
+    set_search(&h.router, true).await;
+    h.app.sweep_now().await;
+
+    let (_, network) = get_json(&h.router, "/api/v1/network").await;
+    assert_eq!(network["searching"], false);
+    let finished = network["lastSearchAt"].as_str().expect("a search time");
+    assert!(finished.ends_with('Z'), "RFC 3339 in UTC: {finished}");
+}
+
+#[tokio::test]
+async fn announces_found_devices_with_change_events() {
+    let mut h = harness().await;
+    set_search(&h.router, true).await;
+    let response = send(
+        &h.router,
+        request("GET", "/api/v1/events")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    let mut body = response.into_body();
+
+    h.app.sweep_now().await;
+
+    let mut text = String::new();
+    while !(text.contains("devices.changed") && text.contains("network.changed")) {
+        let frame = tokio::time::timeout(Duration::from_secs(2), body.frame())
+            .await
+            .expect("events within 2 seconds")
+            .expect("stream still open")
+            .expect("readable frame");
+        if let Ok(data) = frame.into_data() {
+            text.push_str(&String::from_utf8_lossy(&data));
+        }
+    }
+}
+
+/// A source whose probes take a moment, so the test can see how many run at once.
+struct SlowProbes {
+    inner: FakeNetSource,
+    running: AtomicUsize,
+    most_at_once: AtomicUsize,
+}
+
+impl NetSource for SlowProbes {
+    fn network(&self) -> Result<Option<RawNetwork>, NetSourceError> {
+        self.inner.network()
+    }
+
+    fn neighbors(&self) -> Result<Vec<RawNeighbor>, NetSourceError> {
+        self.inner.neighbors()
+    }
+
+    fn connections(&self) -> Result<Vec<RawConnection>, NetSourceError> {
+        self.inner.connections()
+    }
+
+    fn arp_probe(&self, target: Ipv4Addr) -> Result<Option<MacAddress>, NetSourceError> {
+        let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most_at_once.fetch_max(now, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(15));
+        self.running.fetch_sub(1, Ordering::SeqCst);
+        self.inner.arp_probe(target)
+    }
+}
+
+#[tokio::test]
+async fn never_has_more_than_eight_probes_in_flight_when_sweeping() {
+    let inner = FakeNetSource::new();
+    inner.set_network(Some(network()));
+    let source = Arc::new(SlowProbes {
+        inner,
+        running: AtomicUsize::new(0),
+        most_at_once: AtomicUsize::new(0),
+    });
+    let mut app = App::new(
+        ADDR.parse().unwrap(),
+        fast_config(),
+        Arc::clone(&source) as _,
+        Arc::new(Store::open_in_memory().unwrap()),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    let router = app.router();
+    set_search(&router, true).await;
+
+    app.sweep_now().await;
+
+    let most = source.most_at_once.load(Ordering::SeqCst);
+    assert!(most <= 8, "{most} probes ran at once");
+    assert!(most > 1, "probes should overlap, only {most} at once");
+    assert_eq!(source.inner.probed().len(), 253);
+}
+
+#[tokio::test]
+async fn background_search_finds_devices_when_switched_on() {
+    let source = Arc::new(FakeNetSource::new());
+    source.set_network(Some(network()));
+    source.set_arp_replies(HashMap::from([(Ipv4Addr::new(192, 168, 1, 30), TV)]));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let shutdown = CancellationToken::new();
+    let config = ServerConfig {
+        network_interval: Duration::from_millis(50),
+        ..fast_config()
+    };
+    let app = App::new(
+        addr,
+        config,
+        Arc::clone(&source) as _,
+        Arc::new(Store::open_in_memory().unwrap()),
+        shutdown.clone(),
+    )
+    .await
+    .unwrap();
+    let router = app.router();
+    let server = tokio::spawn(app.serve(listener));
+
+    let host = addr.to_string();
+    let patch = Request::builder()
+        .method("PATCH")
+        .uri("/api/v1/settings")
+        .header(header::HOST, &host)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({ "discoveryEnabled": true }).to_string()))
+        .unwrap();
+    assert_eq!(send(&router, patch).await.status(), StatusCode::OK);
+
+    let mut names = Vec::new();
+    for _ in 0..60 {
+        let get = Request::builder()
+            .uri("/api/v1/devices")
+            .header(header::HOST, &host)
+            .body(Body::empty())
+            .unwrap();
+        let response = send(&router, get).await;
+        names = device_names(&json_of(response).await);
+        if names.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        names.len(),
+        2,
+        "this PC and the device that answered: {names:?}"
+    );
+
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(5), server)
+        .await
+        .expect("server stops")
+        .unwrap()
+        .unwrap();
+}

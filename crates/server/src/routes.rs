@@ -10,10 +10,12 @@ use axum::routing::{get, patch};
 use axum::{Json, Router};
 use futures_util::{Stream, StreamExt};
 use spiderred_core::api::{
-    ConnectionList, Device, DeviceList, Health, NetworkSummary, UpdateDeviceRequest,
+    ConnectionList, Device, DeviceList, Health, NetworkSummary, Settings, UpdateDeviceRequest,
+    UpdateSettingsRequest,
 };
 use spiderred_core::devices::display_name;
 use spiderred_core::model::{DeviceId, DeviceName};
+use spiderred_core::presence::Presence;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
@@ -30,6 +32,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/devices", get(devices))
         .route("/api/v1/devices/{id}", patch(update_device))
         .route("/api/v1/connections", get(connections))
+        .route("/api/v1/settings", get(settings).patch(update_settings))
         .route("/api/v1/events", get(events))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
@@ -70,6 +73,26 @@ async fn connections(State(state): State<AppState>) -> Json<ConnectionList> {
     })
 }
 
+async fn settings(State(state): State<AppState>) -> Json<Settings> {
+    Json(*state.settings.borrow())
+}
+
+/// Saves the settings that are present in the body. The sweeper notices the change right away.
+async fn update_settings(
+    State(state): State<AppState>,
+    ApiJson(request): ApiJson<UpdateSettingsRequest>,
+) -> Result<Json<Settings>, ApiError> {
+    let store = std::sync::Arc::clone(&state.store);
+    let saved = tokio::task::spawn_blocking(move || store.update_settings(&request))
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "settings task failed");
+            ApiError::internal()
+        })??;
+    state.settings.send_replace(saved);
+    Ok(Json(saved))
+}
+
 async fn update_device(
     State(state): State<AppState>,
     id: Result<Path<i64>, PathRejection>,
@@ -99,9 +122,15 @@ async fn update_device(
         .find(|device| device.id == id)
         .map_or_else(
             || {
-                spiderred_core::devices::build_devices(std::slice::from_ref(&updated), &[], None)
-                    .into_iter()
-                    .next()
+                spiderred_core::devices::build_devices(
+                    std::slice::from_ref(&updated),
+                    &[],
+                    None,
+                    &Presence::new(),
+                    jiff::Timestamp::now(),
+                )
+                .into_iter()
+                .next()
             },
             |current| {
                 let mut device: Device = current.clone();

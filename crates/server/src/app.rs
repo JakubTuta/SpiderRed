@@ -5,11 +5,12 @@ use std::time::{Duration, Instant};
 use axum::Router;
 use axum::http::{HeaderValue, Method, header};
 use axum::middleware::from_fn_with_state;
+use spiderred_core::api::Settings;
 use spiderred_core::live::{LiveState, Resource};
 use spiderred_core::net_source::NetSource;
 use spiderred_store::Store;
 use tokio::net::TcpListener;
-use tokio::sync::{Notify, broadcast, watch};
+use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
@@ -18,16 +19,18 @@ use crate::monitor::Monitor;
 use crate::routes;
 use crate::security::{Guard, guard};
 use crate::state::AppState;
+use crate::sweeper::{Sweeper, UPDATE_BACKLOG};
 
 /// Capacity of the change-notification channel. A client that falls further behind gets `resync`.
 const EVENT_BACKLOG: usize = 64;
 
-/// A prepared server: router plus monitor, not yet listening.
+/// A prepared server: router, monitor and sweeper, not yet listening.
 ///
 /// Most code should call [`run`]. Tests use this type to drive the router directly.
 pub struct App {
     router: Router,
     monitor: Monitor,
+    sweeper: Sweeper,
     shutdown: CancellationToken,
 }
 
@@ -48,23 +51,28 @@ impl App {
         let (live_tx, live_rx) = watch::channel(Arc::new(LiveState::default()));
         let (events, _) = broadcast::channel::<Resource>(EVENT_BACKLOG);
         let refresh = Arc::new(Notify::new());
+        let settings = Arc::new(watch::channel(load_settings(&store).await).0);
+        let (sweep_tx, sweep_rx) = mpsc::channel(UPDATE_BACKLOG);
 
         let state = AppState {
             live: live_rx,
             events: events.clone(),
             store: Arc::clone(&store),
+            settings: Arc::clone(&settings),
             refresh: Arc::clone(&refresh),
             started: Instant::now(),
             shutdown: shutdown.clone(),
         };
         let router = build_router(state, local_addr, &config.allowed_origins);
 
-        let mut monitor = Monitor::new(source, store, live_tx, events, refresh, config);
+        let sweeper = Sweeper::new(Arc::clone(&source), settings.subscribe(), sweep_tx, &config);
+        let mut monitor = Monitor::new(source, store, live_tx, events, refresh, sweep_rx, config);
         monitor.poll_now().await;
 
         Ok(Self {
             router,
             monitor,
+            sweeper,
             shutdown,
         })
     }
@@ -79,22 +87,32 @@ impl App {
         self.monitor.poll_now().await;
     }
 
-    /// Serves until the shutdown token is cancelled, then stops the monitor.
+    /// Runs one network search now if "Search my network" is on, then saves what it found and
+    /// republishes. For tests: the real server searches in the background.
+    pub async fn sweep_now(&mut self) {
+        self.sweeper.sweep_once(&self.shutdown).await;
+        self.monitor.apply_sweep_updates_now().await;
+    }
+
+    /// Serves until the shutdown token is cancelled, then stops the monitor and the sweeper.
     pub async fn serve(self, listener: TcpListener) -> Result<(), ServerError> {
         let Self {
             router,
             monitor,
+            sweeper,
             shutdown,
         } = self;
         let monitor_task = tokio::spawn(monitor.run(shutdown.clone()));
+        let sweeper_task = tokio::spawn(sweeper.run(shutdown.clone()));
 
         let result = axum::serve(listener, router)
             .with_graceful_shutdown(shutdown.clone().cancelled_owned())
             .await;
 
-        // Whatever ended the server, stop the monitor too.
+        // Whatever ended the server, stop the background tasks too.
         shutdown.cancel();
         let _ = monitor_task.await;
+        let _ = sweeper_task.await;
         result.map_err(ServerError::from)
     }
 }
@@ -112,6 +130,22 @@ pub async fn run(
     let app = App::new(local_addr, config, source, store, shutdown).await?;
     tracing::info!(address = %local_addr, "API listening");
     app.serve(listener).await
+}
+
+/// Reads the saved settings. If that fails, search stays off: fail open (CLAUDE.md, section 2).
+async fn load_settings(store: &Arc<Store>) -> Settings {
+    let store = Arc::clone(store);
+    match tokio::task::spawn_blocking(move || store.settings()).await {
+        Ok(Ok(settings)) => settings,
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "could not read settings; network search stays off");
+            Settings::default()
+        }
+        Err(error) => {
+            tracing::warn!(%error, "settings task failed; network search stays off");
+            Settings::default()
+        }
+    }
 }
 
 fn build_router(state: AppState, local_addr: SocketAddr, allowed_origins: &[String]) -> Router {

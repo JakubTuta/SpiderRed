@@ -10,6 +10,12 @@ pub struct ServerConfig {
     pub connections_interval: Duration,
     /// How often the adapter and neighbor tables are read.
     pub network_interval: Duration,
+    /// How often "Search my network" sweeps the local subnet while it is on (ADR-015).
+    pub sweep_interval: Duration,
+    /// Minimum pause between two address probes of a sweep (ADR-015).
+    pub probe_spacing: Duration,
+    /// Most address probes waiting for an answer at once (ADR-015).
+    pub max_probes_in_flight: usize,
 }
 
 impl Default for ServerConfig {
@@ -18,6 +24,9 @@ impl Default for ServerConfig {
             allowed_origins: vec!["http://tauri.localhost".to_owned()],
             connections_interval: Duration::from_secs(2),
             network_interval: Duration::from_secs(5),
+            sweep_interval: Duration::from_mins(5),
+            probe_spacing: Duration::from_millis(20),
+            max_probes_in_flight: 8,
         }
     }
 }
