@@ -11,6 +11,7 @@ pub(crate) mod service_main;
 pub(crate) mod sockaddr;
 pub(crate) mod socket;
 pub(crate) mod tcp;
+pub(crate) mod version_info;
 
 use spiderred_core::net_source::NetSourceError;
 

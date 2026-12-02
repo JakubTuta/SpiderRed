@@ -1,4 +1,4 @@
-//! Process names via `OpenProcess` and `QueryFullProcessImageNameW`.
+//! Process names and program files via `OpenProcess` and `QueryFullProcessImageNameW`.
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
@@ -15,10 +15,11 @@ const SYSTEM_PID: u32 = 4;
 /// Room for a long path, in UTF-16 units.
 const PATH_CAPACITY: usize = 4096;
 
-/// Finds the program name for a process id. Never fails: unknown cases get a label.
-pub(crate) fn label(pid: u32) -> ProcessLabel {
+/// Finds the program name for a process id, and the path of its file when Windows tells.
+/// Never fails: unknown cases get a label.
+pub(crate) fn lookup(pid: u32) -> (ProcessLabel, Option<String>) {
     if pid == SYSTEM_PID {
-        return ProcessLabel::System;
+        return (ProcessLabel::System, None);
     }
 
     // SAFETY: `OpenProcess` has no memory-safety preconditions; it returns a handle or error.
@@ -26,9 +27,9 @@ pub(crate) fn label(pid: u32) -> ProcessLabel {
     let raw = match opened {
         Ok(handle) => handle,
         Err(error) if error.code() == ERROR_ACCESS_DENIED.to_hresult() => {
-            return ProcessLabel::Protected;
+            return (ProcessLabel::Protected, None);
         }
-        Err(_) => return ProcessLabel::Unknown,
+        Err(_) => return (ProcessLabel::Unknown, None),
     };
     // SAFETY: `raw` was just returned by `OpenProcess`, nothing else owns it, and the
     // `OwnedHandle` closes it exactly once on drop.
@@ -47,11 +48,14 @@ pub(crate) fn label(pid: u32) -> ProcessLabel {
         )
     };
     if result.is_err() {
-        return ProcessLabel::Unknown;
+        return (ProcessLabel::Unknown, None);
     }
     let length = usize::try_from(length).unwrap_or(0).min(buffer.len());
     let path = String::from_utf16_lossy(&buffer[..length]);
-    name_from_path(&path).map_or(ProcessLabel::Unknown, ProcessLabel::Named)
+    match name_from_path(&path) {
+        Some(name) => (ProcessLabel::Named(name), Some(path)),
+        None => (ProcessLabel::Unknown, None),
+    }
 }
 
 /// `C:\Program Files\App\app.exe` becomes `app`.
@@ -75,12 +79,13 @@ mod tests {
 
     #[test]
     fn labels_the_kernel_as_system() {
-        assert_eq!(label(SYSTEM_PID), ProcessLabel::System);
+        assert_eq!(lookup(SYSTEM_PID), (ProcessLabel::System, None));
     }
 
     #[test]
-    fn names_the_current_process() {
-        let label = label(std::process::id());
+    fn names_the_current_process_and_finds_its_file() {
+        let (label, path) = lookup(std::process::id());
         assert!(matches!(label, ProcessLabel::Named(_)), "{label:?}");
+        assert!(path.is_some_and(|path| path.to_lowercase().ends_with(".exe")));
     }
 }

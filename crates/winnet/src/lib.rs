@@ -16,6 +16,7 @@ mod ffi;
 pub mod files;
 mod lan;
 mod primary;
+mod program_info;
 pub mod service;
 mod source;
 

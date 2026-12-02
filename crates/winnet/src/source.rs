@@ -8,12 +8,13 @@ use std::time::{Duration, Instant};
 use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    NetSource, NetSourceError, ProcessLabel, ProgramBytes, RawConnection, RawNeighbor, RawNetwork,
-    TcpLimits, TrafficReading, UdpQuery, UdpReply,
+    NetSource, NetSourceError, ProcessLabel, ProgramBytes, ProgramFile, RawConnection, RawNeighbor,
+    RawNetwork, TcpLimits, TrafficReading, UdpQuery, UdpReply,
 };
 
 use crate::ffi::etw::Session;
 use crate::ffi::{adapters, arp, neighbors, process, tcp};
+use crate::program_info::FileCache;
 use crate::{lan, primary};
 
 /// How long to wait before trying again after the trace session could not be started or ended.
@@ -26,6 +27,8 @@ const TRACE_RETRY: Duration = Duration::from_secs(60);
 #[derive(Debug, Default)]
 pub struct WinNetSource {
     trace: Mutex<Trace>,
+    /// The program files that were read. Taken after [`Self::trace`] when both are needed.
+    files: Mutex<FileCache>,
 }
 
 /// The state of the trace session behind [`NetSource::program_traffic`].
@@ -54,6 +57,19 @@ impl WinNetSource {
     /// Creates a source.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The label of a process. A program file seen for the first time is read for its
+    /// description (ADR-025).
+    fn label(&self, pid: u32) -> ProcessLabel {
+        let (label, path) = process::lookup(pid);
+        if let (ProcessLabel::Named(name), Some(path)) = (&label, path) {
+            self.files
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .note(name, &path);
+        }
+        label
     }
 }
 
@@ -105,7 +121,7 @@ impl NetSource for WinNetSource {
         for connection in &mut connections {
             connection.process = labels
                 .entry(connection.pid)
-                .or_insert_with(|| process::label(connection.pid))
+                .or_insert_with(|| self.label(connection.pid))
                 .clone();
         }
         Ok(connections)
@@ -129,7 +145,7 @@ impl NetSource for WinNetSource {
                 pid: moved.pid,
                 process: labels
                     .entry(moved.pid)
-                    .or_insert_with(|| process::label(moved.pid))
+                    .or_insert_with(|| self.label(moved.pid))
                     .clone(),
                 sent: moved.sent,
                 received: moved.received,
@@ -148,6 +164,14 @@ impl NetSource for WinNetSource {
                 Vec::new()
             }
         }))
+    }
+
+    fn program_files(&self) -> Result<Vec<ProgramFile>, NetSourceError> {
+        Ok(self
+            .files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take())
     }
 
     fn arp_probe(&self, target: Ipv4Addr) -> Result<Option<MacAddress>, NetSourceError> {
