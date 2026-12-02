@@ -125,7 +125,7 @@ export const sampleConnections: Connection[] = [
 ]
 
 export function initialSettings(): Settings {
-  return { discoveryEnabled: false }
+  return { discoveryEnabled: false, notifyNewDevices: true }
 }
 
 /** Mutable state behind the fake API, so a rename shows up in the next list request. */

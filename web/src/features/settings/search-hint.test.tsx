@@ -18,7 +18,7 @@ describe('SearchHint', () => {
   })
 
   it('stays away once searching is on', async () => {
-    fake.settings = { discoveryEnabled: true }
+    fake.settings = { ...fake.settings, discoveryEnabled: true }
     await renderApp('/devices')
 
     expect(await screen.findByRole('heading', { name: 'This PC' })).toBeInTheDocument()

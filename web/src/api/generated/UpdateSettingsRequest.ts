@@ -7,4 +7,8 @@ export type UpdateSettingsRequest = {
 /**
  * Turn "Search my network" on or off. Absent means unchanged.
  */
-discoveryEnabled?: boolean, };
+discoveryEnabled?: boolean, 
+/**
+ * Turn the new-device notification on or off. Absent means unchanged.
+ */
+notifyNewDevices?: boolean, };

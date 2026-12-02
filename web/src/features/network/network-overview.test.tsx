@@ -28,7 +28,7 @@ describe('NetworkOverview', () => {
   })
 
   it('shows how fast the whole home uses the internet', async () => {
-    fake.settings = { discoveryEnabled: true }
+    fake.settings = { ...fake.settings, discoveryEnabled: true }
     fake.network = {
       ...connectedNetwork,
       routerSharesTraffic: true,
@@ -45,20 +45,20 @@ describe('NetworkOverview', () => {
   })
 
   it('says it is measuring while the first speed is not ready', async () => {
-    fake.settings = { discoveryEnabled: true }
+    fake.settings = { ...fake.settings, discoveryEnabled: true }
     fake.network = { ...connectedNetwork, routerSharesTraffic: true }
     renderWithProviders(<NetworkOverview />)
     expect(await screen.findByText('Measuring…')).toBeInTheDocument()
   })
 
   it('says it is asking the router before it knows whether it shares', async () => {
-    fake.settings = { discoveryEnabled: true }
+    fake.settings = { ...fake.settings, discoveryEnabled: true }
     renderWithProviders(<NetworkOverview />)
     expect(await screen.findByText('Asking your router…')).toBeInTheDocument()
   })
 
   it('says calmly when the router does not share its counters', async () => {
-    fake.settings = { discoveryEnabled: true }
+    fake.settings = { ...fake.settings, discoveryEnabled: true }
     fake.network = { ...connectedNetwork, routerSharesTraffic: false }
     renderWithProviders(<NetworkOverview />)
     expect(

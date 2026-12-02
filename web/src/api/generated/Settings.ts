@@ -8,4 +8,8 @@ export type Settings = {
  * "Search my network" is on: SpiderRed asks every address on the home network who is
  * there (ADR-015). Off by default.
  */
-discoveryEnabled: boolean, };
+discoveryEnabled: boolean, 
+/**
+ * Show a notification when a new device joins the network. On by default.
+ */
+notifyNewDevices: boolean, };

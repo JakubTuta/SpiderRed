@@ -34,7 +34,7 @@ describe('SettingsPage', () => {
   })
 
   it('turns searching off again', async () => {
-    fake.settings = { discoveryEnabled: true }
+    fake.settings = { ...fake.settings, discoveryEnabled: true }
     const user = userEvent.setup()
     renderWithProviders(<SettingsPage />)
 
@@ -48,8 +48,65 @@ describe('SettingsPage', () => {
     expect(fake.settings.discoveryEnabled).toBe(false)
   })
 
+  it('tells about new devices unless the person turns it off', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    const alerts = await screen.findByRole('switch', { name: 'Tell me about new devices' })
+    expect(alerts).toBeChecked()
+    await user.click(alerts)
+
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Tell me about new devices' })).not.toBeChecked()
+    })
+    expect(fake.settings.notifyNewDevices).toBe(false)
+    expect(fake.settings.discoveryEnabled).toBe(false)
+  })
+
+  it('keeps the two switches apart', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('switch', { name: 'Search my network' }))
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Search my network' })).toBeChecked()
+    })
+    expect(screen.getByRole('switch', { name: 'Tell me about new devices' })).toBeChecked()
+  })
+
+  it('says new devices are only noticed partly while searching is off', async () => {
+    renderWithProviders(<SettingsPage />)
+    expect(
+      await screen.findByText(/only notices devices that this PC talks to/),
+    ).toBeInTheDocument()
+  })
+
+  it('does not say that once searching is on', async () => {
+    fake.settings = { ...fake.settings, discoveryEnabled: true }
+    renderWithProviders(<SettingsPage />)
+    await screen.findByRole('switch', { name: 'Tell me about new devices' })
+    expect(screen.queryByText(/only notices devices that this PC talks to/)).not.toBeInTheDocument()
+  })
+
+  it('explains when the alert choice could not be saved', async () => {
+    server.use(
+      http.patch(api('/api/v1/settings'), () =>
+        problem(500, 'SpiderRed hit a problem. Try again.'),
+      ),
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('switch', { name: 'Tell me about new devices' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'SpiderRed hit a problem. Try again.',
+    )
+    expect(screen.getByRole('switch', { name: 'Tell me about new devices' })).toBeChecked()
+  })
+
   it('says when a search is running', async () => {
-    fake.settings = { discoveryEnabled: true }
+    fake.settings = { ...fake.settings, discoveryEnabled: true }
     fake.network = { ...connectedNetwork, searching: true }
     renderWithProviders(<SettingsPage />)
 
@@ -57,7 +114,7 @@ describe('SettingsPage', () => {
   })
 
   it('says how long ago the last search finished', async () => {
-    fake.settings = { discoveryEnabled: true }
+    fake.settings = { ...fake.settings, discoveryEnabled: true }
     fake.network = {
       ...connectedNetwork,
       lastSearchAt: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
