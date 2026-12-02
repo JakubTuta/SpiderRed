@@ -5,6 +5,12 @@ import { describe, expect, it } from 'vitest'
 import { eventStream, emitEvent, fake } from '@/test/handlers'
 import { renderApp } from '@/test/render'
 
+/**
+ * The History page loads the chart library the first time it opens. In a full test run, with
+ * every test file competing for the CPU, that can take longer than the default second.
+ */
+const SLOW_CHUNK = { timeout: 10_000 }
+
 describe('the app', () => {
   it('opens on the overview and moves between pages with the menu', async () => {
     const user = userEvent.setup()
@@ -22,7 +28,7 @@ describe('the app', () => {
     ).toBeInTheDocument()
 
     await user.click(screen.getByRole('link', { name: 'History' }))
-    expect(await screen.findByRole('heading', { name: 'History' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'History' }, SLOW_CHUNK)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'History' })).toHaveAttribute('aria-current', 'page')
 
     await user.click(screen.getByRole('link', { name: 'Settings' }))
@@ -32,7 +38,7 @@ describe('the app', () => {
   it('reads the range of the history from the address and writes it back', async () => {
     const user = userEvent.setup()
     const { client } = await renderApp('/history?range=week')
-    expect(await screen.findByRole('radio', { name: 'Week' })).toBeChecked()
+    expect(await screen.findByRole('radio', { name: 'Week' }, SLOW_CHUNK)).toBeChecked()
 
     await user.click(screen.getByRole('radio', { name: 'Month' }))
     await waitFor(() => {
@@ -44,7 +50,7 @@ describe('the app', () => {
 
   it('shows a day of history when the address asks for a range that does not exist', async () => {
     await renderApp('/history?range=decade')
-    expect(await screen.findByRole('radio', { name: 'Day' })).toBeChecked()
+    expect(await screen.findByRole('radio', { name: 'Day' }, SLOW_CHUNK)).toBeChecked()
   })
 
   it('listens for live updates while open', async () => {
