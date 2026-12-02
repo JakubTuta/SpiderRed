@@ -98,7 +98,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-010: No API token in M0; mandatory before anything elevated
 
-**Status:** Accepted (2026-12-01)
+**Status:** Accepted (2026-12-01). The "no token" part is superseded by ADR-019; the loopback, `Host` and `Origin` checks still apply.
 
 **Context.** In M0 the API only exposes what any local process can already read through IP Helper, and the server runs as the user.
 
@@ -209,3 +209,25 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - **Names.** The IEEE name is shortened for display ("Samsung Electronics Co.,Ltd" becomes "Samsung"), and the raw name is never shown as a fact about the device model.
 
 **Consequences.** The binary grows by about 2 MB. A vendor is a hint, not a promise: a router maker's chip can sit in a device from another brand, and the UI says "Made by" about the network chip's maker. The list gets old, so a refresh belongs in the release checklist.
+
+---
+
+## ADR-019: Local API token
+
+**Status:** Accepted (2026-12-02). Supersedes the "no token" part of ADR-010.
+
+**Context.** ADR-010 made a token mandatory before the backend runs elevated. M2 moves the backend into a Windows Service running as LocalSystem (ADR-020), and it will read per-program traffic. Without a token, any web page that can reach `127.0.0.1` through a browser bug, and any other account on the PC, could read it.
+
+**Decision.**
+
+- **Token.** 256 random bits from the operating system (`getrandom`), written as 64 hex characters. A new one is made every time a backend starts. It is never stored in the database, never logged and never put in a URL.
+- **Header.** Every `/api/v1` request needs `Authorization: Bearer <token>`. The CORS preflight (`OPTIONS`) is exempt, because browsers send it without credentials. A missing or wrong token gets `401` with a problem+json body. The check compares in constant time.
+- **Layers, outside in.** `Host`/`Origin` guard (ADR-010) → CORS → token → routes.
+- **Live updates.** `EventSource` cannot send headers, and a token in the query string would end up in logs and history. The UI reads the event stream with `fetch` instead and parses the server-sent events itself. The wire format does not change (ADR-008).
+- **Handing the token over.** The desktop app that starts its own backend keeps the token in memory and gives it to the UI through a Tauri command (`api_connection`). A backend that runs without the desktop app (the console service, later the Windows Service) writes `endpoint.json` with the port and the token. In ADR-020 that file's permissions decide who may read it. The Vite dev server reads it on every proxied request and adds the header.
+
+**Consequences.**
+
+- **What it stops.** Web pages (together with the `Host`/`Origin` checks), other Windows accounts when the file permissions say so, and remote sessions.
+- **What it does not stop.** A program that runs as the signed-in user can read the token or the process memory. That is accepted: such a program can already read everything the app shows through the same Windows APIs. This is stated in the docs.
+- Every client sends the header, including tests. A new client needs the token from the same place.

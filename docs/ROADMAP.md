@@ -74,11 +74,13 @@ Repo, CI, standards, and the thinnest end-to-end slice: Tauri window → React U
 
 ### M2: This PC in depth (4–6 weeks)
 
-- [ ] Backend as a Windows Service (`windows-service`), desktop connects to it
-- [ ] Local API token (ADR first; mandatory before anything runs elevated)
-- [ ] ETW Kernel-Network (bytes per program) and DNS-Client (domains per program)
+Order is forced by ADR-010: the token comes before anything runs elevated, the service before ETW.
+
+- [ ] Local API token (ADR-019): every request carries `Authorization: Bearer`, fetch-based live updates
+- [ ] Backend as a Windows Service (ADR-020): LocalSystem, per-machine installer, desktop connects to it and falls back to an in-process backend
+- [ ] ETW Kernel-Network (ADR-021): bytes per program. `ferrisetw` evaluated and rejected, raw `windows` crate
+- [ ] ETW DNS-Client: domains per program
 - [ ] DNS → IP correlation so connections show names, not addresses
-- [ ] `ferrisetw` is stale (last release 2024-06): evaluate it, fall back to the raw `windows` crate
 
 ### M3: History (4–6 weeks)
 
