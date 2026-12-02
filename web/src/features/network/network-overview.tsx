@@ -2,7 +2,7 @@ import { Info, WifiOff } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import type { NetworkSummary } from '@/api/generated/NetworkSummary'
-import { HelpTip } from '@/components/layout/help-tip'
+import { GlossaryTip } from '@/components/layout/glossary-tip'
 import { ErrorState, LoadingRows } from '@/components/layout/state-views'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -73,35 +73,24 @@ function NetworkCard({ network }: { network: NetworkSummary }) {
         <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
           <Fact
             label="This PC's address"
-            help={
-              <HelpTip label="What is an address?">
-                An IP address is like a house number. It tells other devices where to find this PC
-                on your network.
-              </HelpTip>
-            }
+            help={<GlossaryTip term="ip-address" />}
             value={network.localIp}
           />
           <Fact
             label="Your router's address"
-            help={
-              <HelpTip label="What is a router?">
-                The router is the box that connects your home to the internet and gives every device
-                its address.
-              </HelpTip>
-            }
+            help={<GlossaryTip term="router" />}
             value={network.gatewayIp}
           />
           <Fact
             label="Name servers"
-            help={
-              <HelpTip label="What are name servers?">
-                Also called DNS. They turn website names like example.com into the numbers computers
-                use to find them.
-              </HelpTip>
-            }
+            help={<GlossaryTip term="name-server" />}
             value={network.dnsServers.length > 0 ? network.dnsServers.join(', ') : null}
           />
-          <Fact label="Network range" value={network.subnet} />
+          <Fact
+            label="Network range"
+            help={<GlossaryTip term="network-range" />}
+            value={network.subnet}
+          />
           <Fact
             label="Devices"
             value={`${plural(network.onlineDeviceCount, 'device')} online, ${network.deviceCount} known`}

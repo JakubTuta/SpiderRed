@@ -33,6 +33,18 @@ describe('the app', () => {
 
     await user.click(screen.getByRole('link', { name: 'Settings' }))
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: 'Help' }))
+    expect(await screen.findByRole('heading', { name: 'Help' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Help' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('opens Help at the word that the address names', async () => {
+    await renderApp('/help#word-cdn')
+    const heading = await screen.findByRole('heading', { name: 'Delivery network (CDN)' })
+    await waitFor(() => {
+      expect(heading).toHaveFocus()
+    })
   })
 
   it('reads the range of the history from the address and writes it back', async () => {

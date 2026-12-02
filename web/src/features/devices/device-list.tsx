@@ -1,4 +1,5 @@
 import type { Device } from '@/api/generated/Device'
+import { GlossaryTip } from '@/components/layout/glossary-tip'
 import { HelpTip } from '@/components/layout/help-tip'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/layout/state-views'
 import { Badge } from '@/components/ui/badge'
@@ -69,10 +70,7 @@ function DeviceCard({ device }: { device: Device }) {
             {device.usesPrivateAddress ? (
               <Badge variant="outline">
                 Private address
-                <HelpTip label="What is a private address?">
-                  Some phones and laptops change their hardware address on purpose, so they cannot
-                  be tracked. The same device may show up more than once.
-                </HelpTip>
+                <GlossaryTip term="private-address" />
               </Badge>
             ) : null}
           </div>
@@ -81,9 +79,7 @@ function DeviceCard({ device }: { device: Device }) {
             <span className="text-muted-foreground">
               {device.online ? '' : `, last seen ${timeAgo(device.lastSeen)}`}
             </span>{' '}
-            <HelpTip label="What does online mean?">
-              A device counts as online if SpiderRed saw it on your network in the last 10 minutes.
-            </HelpTip>
+            <GlossaryTip term="online" />
           </p>
           <KindLine device={device} />
           {device.model !== null ? (
@@ -92,7 +88,9 @@ function DeviceCard({ device }: { device: Device }) {
           <p className="text-sm break-all text-muted-foreground">
             {device.ips.length > 0 ? device.ips.join(', ') : 'No address known'}
           </p>
-          <p className="text-xs break-all text-muted-foreground">Hardware address: {device.mac}</p>
+          <p className="text-xs break-all text-muted-foreground">
+            Hardware address: {device.mac} <GlossaryTip term="hardware-address" />
+          </p>
           {device.otherMacs.length > 0 ? (
             <p className="text-xs break-all text-muted-foreground">
               Also seen as: {device.otherMacs.join(', ')}

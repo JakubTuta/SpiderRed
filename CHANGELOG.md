@@ -6,6 +6,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+- A **Help** page that explains the words SpiderRed uses ("router", "IP address", "name server" and more) in plain language, with a box to find a word. The small "?" buttons next to those words show the same explanations.
 - A **History** page. It shows how much data this PC and your whole home used over the last hour, day, week, month or year, which programs and websites used the most, and when each device was online. It fills in while SpiderRed runs. Time SpiderRed was not running shows as "not measured", never as zero.
 - **Keep history for** in Settings: 1 week, 1 month (the default), 3 months or 1 year. A shorter time deletes older history right away. **Delete history** removes everything SpiderRed saved about the past. Your devices and settings stay.
 - Activity shows how fast each program is downloading and uploading, for example "Downloading 2.3 MB/s". This needs the background helper. Without it, the page says so calmly and still lists the connections.

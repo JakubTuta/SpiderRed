@@ -9,6 +9,7 @@ const LINKS = [
   { to: '/activity', label: 'Activity' },
   { to: '/history', label: 'History' },
   { to: '/settings', label: 'Settings' },
+  { to: '/help', label: 'Help' },
 ] as const
 
 /** Page frame: title, main navigation and the content area. */

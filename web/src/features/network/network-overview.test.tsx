@@ -77,7 +77,7 @@ describe('NetworkOverview', () => {
     renderWithProviders(<NetworkOverview />)
     await screen.findByText('Connected by cable')
     expect(screen.getByRole('button', { name: 'What is a router?' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'What is an address?' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'What is an IP address?' })).toBeInTheDocument()
   })
 
   it('says so when the PC is offline', async () => {
