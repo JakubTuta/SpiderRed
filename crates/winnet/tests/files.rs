@@ -33,12 +33,20 @@ impl Drop for TempFolder {
     fn drop(&mut self) {
         // The folder under test may have been locked against us. Its owner can always
         // change who may reach it, so give ourselves access back before cleaning up.
+        // A folder made inside does not inherit from this one, so each needs its own grant.
         if let Ok(user) = std::env::var("USERNAME") {
-            let _ = Command::new("icacls")
-                .arg(&self.0)
-                .arg("/grant")
-                .arg(format!("{user}:(OI)(CI)F"))
-                .output();
+            let inside = std::fs::read_dir(&self.0)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path());
+            for path in std::iter::once(self.0.clone()).chain(inside) {
+                let _ = Command::new("icacls")
+                    .arg(path)
+                    .arg("/grant")
+                    .arg(format!("{user}:(OI)(CI)F"))
+                    .output();
+            }
         }
         let _ = std::fs::remove_dir_all(&self.0);
     }
