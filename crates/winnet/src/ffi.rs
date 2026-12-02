@@ -1,6 +1,7 @@
 //! Raw Windows API calls. Each submodule exposes a safe function that returns plain Rust data.
 
 pub(crate) mod adapters;
+pub(crate) mod arp;
 pub(crate) mod neighbors;
 pub(crate) mod process;
 pub(crate) mod sockaddr;

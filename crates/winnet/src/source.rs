@@ -1,12 +1,14 @@
 //! [`WinNetSource`]: the Windows implementation of `NetSource`.
 
 use std::collections::HashMap;
+use std::net::Ipv4Addr;
 
+use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
     NetSource, NetSourceError, ProcessLabel, RawConnection, RawNeighbor, RawNetwork,
 };
 
-use crate::ffi::{adapters, neighbors, process, tcp};
+use crate::ffi::{adapters, arp, neighbors, process, tcp};
 use crate::primary;
 
 /// Reads network state from the Windows IP Helper API. Stateless and cheap to create.
@@ -41,5 +43,9 @@ impl NetSource for WinNetSource {
                 .clone();
         }
         Ok(connections)
+    }
+
+    fn arp_probe(&self, target: Ipv4Addr) -> Result<Option<MacAddress>, NetSourceError> {
+        arp::probe(target)
     }
 }

@@ -39,3 +39,19 @@ fn reads_connections_and_names_programs() {
         );
     }
 }
+
+#[test]
+fn probes_the_router_without_error() {
+    let source = WinNetSource::new();
+    let Some(network) = source.network().expect("adapters readable") else {
+        return;
+    };
+    let gateway = network.gateways.iter().find_map(|ip| match ip {
+        std::net::IpAddr::V4(v4) => Some(*v4),
+        std::net::IpAddr::V6(_) => None,
+    });
+    if let Some(gateway) = gateway {
+        // Whether the router answers depends on the network: only the call itself must work.
+        source.arp_probe(gateway).expect("ARP probe works");
+    }
+}
