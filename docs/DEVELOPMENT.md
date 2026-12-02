@@ -55,6 +55,10 @@ bun run gen:types
 
 Commit the regenerated files in `web/src/api/generated/`. CI fails if they are stale.
 
+## New-device notifications
+
+The desktop app shows them with `tauri-plugin-notification`. In `bun run dev` Windows shows the sender as PowerShell, because the dev build has no installed app identity. To see the real look, run `bun run build`, install the result and connect a phone. SpiderRed stays quiet about the first poll and the first search, so turn on **Search my network**, wait for the first search to finish, then connect the phone.
+
 ## Vendor list
 
 The list of hardware-address makers lives in `crates/core/data/oui.tsv` (IEEE MA-L, ADR-018). To refresh it, run `bun run data:oui` (it downloads from the IEEE, so it needs internet) and commit the file. Do it before a release. The app itself never downloads anything.

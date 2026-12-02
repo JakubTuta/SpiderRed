@@ -21,9 +21,10 @@ It answers in everyday language, not in technical terms.
 - **Your network** at a glance: how this PC is connected, your router, and how many devices are around.
 - **Devices**: a list of everything it finds. Many devices tell SpiderRed their own name, like "Living Room TV". You can also give each one a name you recognise. Names are remembered.
 - **Activity**: which programs on this PC are talking to the internet or to other devices right now.
-- **Settings**: choices about how SpiderRed works. For now there is one: **Search my network**.
+- **Settings**: choices about how SpiderRed works: **Search my network** and **Tell me about new devices**.
+- **A message when a new device joins.** Windows shows a small notification, even when the SpiderRed window is closed. You can switch this off in **Settings**.
 
-Later versions will add: what each device talks to, an alert when a new device joins, history over days and weeks, and the option to pause internet access for a device.
+Later versions will add: what each device talks to, history over days and weeks, and the option to pause internet access for a device.
 
 ## What it never does
 
@@ -107,6 +108,9 @@ It asks each address on your home network, one by one, whether a device is there
 
 **Where do the device names come from?**
 The devices tell SpiderRed themselves when it asks, the same way they introduce themselves to a phone app or a printer list. If a device does not answer, it stays "Unnamed device" until you name it. A name you type always wins.
+
+**When does SpiderRed tell me about a new device?**
+When it sees a device it has never seen before. It stays quiet the first time it looks at your network, and the first time you turn on **Search my network**, because everything it finds then was already there. Phones that change their hardware address on purpose can look new each time. That is expected for now. You can turn the messages off in **Settings**.
 
 **What is "Whole home internet use"?**
 Your router counts all the data that goes in and out of your home. If it shares that count, SpiderRed asks for it every few seconds and shows how fast the whole household is using the internet, not just this PC. It only asks your own router, and only while **Search my network** is on. Many routers do not share this, and then the Overview page says so. That is normal.

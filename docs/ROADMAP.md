@@ -69,7 +69,7 @@ Repo, CI, standards, and the thinnest end-to-end slice: Tauri window → React U
 - [x] mDNS, SSDP, NetBIOS name discovery over UDP sockets (SSDP descriptions also use LAN HTTP, ADR-017)
 - [x] Reverse DNS, IEEE OUI vendor lookup (bundled, license-checked), device type heuristics
 - [x] UPnP IGD: whole-home WAN counters
-- [ ] Presence (online/offline) and a tray toast for a new device
+- [x] Presence (online/offline) and a tray toast for a new device
 - [ ] Device merge for MAC randomization (private-MAC bit detection, manual merge)
 
 ### M2: This PC in depth (4–6 weeks)
