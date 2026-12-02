@@ -4,10 +4,11 @@ use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use crate::etw::dns_client::DnsAnswer;
 use crate::model::MacAddress;
 use crate::net_source::{
-    NetSource, NetSourceError, RawConnection, RawNeighbor, RawNetwork, TcpLimits, UdpQuery,
-    UdpReply,
+    NetSource, NetSourceError, ProgramBytes, RawConnection, RawNeighbor, RawNetwork, TcpLimits,
+    TrafficReading, UdpQuery, UdpReply,
 };
 
 /// Answers a UDP query the way the network would.
@@ -21,6 +22,8 @@ struct State {
     network: Option<RawNetwork>,
     neighbors: Vec<RawNeighbor>,
     connections: Vec<RawConnection>,
+    traffic: Option<Vec<ProgramBytes>>,
+    dns_answers: Vec<DnsAnswer>,
     arp_replies: HashMap<Ipv4Addr, MacAddress>,
     probed: Vec<Ipv4Addr>,
     udp_responder: Option<UdpResponder>,
@@ -54,6 +57,19 @@ impl FakeNetSource {
     /// Sets the neighbor table.
     pub fn set_neighbors(&self, neighbors: Vec<RawNeighbor>) {
         self.state().neighbors = neighbors;
+    }
+
+    /// Sets what the next [`NetSource::program_traffic`] call reports. `None` (the start state)
+    /// means traffic cannot be measured. The bytes are reported once, then the next call
+    /// reports nothing, like a real counter that is read and reset.
+    pub fn set_program_traffic(&self, traffic: Option<Vec<ProgramBytes>>) {
+        self.state().traffic = traffic;
+    }
+
+    /// Sets the lookups the next [`NetSource::dns_answers`] call reports. Like a real source
+    /// they are reported once, and the call after that reports nothing.
+    pub fn set_dns_answers(&self, answers: Vec<DnsAnswer>) {
+        self.state().dns_answers = answers;
     }
 
     /// Sets the TCP table.
@@ -116,6 +132,23 @@ impl NetSource for FakeNetSource {
         let state = self.state();
         Self::check(&state)?;
         Ok(state.network.clone())
+    }
+
+    fn program_traffic(&self) -> Result<TrafficReading, NetSourceError> {
+        let mut state = self.state();
+        Self::check(&state)?;
+        Ok(state
+            .traffic
+            .as_mut()
+            .map_or(TrafficReading::Unavailable, |bytes| {
+                TrafficReading::Counters(std::mem::take(bytes))
+            }))
+    }
+
+    fn dns_answers(&self) -> Result<Vec<DnsAnswer>, NetSourceError> {
+        let mut state = self.state();
+        Self::check(&state)?;
+        Ok(std::mem::take(&mut state.dns_answers))
     }
 
     fn neighbors(&self) -> Result<Vec<RawNeighbor>, NetSourceError> {

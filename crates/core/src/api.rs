@@ -258,7 +258,10 @@ pub enum RemoteKind {
     Device,
     /// An address on the local network that SpiderRed has no device for.
     LocalUnknown,
-    /// A server on the internet.
+    /// A server on the internet whose name this PC looked up. The name is a guess from that
+    /// lookup (ADR-021).
+    Website,
+    /// A server on the internet with no name known.
     Internet,
 }
 
@@ -292,6 +295,31 @@ pub struct Connection {
 pub struct ConnectionList {
     /// Active connections.
     pub items: Vec<Connection>,
+}
+
+/// How fast one program is using the network.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProgramTraffic {
+    /// Program name to show, the same as in [`Connection::program`].
+    pub program: String,
+    /// Bytes per second coming in.
+    pub download_bytes_per_sec: u64,
+    /// Bytes per second going out.
+    pub upload_bytes_per_sec: u64,
+}
+
+/// Answer of `GET /api/v1/traffic`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TrafficList {
+    /// `false` when this PC's traffic per program cannot be measured right now, for example
+    /// because the background service is not running. `items` is empty then.
+    pub available: bool,
+    /// The programs that used the network in the last few seconds, busiest first.
+    pub items: Vec<ProgramTraffic>,
 }
 
 /// A message for the person at the PC, for example "a new device joined".

@@ -10,6 +10,8 @@ pub mod connections;
 pub mod device_kind;
 pub mod devices;
 pub mod discovery;
+pub mod dns_cache;
+pub mod etw;
 #[cfg(any(test, feature = "testing"))]
 pub mod fake;
 pub mod home_traffic;
@@ -20,3 +22,4 @@ pub mod net_source;
 pub mod network;
 pub mod oui;
 pub mod presence;
+pub mod traffic;

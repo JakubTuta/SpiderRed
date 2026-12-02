@@ -8,6 +8,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
 use std::time::Duration;
 
 use crate::api::AdapterKind;
+use crate::etw::dns_client::DnsAnswer;
 use crate::model::MacAddress;
 
 /// Failure while reading from the operating system.
@@ -37,6 +38,24 @@ pub trait NetSource: Send + Sync {
     /// Every TCP connection with its owning program.
     fn connections(&self) -> Result<Vec<RawConnection>, NetSourceError>;
 
+    /// How many bytes each program sent and received since the previous call (the first call
+    /// counts from when the source started listening). Never blocks for long.
+    ///
+    /// The answer is [`TrafficReading::Unavailable`] when this source cannot measure it, for
+    /// example without the rights to watch network events (ADR-021).
+    fn program_traffic(&self) -> Result<TrafficReading, NetSourceError> {
+        Ok(TrafficReading::Unavailable)
+    }
+
+    /// The name lookups that programs on this PC finished since the previous call, with the
+    /// addresses that came back. Lookups from before the source started listening are not
+    /// seen. Never blocks for long.
+    ///
+    /// Empty when this source cannot see lookups (ADR-021).
+    fn dns_answers(&self) -> Result<Vec<DnsAnswer>, NetSourceError> {
+        Ok(Vec::new())
+    }
+
     /// Asks one address on the local network for its hardware address (one ARP packet).
     ///
     /// `Ok(None)` means nobody answered. Blocks for up to a few seconds. Active discovery:
@@ -61,6 +80,28 @@ pub trait NetSource: Send + Sync {
         request: &[u8],
         limits: TcpLimits,
     ) -> Result<Vec<u8>, NetSourceError>;
+}
+
+/// What a program moved over the network since the last reading.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramBytes {
+    /// Windows process id.
+    pub pid: u32,
+    /// Which program that is.
+    pub process: ProcessLabel,
+    /// Bytes sent since the last reading.
+    pub sent: u64,
+    /// Bytes received since the last reading.
+    pub received: u64,
+}
+
+/// The answer of [`NetSource::program_traffic`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrafficReading {
+    /// This source cannot measure traffic per program.
+    Unavailable,
+    /// What each program moved since the last reading. Programs that moved nothing are left out.
+    Counters(Vec<ProgramBytes>),
 }
 
 /// How much of an answer to accept from a TCP exchange.

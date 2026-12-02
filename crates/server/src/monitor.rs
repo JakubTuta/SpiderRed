@@ -3,16 +3,22 @@
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::sync::Arc;
+use std::time::Instant;
 
 use jiff::Timestamp;
+use spiderred_core::api::TrafficList;
 use spiderred_core::connections::build_connections;
 use spiderred_core::devices::{Sighting, StoredDevice, build_devices, sightings};
 use spiderred_core::discovery::{DeviceHint, DiscoveryStatus};
+use spiderred_core::dns_cache::DnsCache;
 use spiderred_core::live::{LiveState, Resource, changed_resources};
 use spiderred_core::model::MacAddress;
-use spiderred_core::net_source::{NetSource, NetSourceError, RawConnection, RawNetwork};
+use spiderred_core::net_source::{
+    NetSource, NetSourceError, RawConnection, RawNetwork, TrafficReading,
+};
 use spiderred_core::network::network_summary;
 use spiderred_core::presence::Presence;
+use spiderred_core::traffic::TrafficWindow;
 use spiderred_store::{Store, StoreError};
 use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio::time::{MissedTickBehavior, interval};
@@ -43,6 +49,14 @@ pub(crate) struct Monitor {
     discovery: DiscoveryStatus,
     stored: Vec<StoredDevice>,
     connections: Vec<RawConnection>,
+    /// The last few readings of bytes per program (ADR-021).
+    traffic: TrafficWindow,
+    /// Which name belongs to which address, from the lookups programs on this PC made.
+    lookups: DnsCache,
+    /// Whether the last reading could measure traffic at all.
+    traffic_available: bool,
+    /// When the last reading was taken. The first one only starts the clock.
+    traffic_read_at: Option<Instant>,
     failing: bool,
 }
 
@@ -78,6 +92,10 @@ impl Monitor {
             discovery: DiscoveryStatus::default(),
             stored: Vec::new(),
             connections: Vec::new(),
+            traffic: TrafficWindow::new(),
+            lookups: DnsCache::new(),
+            traffic_available: false,
+            traffic_read_at: None,
             failing: false,
         }
     }
@@ -195,10 +213,57 @@ impl Monitor {
             Ok(connections) => {
                 self.connections = connections;
                 self.note_success();
+                self.read_lookups().await;
+                self.read_traffic().await;
                 self.publish();
             }
             Err(error) => self.note_failure("reading connections", &error),
         }
+    }
+
+    /// Remembers the names that programs on this PC looked up since the last reading, so a
+    /// connection can show a website name instead of "Internet". Seeing none is normal.
+    async fn read_lookups(&mut self) {
+        let source = Arc::clone(&self.source);
+        let read = tokio::task::spawn_blocking(move || source.dns_answers()).await;
+        match flatten(read) {
+            Ok(answers) => {
+                let now = Timestamp::now();
+                for answer in &answers {
+                    self.lookups.record(answer, now);
+                }
+            }
+            Err(error) => tracing::debug!(%error, "could not read name lookups"),
+        }
+    }
+
+    /// Reads how many bytes each program moved since the last reading. Not being able to is
+    /// normal (no rights, ADR-021): traffic is then reported as unavailable and nothing else
+    /// changes.
+    async fn read_traffic(&mut self) {
+        let source = Arc::clone(&self.source);
+        let read = tokio::task::spawn_blocking(move || source.program_traffic()).await;
+        let now = Instant::now();
+        match flatten(read) {
+            Ok(TrafficReading::Counters(programs)) => {
+                // The first reading has no start time to measure from, so it only starts the clock.
+                if let Some(before) = self.traffic_read_at.replace(now) {
+                    self.traffic.add(now.duration_since(before), programs);
+                }
+                self.traffic_available = true;
+            }
+            Ok(TrafficReading::Unavailable) => self.forget_traffic(),
+            Err(error) => {
+                tracing::debug!(%error, "could not read traffic per program");
+                self.forget_traffic();
+            }
+        }
+    }
+
+    fn forget_traffic(&mut self) {
+        self.traffic.clear();
+        self.traffic_read_at = None;
+        self.traffic_available = false;
     }
 
     /// Reloads stored devices (after a rename) and republishes.
@@ -302,8 +367,18 @@ impl Monitor {
         );
         let next = LiveState {
             network: network_summary(self.network.as_ref(), &devices, &self.discovery),
-            connections: build_connections(&self.connections, &devices, self.network.as_ref()),
+            connections: build_connections(
+                &self.connections,
+                &devices,
+                self.network.as_ref(),
+                &self.lookups,
+                Timestamp::now(),
+            ),
             devices,
+            traffic: TrafficList {
+                available: self.traffic_available,
+                items: self.traffic.speeds(),
+            },
         };
         let changed = changed_resources(&self.live.borrow(), &next);
         if changed.is_empty() {

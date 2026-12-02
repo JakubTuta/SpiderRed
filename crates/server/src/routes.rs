@@ -11,7 +11,7 @@ use axum::{Json, Router};
 use futures_util::{Stream, StreamExt};
 use spiderred_core::api::{
     AlertList, ConnectionList, Device, DeviceList, Health, MergeDeviceRequest, NetworkSummary,
-    Settings, UpdateDeviceRequest, UpdateSettingsRequest,
+    Settings, TrafficList, UpdateDeviceRequest, UpdateSettingsRequest,
 };
 use spiderred_core::devices::display_name;
 use spiderred_core::model::{DeviceId, DeviceName};
@@ -34,6 +34,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/devices/{id}", patch(update_device))
         .route("/api/v1/devices/{id}/merge", post(merge_device))
         .route("/api/v1/connections", get(connections))
+        .route("/api/v1/traffic", get(traffic))
         .route("/api/v1/alerts", get(alerts))
         .route("/api/v1/settings", get(settings).patch(update_settings))
         .route("/api/v1/events", get(events))
@@ -75,6 +76,12 @@ async fn connections(State(state): State<AppState>) -> Json<ConnectionList> {
     Json(ConnectionList {
         items: live.connections.clone(),
     })
+}
+
+/// How fast each program uses the network, or that this cannot be measured right now.
+async fn traffic(State(state): State<AppState>) -> Json<TrafficList> {
+    let live = state.live.borrow().clone();
+    Json(live.traffic.clone())
 }
 
 /// The last few alerts, oldest first. `?after=<id>` returns only newer ones.

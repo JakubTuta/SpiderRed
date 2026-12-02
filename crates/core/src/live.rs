@@ -1,6 +1,6 @@
 //! The live view of the network, and detecting what changed between two views.
 
-use crate::api::{Connection, Device, NetworkSummary};
+use crate::api::{Connection, Device, NetworkSummary, TrafficList};
 
 /// Everything the UI shows, as of one poll.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -11,6 +11,8 @@ pub struct LiveState {
     pub devices: Vec<Device>,
     /// Active connections.
     pub connections: Vec<Connection>,
+    /// How fast each program uses the network.
+    pub traffic: TrafficList,
 }
 
 /// A kind of data the UI can refetch.
@@ -22,6 +24,8 @@ pub enum Resource {
     Devices,
     /// `GET /api/v1/connections`.
     Connections,
+    /// `GET /api/v1/traffic`.
+    Traffic,
 }
 
 impl Resource {
@@ -31,6 +35,7 @@ impl Resource {
             Self::Network => "network.changed",
             Self::Devices => "devices.changed",
             Self::Connections => "connections.changed",
+            Self::Traffic => "traffic.changed",
         }
     }
 }
@@ -46,6 +51,9 @@ pub fn changed_resources(previous: &LiveState, next: &LiveState) -> Vec<Resource
     }
     if previous.connections != next.connections {
         changed.push(Resource::Connections);
+    }
+    if previous.traffic != next.traffic {
+        changed.push(Resource::Traffic);
     }
     changed
 }

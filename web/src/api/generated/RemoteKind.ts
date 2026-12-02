@@ -3,4 +3,4 @@
 /**
  * Who is on the other end of a connection.
  */
-export type RemoteKind = "thisPc" | "device" | "localUnknown" | "internet";
+export type RemoteKind = "thisPc" | "device" | "localUnknown" | "website" | "internet";

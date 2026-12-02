@@ -2,7 +2,10 @@
 
 use std::collections::HashMap;
 
+use jiff::Timestamp;
+
 use crate::api::{Connection, Device, RemoteKind};
+use crate::dns_cache::DnsCache;
 use crate::model::{IpScope, ip_scope};
 use crate::net_source::{RawConnection, RawNetwork, TcpState};
 
@@ -10,11 +13,14 @@ use crate::net_source::{RawConnection, RawNetwork, TcpState};
 ///
 /// Only established connections to the local network or the internet are kept. Listening
 /// sockets, connections that are closing, and loopback traffic are dropped. The other side is
-/// named after a known device when its address matches one.
+/// named after a known device when its address matches one, and an internet address after the
+/// name a program on this PC looked up for it, when `lookups` remembers one at `now`.
 pub fn build_connections(
     raw: &[RawConnection],
     devices: &[Device],
     net: Option<&RawNetwork>,
+    lookups: &DnsCache,
+    now: Timestamp,
 ) -> Vec<Connection> {
     let by_address: HashMap<&str, &Device> = devices
         .iter()
@@ -37,6 +43,8 @@ pub fn build_connections(
                         RemoteKind::LocalUnknown,
                         "Unknown device on your network".to_owned(),
                     )
+                } else if let Some(name) = lookups.name_for(c.remote_ip, now) {
+                    (RemoteKind::Website, name.to_owned())
                 } else {
                     (RemoteKind::Internet, "Internet".to_owned())
                 };
@@ -78,6 +86,7 @@ mod tests {
 
     use super::*;
     use crate::api::AdapterKind;
+    use crate::etw::dns_client::DnsAnswer;
     use crate::model::MacAddress;
     use crate::net_source::ProcessLabel;
 
@@ -141,7 +150,7 @@ mod tests {
             raw("d", "127.0.0.1", TcpState::Established),
             raw("e", "0.0.0.0", TcpState::Established),
         ];
-        let result = build_connections(&rows, &[], None);
+        let result = build_connections(&rows, &[], None, &DnsCache::new(), Timestamp::MIN);
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].program, "a");
     }
@@ -155,7 +164,13 @@ mod tests {
             raw("d", "192.168.1.57", TcpState::Established),
         ];
         let devices = [device("Living room TV", "192.168.1.20")];
-        let result = build_connections(&rows, &devices, Some(&net()));
+        let result = build_connections(
+            &rows,
+            &devices,
+            Some(&net()),
+            &DnsCache::new(),
+            Timestamp::MIN,
+        );
         assert_eq!(
             (result[0].remote_kind, result[0].remote_name.as_str()),
             (RemoteKind::Device, "Living room TV")
@@ -166,6 +181,57 @@ mod tests {
             (RemoteKind::Internet, "Internet")
         );
         assert_eq!(result[3].remote_kind, RemoteKind::ThisPc);
+    }
+
+    #[test]
+    fn names_an_internet_address_after_a_lookup_that_found_it() {
+        let rows = [
+            raw("chrome", "142.250.74.46", TcpState::Established),
+            raw("chrome", "93.184.216.34", TcpState::Established),
+            raw("chrome", "192.168.1.99", TcpState::Established),
+        ];
+        let mut lookups = DnsCache::new();
+        let now = Timestamp::from_second(1_000).unwrap();
+        lookups.record(
+            &DnsAnswer {
+                pid: 1,
+                name: "www.youtube.com".to_owned(),
+                addresses: vec![ip("142.250.74.46"), ip("192.168.1.99")],
+            },
+            now,
+        );
+        let result = build_connections(&rows, &[], Some(&net()), &lookups, now);
+        let kinds: Vec<(RemoteKind, &str)> = result
+            .iter()
+            .map(|c| (c.remote_kind, c.remote_name.as_str()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (RemoteKind::Website, "www.youtube.com"),
+                // An address at home is never named from a lookup.
+                (RemoteKind::LocalUnknown, "Unknown device on your network"),
+                (RemoteKind::Internet, "Internet"),
+            ]
+        );
+    }
+
+    #[test]
+    fn stops_using_a_name_that_is_too_old() {
+        let rows = [raw("chrome", "142.250.74.46", TcpState::Established)];
+        let mut lookups = DnsCache::new();
+        let then = Timestamp::from_second(0).unwrap();
+        lookups.record(
+            &DnsAnswer {
+                pid: 1,
+                name: "www.youtube.com".to_owned(),
+                addresses: vec![ip("142.250.74.46")],
+            },
+            then,
+        );
+        let later = Timestamp::from_second(2 * 3600).unwrap();
+        let result = build_connections(&rows, &[], None, &lookups, later);
+        assert_eq!(result[0].remote_kind, RemoteKind::Internet);
     }
 
     #[test]
@@ -180,10 +246,11 @@ mod tests {
             system,
             protected,
         ];
-        let programs: Vec<String> = build_connections(&rows, &[], None)
-            .into_iter()
-            .map(|c| c.program)
-            .collect();
+        let programs: Vec<String> =
+            build_connections(&rows, &[], None, &DnsCache::new(), Timestamp::MIN)
+                .into_iter()
+                .map(|c| c.program)
+                .collect();
         assert_eq!(
             programs,
             [
