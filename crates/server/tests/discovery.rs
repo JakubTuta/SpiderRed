@@ -6,7 +6,7 @@
 )]
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -20,7 +20,8 @@ use spiderred_core::api::AdapterKind;
 use spiderred_core::fake::FakeNetSource;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    NetSource, NetSourceError, RawConnection, RawNeighbor, RawNetwork, UdpQuery, UdpReply,
+    NetSource, NetSourceError, RawConnection, RawNeighbor, RawNetwork, TcpLimits, UdpQuery,
+    UdpReply,
 };
 use spiderred_server::{App, ServerConfig};
 use spiderred_store::Store;
@@ -338,6 +339,15 @@ impl NetSource for SlowProbes {
 
     fn udp_exchange(&self, query: &UdpQuery) -> Result<Vec<UdpReply>, NetSourceError> {
         self.inner.udp_exchange(query)
+    }
+
+    fn tcp_exchange(
+        &self,
+        target: SocketAddrV4,
+        request: &[u8],
+        limits: TcpLimits,
+    ) -> Result<Vec<u8>, NetSourceError> {
+        self.inner.tcp_exchange(target, request, limits)
     }
 }
 

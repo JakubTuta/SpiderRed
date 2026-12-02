@@ -452,3 +452,177 @@ async fn keeps_names_after_the_server_starts_again() {
     let list: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(device(&list, TV)["name"], "Living Room TV");
 }
+
+// --- UPnP descriptions (ADR-017) ---
+
+const SSDP_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 250);
+
+const PRINTER_XML: &str = concat!(
+    r#"<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device>"#,
+    "<deviceType>urn:schemas-upnp-org:device:Printer:1</deviceType>",
+    "<friendlyName>Office Printer</friendlyName><manufacturer>Acme</manufacturer>",
+    "<modelName>LaserJet 400</modelName></device></root>",
+);
+
+fn http_ok(body: &str) -> Vec<u8> {
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes()
+}
+
+fn ssdp_answer(location: &str) -> Vec<u8> {
+    format!(
+        "HTTP/1.1 200 OK\r\nLOCATION: {location}\r\nST: upnp:rootdevice\r\nSERVER: test\r\n\r\n"
+    )
+    .into_bytes()
+}
+
+/// The printer answers the SSDP search with `location` and serves its description over HTTP.
+fn install_upnp(source: &FakeNetSource, location: &'static str) {
+    source.set_udp_responder(move |query| {
+        if *query.target.ip() != SSDP_GROUP {
+            return Vec::new();
+        }
+        reply(SocketAddrV4::new(PRINTER_IP, 1900), ssdp_answer(location))
+    });
+    source.set_tcp_responder(|target, request| {
+        let request = String::from_utf8_lossy(request);
+        (*target.ip() == PRINTER_IP && request.starts_with("GET /desc.xml "))
+            .then(|| http_ok(PRINTER_XML))
+    });
+}
+
+#[tokio::test]
+async fn names_a_device_from_its_upnp_description() {
+    let mut h = harness("192.168.1.1").await;
+    install_upnp(&h.source, "http://192.168.1.32:49152/desc.xml");
+    search_on(&h).await;
+    h.app.sweep_now().await;
+
+    let list = devices(&h).await;
+    let printer = device(&list, PRINTER);
+    assert_eq!(printer["name"], "Office Printer");
+    assert_eq!(printer["model"], "LaserJet 400");
+    let fetched = h.source.tcp_sent();
+    assert_eq!(fetched.len(), 1);
+    assert_eq!(fetched[0].0, SocketAddrV4::new(PRINTER_IP, 49152));
+}
+
+#[tokio::test]
+async fn prefers_the_upnp_name_over_the_routers_dns_name() {
+    let mut h = harness("192.168.1.1").await;
+    install_upnp(&h.source, "http://192.168.1.32:49152/desc.xml");
+    // The router also knows the printer, under another name.
+    h.source.set_udp_responder(|query| {
+        if *query.target.ip() == SSDP_GROUP {
+            let location = "http://192.168.1.32:49152/desc.xml";
+            return reply(SocketAddrV4::new(PRINTER_IP, 1900), ssdp_answer(location));
+        }
+        match asked(query) {
+            Some((id, name)) if query.target.port() == 53 && name.starts_with("32.") => reply(
+                query.target,
+                dns_response(id, &[ptr(&name, "printer-dns.lan.")]),
+            ),
+            _ => Vec::new(),
+        }
+    });
+    search_on(&h).await;
+    h.app.sweep_now().await;
+
+    let list = devices(&h).await;
+    assert_eq!(device(&list, PRINTER)["name"], "Office Printer");
+}
+
+#[tokio::test]
+async fn never_fetches_a_description_from_somewhere_else() {
+    for location in [
+        "http://192.168.1.99:80/desc.xml",
+        "http://8.8.8.8/desc.xml",
+        "https://192.168.1.32/desc.xml",
+        "http://printer.lan/desc.xml",
+        "http://127.0.0.1:80/desc.xml",
+        "ftp://192.168.1.32/desc.xml",
+    ] {
+        let mut h = harness("192.168.1.1").await;
+        install_upnp(&h.source, location);
+        search_on(&h).await;
+        h.app.sweep_now().await;
+
+        assert!(h.source.tcp_sent().is_empty(), "fetched {location}");
+        let list = devices(&h).await;
+        assert_eq!(
+            device(&list, PRINTER)["name"],
+            "Unnamed device",
+            "{location}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn sends_web_requests_only_to_allowed_targets() {
+    let mut h = harness("192.168.1.1").await;
+    install_upnp(&h.source, "http://192.168.1.32:49152/desc.xml");
+    search_on(&h).await;
+    h.app.sweep_now().await;
+
+    let net = network("192.168.1.1");
+    let sent = h.source.tcp_sent();
+    assert!(!sent.is_empty());
+    for (target, request) in sent {
+        assert!(
+            spiderred_core::discovery::allowed_tcp_target(target, &net),
+            "sent to {target}"
+        );
+        assert!(request.starts_with(b"GET /desc.xml HTTP/1.1\r\n"));
+    }
+}
+
+#[tokio::test]
+async fn asks_a_device_for_its_description_only_once_an_hour() {
+    let mut h = harness("192.168.1.1").await;
+    install_upnp(&h.source, "http://192.168.1.32:49152/desc.xml");
+    search_on(&h).await;
+    h.app.sweep_now().await;
+    h.app.sweep_now().await;
+
+    assert_eq!(h.source.tcp_sent().len(), 1);
+    assert_eq!(
+        device(&devices(&h).await, PRINTER)["name"],
+        "Office Printer"
+    );
+}
+
+#[tokio::test]
+async fn ignores_descriptions_that_are_broken_or_too_big() {
+    let mut h = harness("192.168.1.1").await;
+    install_upnp(&h.source, "http://192.168.1.32:49152/desc.xml");
+    let big = format!(
+        "<root><friendlyName>{}</friendlyName></root>",
+        "x".repeat(70_000)
+    );
+    h.source.set_tcp_responder(move |_, _| Some(http_ok(&big)));
+    search_on(&h).await;
+    h.app.sweep_now().await;
+    assert_eq!(
+        device(&devices(&h).await, PRINTER)["name"],
+        "Unnamed device"
+    );
+
+    h.source
+        .set_tcp_responder(|_, _| Some(b"not http at all".to_vec()));
+    h.app.sweep_now().await;
+    assert_eq!(
+        device(&devices(&h).await, PRINTER)["name"],
+        "Unnamed device"
+    );
+}
+
+#[tokio::test]
+async fn opens_no_connections_while_search_is_off() {
+    let mut h = harness("192.168.1.1").await;
+    install_upnp(&h.source, "http://192.168.1.32:49152/desc.xml");
+    h.app.sweep_now().await;
+    assert!(h.source.tcp_sent().is_empty());
+}
