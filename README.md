@@ -2,7 +2,7 @@
 
 **SpiderRed shows you, in plain words, what is happening on your home network.**
 
-> **Early development.** SpiderRed is not ready for everyday use yet. There is no installer. This page describes where the project is heading.
+> **Early development.** SpiderRed is a first test version. It already works, but it has no public download yet and it will change a lot. It only looks at your network and never changes it.
 
 ## What is it?
 
@@ -42,11 +42,47 @@ SpiderRed is for networks you own or look after, like your home. Please do not u
 ## What you need
 
 - A PC with Windows 10 (version 22H2) or Windows 11.
-- That is all.
+- A few megabytes of free space.
+- That is all. You do not need an internet connection to install it, and you do not need administrator rights.
 
-## How to get it
+## How to install and run it
 
-Not available yet. The first test version will be announced here.
+**1. Get the installer.** It is a single file called `SpiderRed_0.1.0_x64-setup.exe`. There is no public download yet. Until there is, the person who builds SpiderRed gives you the file (developers: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
+
+**2. Start it.** Double-click the file.
+
+**3. If Windows says "Windows protected your PC".** This is expected for now. SpiderRed is new and its installer is not signed yet, so Windows is careful. Click **More info**, then **Run anyway**. We plan to sign the installer before the first public release.
+
+**4. Follow the setup window.** Click **Next** through the steps. You can keep the suggested folder.
+
+**5. Choose your options on the last page.** There are three tick boxes:
+
+- **Run SpiderRed** opens the app when setup ends.
+- **Create desktop shortcut** puts an icon on your desktop.
+- **Start SpiderRed when I sign in to Windows** makes it start by itself every time you sign in, quietly in the background. It is off unless you tick it.
+
+Click **Finish**.
+
+**6. Use it.** The SpiderRed window opens with three pages: **Overview**, **Devices** and **Activity**. They update by themselves.
+
+### Opening it again
+
+- Double-click the **desktop icon**, or open **SpiderRed** from the Start menu.
+- If it is already running, opening it again just brings the existing window to the front.
+
+### Closing it
+
+- Clicking the **X** on the window does not stop SpiderRed. It hides the window and keeps watching from the system tray, the small icons next to the clock. If you do not see the icon, click the **^** arrow there.
+- **Click the tray icon** to open the window again.
+- To stop it completely, **right-click the tray icon** and choose **Quit**.
+
+### Changing the start-with-Windows setting
+
+Run the installer again and tick or untick the last box. You can also turn it off in Windows **Settings**, under **Apps**, then **Startup**.
+
+### Removing it
+
+Open Windows **Settings**, then **Apps**, find **SpiderRed** and choose **Uninstall**. The uninstaller has a box to delete the information SpiderRed saved (the device names you chose and the list of devices it has seen). Tick it to remove everything.
 
 ## Questions
 
@@ -56,8 +92,14 @@ No. It only watches. It does not sit in the path of your traffic.
 **Is it safe?**
 It only reads information Windows already has. It does not break into anything and does not change settings.
 
-**Why will it sometimes ask for administrator permission?**
-Some details, like how much data each program uses, are only visible to a background helper with extra rights. SpiderRed will ask once, and explain why, before it does this.
+**Does installing need administrator permission?**
+No. This version installs only for you and does not ask for it. Later versions may ask once, and will explain why, because some details (like how much data each program uses) are only visible to a background helper with extra rights.
+
+**I closed the window and now I cannot find SpiderRed.**
+It is still running in the system tray, next to the clock. Click the **^** arrow if you do not see its icon, then click the icon. You can also open it from the desktop icon or the Start menu.
+
+**Why does the Devices page show so few devices?**
+In this first version SpiderRed only lists devices your PC has talked to recently. A full scan of your network is planned for a later version.
 
 **Can it see what is on my phone?**
 No. It can see that the phone exists and that it is online. It cannot see inside it.
