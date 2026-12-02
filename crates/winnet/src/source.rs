@@ -1,12 +1,12 @@
 //! [`WinNetSource`]: the Windows implementation of `NetSource`.
 
 use std::collections::HashMap;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddrV4};
 
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    NetSource, NetSourceError, ProcessLabel, RawConnection, RawNeighbor, RawNetwork, UdpQuery,
-    UdpReply,
+    NetSource, NetSourceError, ProcessLabel, RawConnection, RawNeighbor, RawNetwork, TcpLimits,
+    UdpQuery, UdpReply,
 };
 
 use crate::ffi::{adapters, arp, neighbors, process, tcp};
@@ -52,5 +52,14 @@ impl NetSource for WinNetSource {
 
     fn udp_exchange(&self, query: &UdpQuery) -> Result<Vec<UdpReply>, NetSourceError> {
         lan::udp_exchange(query)
+    }
+
+    fn tcp_exchange(
+        &self,
+        target: SocketAddrV4,
+        request: &[u8],
+        limits: TcpLimits,
+    ) -> Result<Vec<u8>, NetSourceError> {
+        lan::tcp_exchange(target, request, limits)
     }
 }

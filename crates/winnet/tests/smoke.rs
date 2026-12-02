@@ -1,6 +1,11 @@
 //! Smoke tests against the real Windows APIs. They only assert that calls succeed and
 //! return sane data, because the result depends on the machine.
 #![cfg(windows)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test helpers may panic on failure"
+)]
 
 use spiderred_core::model::{IpScope, ip_scope};
 use spiderred_core::net_source::NetSource;
@@ -82,4 +87,62 @@ fn asks_the_network_for_mdns_services_without_error() {
     };
     // Who answers depends on the network: only the exchange itself must work.
     source.udp_exchange(&query).expect("mDNS exchange works");
+}
+
+/// A one-shot web server on this PC: reads the request, sends `answer`, closes.
+fn serve_once(answer: &'static [u8]) -> std::net::SocketAddrV4 {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("free port");
+    let port = listener.local_addr().expect("address").port();
+    let address = std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, port);
+    std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut request = [0u8; 512];
+            let _ = stream.read(&mut request);
+            let _ = stream.write_all(answer);
+        }
+    });
+    address
+}
+
+#[test]
+fn reads_a_tcp_answer_until_the_connection_closes() {
+    use spiderred_core::net_source::TcpLimits;
+    let target = serve_once(b"HTTP/1.1 200 OK\r\n\r\nhello");
+    let limits = TcpLimits {
+        timeout: std::time::Duration::from_secs(2),
+        max_bytes: 1024,
+    };
+    let answer = WinNetSource::new()
+        .tcp_exchange(target, b"GET / HTTP/1.1\r\n\r\n", limits)
+        .expect("exchange works");
+    assert_eq!(answer, b"HTTP/1.1 200 OK\r\n\r\nhello");
+}
+
+#[test]
+fn refuses_a_tcp_answer_over_the_limit() {
+    use spiderred_core::net_source::TcpLimits;
+    let target = serve_once(&[b'x'; 200]);
+    let limits = TcpLimits {
+        timeout: std::time::Duration::from_secs(2),
+        max_bytes: 100,
+    };
+    let result = WinNetSource::new().tcp_exchange(target, b"GET / HTTP/1.1\r\n\r\n", limits);
+    assert!(result.is_err());
+}
+
+#[test]
+fn fails_when_nothing_listens_for_tcp() {
+    use spiderred_core::net_source::TcpLimits;
+    // Bind and drop to find a port that nobody uses right now.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("free port");
+    let port = listener.local_addr().expect("address").port();
+    let target = std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, port);
+    drop(listener);
+    let limits = TcpLimits {
+        timeout: std::time::Duration::from_secs(1),
+        max_bytes: 100,
+    };
+    let result = WinNetSource::new().tcp_exchange(target, b"GET / HTTP/1.1\r\n\r\n", limits);
+    assert!(result.is_err());
 }
