@@ -48,6 +48,28 @@ pub trait NetSource: Send + Sync {
     /// Blocks for up to `query.listen`. Active discovery: only call it for targets that
     /// [`crate::discovery::allowed_udp_target`] accepts (ADR-015).
     fn udp_exchange(&self, query: &UdpQuery) -> Result<Vec<UdpReply>, NetSourceError>;
+
+    /// Opens a TCP connection, sends `request`, and reads the answer until the other side closes
+    /// the connection.
+    ///
+    /// Fails when the answer is longer than `limits.max_bytes` or when the exchange takes longer
+    /// than `limits.timeout`. Active discovery: only call it for targets that
+    /// [`crate::discovery::allowed_tcp_target`] accepts (ADR-017).
+    fn tcp_exchange(
+        &self,
+        target: SocketAddrV4,
+        request: &[u8],
+        limits: TcpLimits,
+    ) -> Result<Vec<u8>, NetSourceError>;
+}
+
+/// How much of an answer to accept from a TCP exchange.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TcpLimits {
+    /// The whole exchange (connecting, sending and reading) must finish within this time.
+    pub timeout: Duration,
+    /// The most bytes to read.
+    pub max_bytes: usize,
 }
 
 /// One UDP packet to send, and how long to wait for answers.

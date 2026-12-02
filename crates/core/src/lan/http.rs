@@ -1,0 +1,354 @@
+//! HTTP/1.1 for UPnP on the home network (ADR-017): addresses, requests and answers.
+//!
+//! Only plain `http` to an IPv4 address is ever built or accepted, so no name lookup and no
+//! TLS is involved, and nothing here follows a redirect.
+
+use std::net::{Ipv4Addr, SocketAddrV4};
+
+/// The most body bytes read from an answer.
+pub const MAX_BODY: usize = 64 * 1024;
+const MAX_URL_BYTES: usize = 512;
+
+/// A web address that SpiderRed may open: `http://<IPv4 address>[:port]/path`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct HttpUrl {
+    /// The host, always an IPv4 address.
+    pub host: Ipv4Addr,
+    /// The TCP port.
+    pub port: u16,
+    /// Path and query, starting with `/`.
+    pub path: String,
+}
+
+impl HttpUrl {
+    /// Where to connect.
+    pub fn address(&self) -> SocketAddrV4 {
+        SocketAddrV4::new(self.host, self.port)
+    }
+}
+
+/// Reads an `http://` address whose host is an IPv4 literal.
+///
+/// `None` for `https`, host names, IPv6, user names, spaces or control characters, ports that
+/// are not numbers, and anything over 512 bytes.
+pub fn parse_http_url(url: &str) -> Option<HttpUrl> {
+    let url = url.trim();
+    if url.len() > MAX_URL_BYTES {
+        return None;
+    }
+    let rest = url
+        .get(..7)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("http://"))
+        .and_then(|_| url.get(7..))?;
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(end);
+    if authority.contains('@') {
+        return None;
+    }
+    let (host, port) = match authority.split_once(':') {
+        Some((host, port)) => (host, parse_port(port)?),
+        None => (authority, 80),
+    };
+    let host: Ipv4Addr = host.parse().ok()?;
+
+    let tail = tail.split('#').next().unwrap_or("");
+    let path = if tail.is_empty() {
+        "/".to_owned()
+    } else if tail.starts_with('?') {
+        format!("/{tail}")
+    } else {
+        tail.to_owned()
+    };
+    valid_path(&path).then_some(HttpUrl { host, port, path })
+}
+
+/// An address given as it appears in a UPnP description: absolute (`http://…`), starting with
+/// `/`, or relative to `base`.
+pub fn resolve(base: &HttpUrl, reference: &str) -> Option<HttpUrl> {
+    let reference = reference.trim();
+    if reference
+        .get(..7)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://"))
+    {
+        return parse_http_url(reference);
+    }
+    if reference.contains("://") {
+        return None;
+    }
+    let path = if reference.starts_with('/') {
+        reference.to_owned()
+    } else {
+        let directory = base
+            .path
+            .rsplit_once('/')
+            .map_or("", |(directory, _)| directory);
+        format!("{directory}/{reference}")
+    };
+    (valid_path(&path) && path.len() <= MAX_URL_BYTES).then_some(HttpUrl {
+        host: base.host,
+        port: base.port,
+        path,
+    })
+}
+
+fn parse_port(text: &str) -> Option<u16> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok().filter(|port| *port != 0)
+}
+
+fn valid_path(path: &str) -> bool {
+    path.starts_with('/') && !path.chars().any(|c| c.is_control() || c == ' ')
+}
+
+/// A `GET` request that asks the server to close the connection after its answer.
+pub fn get_request(url: &HttpUrl) -> Vec<u8> {
+    format!(
+        "GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUser-Agent: SpiderRed\r\n\
+         Accept: */*\r\nConnection: close\r\n\r\n",
+        path = url.path,
+        host = url.host,
+        port = url.port,
+    )
+    .into_bytes()
+}
+
+/// A `POST` request with a SOAP body, as UPnP control calls use.
+pub fn soap_request(url: &HttpUrl, soap_action: &str, body: &str) -> Vec<u8> {
+    format!(
+        "POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUser-Agent: SpiderRed\r\n\
+         Content-Type: text/xml; charset=\"utf-8\"\r\nSOAPAction: \"{soap_action}\"\r\n\
+         Content-Length: {length}\r\nConnection: close\r\n\r\n{body}",
+        path = url.path,
+        host = url.host,
+        port = url.port,
+        length = body.len(),
+    )
+    .into_bytes()
+}
+
+/// An HTTP answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Response {
+    /// The status code, for example 200.
+    pub status: u16,
+    /// The body, at most [`MAX_BODY`] bytes.
+    pub body: Vec<u8>,
+}
+
+impl Response {
+    /// The body as text, with unreadable bytes replaced.
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+/// Reads an answer that arrived whole: status line, headers and a body that is sent with a
+/// length, in chunks, or until the connection closed.
+///
+/// `None` when it is not HTTP, when the chunks are broken, or when the body is over the limit.
+pub fn parse_response(bytes: &[u8]) -> Option<Response> {
+    let head_end = find(bytes, b"\r\n\r\n")?;
+    let head = String::from_utf8_lossy(bytes.get(..head_end)?);
+    let body = bytes.get(head_end + 4..)?;
+
+    let mut lines = head.split("\r\n");
+    let status_line = lines.next()?;
+    let mut parts = status_line.split_whitespace();
+    if !parts.next()?.starts_with("HTTP/1.") {
+        return None;
+    }
+    let status: u16 = parts.next()?.parse().ok()?;
+
+    let mut chunked = false;
+    let mut length = None;
+    for line in lines {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim();
+        if name.eq_ignore_ascii_case("transfer-encoding") {
+            chunked = value.to_ascii_lowercase().contains("chunked");
+        } else if name.eq_ignore_ascii_case("content-length") {
+            length = value.parse::<usize>().ok();
+        }
+    }
+
+    let body = if chunked {
+        decode_chunks(body)?
+    } else {
+        let taken = length.map_or(body.len(), |length| length.min(body.len()));
+        body.get(..taken)?.to_vec()
+    };
+    (body.len() <= MAX_BODY).then_some(Response { status, body })
+}
+
+fn decode_chunks(mut rest: &[u8]) -> Option<Vec<u8>> {
+    let mut body = Vec::new();
+    loop {
+        let line_end = find(rest, b"\r\n")?;
+        let size_text = std::str::from_utf8(rest.get(..line_end)?).ok()?;
+        let size_text = size_text.split(';').next()?.trim();
+        let size = usize::from_str_radix(size_text, 16).ok()?;
+        rest = rest.get(line_end + 2..)?;
+        if size == 0 {
+            return Some(body);
+        }
+        if body.len().checked_add(size)? > MAX_BODY {
+            return None;
+        }
+        body.extend_from_slice(rest.get(..size)?);
+        rest = rest.get(size.checked_add(2)?..)?;
+    }
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn url(text: &str) -> HttpUrl {
+        parse_http_url(text).unwrap()
+    }
+
+    #[test]
+    fn reads_an_address_with_an_ipv4_host() {
+        let parsed = url("http://192.168.1.30:8008/ssdp/device-desc.xml");
+        assert_eq!(parsed.host, Ipv4Addr::new(192, 168, 1, 30));
+        assert_eq!(parsed.port, 8008);
+        assert_eq!(parsed.path, "/ssdp/device-desc.xml");
+        assert_eq!(parsed.address(), "192.168.1.30:8008".parse().unwrap());
+    }
+
+    #[test]
+    fn fills_in_the_default_port_and_path() {
+        assert_eq!(url("HTTP://10.0.0.1").port, 80);
+        assert_eq!(url("http://10.0.0.1").path, "/");
+        assert_eq!(url("http://10.0.0.1?x=1").path, "/?x=1");
+        assert_eq!(url("http://10.0.0.1/a?b=1#frag").path, "/a?b=1");
+    }
+
+    #[test]
+    fn refuses_addresses_that_are_not_plain_http_to_an_ipv4_host() {
+        for bad in [
+            "https://192.168.1.1/",
+            "http://router.lan/desc.xml",
+            "http://[fe80::1]/",
+            "http://user@192.168.1.1/",
+            "http://192.168.1.1:0/",
+            "http://192.168.1.1:80a/",
+            "http://192.168.1.1:/",
+            "http://192.168.1.1/a b",
+            "http://192.168.1.1/a\r\nHost: x",
+            "ftp://192.168.1.1/",
+            "//192.168.1.1/",
+            "",
+        ] {
+            assert!(parse_http_url(bad).is_none(), "{bad:?}");
+        }
+        let long = format!("http://192.168.1.1/{}", "a".repeat(600));
+        assert!(parse_http_url(&long).is_none());
+    }
+
+    #[test]
+    fn resolves_references_against_a_base() {
+        let base = url("http://192.168.1.1:5000/rootDesc.xml");
+        assert_eq!(resolve(&base, "/ctl/IPConn").unwrap().path, "/ctl/IPConn");
+        assert_eq!(resolve(&base, "ctl/x").unwrap().path, "/ctl/x");
+        assert_eq!(resolve(&base, "ctl/x").unwrap().port, 5000);
+        let nested = url("http://192.168.1.1/upnp/desc.xml");
+        assert_eq!(resolve(&nested, "ctl").unwrap().path, "/upnp/ctl");
+        assert_eq!(
+            resolve(&base, "http://192.168.1.9:80/x").unwrap().host,
+            Ipv4Addr::new(192, 168, 1, 9)
+        );
+        assert!(resolve(&base, "https://192.168.1.1/x").is_none());
+        assert!(resolve(&base, "http://evil.example/x").is_none());
+        assert!(resolve(&base, "/a b").is_none());
+    }
+
+    #[test]
+    fn builds_requests_that_close_the_connection() {
+        let get = String::from_utf8(get_request(&url("http://192.168.1.30:8008/d.xml"))).unwrap();
+        assert!(get.starts_with("GET /d.xml HTTP/1.1\r\nHost: 192.168.1.30:8008\r\n"));
+        assert!(get.contains("Connection: close\r\n"));
+        assert!(get.ends_with("\r\n\r\n"));
+
+        let post = String::from_utf8(soap_request(
+            &url("http://192.168.1.1/ctl"),
+            "urn:x#Get",
+            "<a/>",
+        ))
+        .unwrap();
+        assert!(post.starts_with("POST /ctl HTTP/1.1\r\n"));
+        assert!(post.contains("SOAPAction: \"urn:x#Get\"\r\n"));
+        assert!(post.contains("Content-Length: 4\r\n"));
+        assert!(post.ends_with("\r\n\r\n<a/>"));
+    }
+
+    #[test]
+    fn reads_an_answer_with_a_length() {
+        let raw =
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\ncontent-length: 5\r\n\r\nhelloEXTRA";
+        let response = parse_response(raw).unwrap();
+        assert_eq!(response.status, 200);
+        assert_eq!(response.text(), "hello");
+    }
+
+    #[test]
+    fn reads_an_answer_until_the_connection_closed() {
+        let raw = b"HTTP/1.0 200 OK\r\n\r\nwhole rest";
+        assert_eq!(parse_response(raw).unwrap().text(), "whole rest");
+    }
+
+    #[test]
+    fn reads_a_chunked_answer() {
+        let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6;ext=1\r\n world\r\n0\r\n\r\n";
+        assert_eq!(parse_response(raw).unwrap().text(), "hello world");
+    }
+
+    #[test]
+    fn reports_other_statuses_without_following_them() {
+        let raw = b"HTTP/1.1 302 Found\r\nLocation: http://elsewhere/\r\nContent-Length: 0\r\n\r\n";
+        let response = parse_response(raw).unwrap();
+        assert_eq!(response.status, 302);
+        assert!(response.body.is_empty());
+    }
+
+    #[test]
+    fn refuses_what_is_not_a_complete_http_answer() {
+        assert!(parse_response(b"").is_none());
+        assert!(
+            parse_response(b"HTTP/1.1 200 OK\r\n").is_none(),
+            "no end of headers"
+        );
+        assert!(parse_response(b"SSH-2.0-OpenSSH\r\n\r\n").is_none());
+        assert!(parse_response(b"HTTP/1.1 abc OK\r\n\r\n").is_none());
+        let broken = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nhello\r\n";
+        assert!(parse_response(broken).is_none());
+        let cut = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10\r\nshort";
+        assert!(parse_response(cut).is_none());
+    }
+
+    #[test]
+    fn refuses_a_body_over_the_limit() {
+        let mut raw = b"HTTP/1.1 200 OK\r\n\r\n".to_vec();
+        raw.extend(std::iter::repeat_n(b'x', MAX_BODY + 1));
+        assert!(parse_response(&raw).is_none());
+
+        let mut chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+        for _ in 0..3 {
+            chunked.extend_from_slice(b"7000\r\n");
+            chunked.extend(std::iter::repeat_n(b'x', 0x7000));
+            chunked.extend_from_slice(b"\r\n");
+        }
+        chunked.extend_from_slice(b"0\r\n\r\n");
+        assert!(parse_response(&chunked).is_none());
+    }
+}

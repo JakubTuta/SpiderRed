@@ -148,6 +148,13 @@ pub fn allowed_udp_target(target: SocketAddrV4, net: &RawNetwork) -> bool {
     DEVICE_UDP_PORTS.contains(&port) && in_own_subnet(ip, net)
 }
 
+/// Whether SpiderRed may open a TCP connection to `target` (ADR-017): another device of this
+/// PC's own private subnet. The caller must also check that the address belongs to the device
+/// that was meant (the one that answered a search, or the router).
+pub fn allowed_tcp_target(target: SocketAddrV4, net: &RawNetwork) -> bool {
+    target.port() != 0 && in_own_subnet(*target.ip(), net)
+}
+
 /// The mDNS group address and port (RFC 6762).
 const MDNS_GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 251);
 const MDNS_PORT: u16 = 5353;
@@ -409,5 +416,24 @@ mod tests {
         assert_eq!(merged[0].name.as_deref(), Some("Printer"));
         assert_eq!(merged[0].services, ["_ipp._tcp", "_printer._tcp"]);
         assert_eq!(merged[1].source, HintSource::Netbios);
+    }
+
+    #[test]
+    fn allows_tcp_only_to_other_devices_of_the_own_subnet() {
+        let net = net_with_dns(&[]);
+        assert!(allowed_tcp_target(target("192.168.1.30:8008"), &net));
+        assert!(allowed_tcp_target(target("192.168.1.1:5000"), &net));
+        assert!(!allowed_tcp_target(target("192.168.1.30:0"), &net));
+        assert!(
+            !allowed_tcp_target(target("192.168.1.57:80"), &net),
+            "this PC"
+        );
+        assert!(
+            !allowed_tcp_target(target("192.168.2.30:80"), &net),
+            "another subnet"
+        );
+        assert!(!allowed_tcp_target(target("8.8.8.8:80"), &net));
+        assert!(!allowed_tcp_target(target("127.0.0.1:80"), &net));
+        assert!(!allowed_tcp_target(target("224.0.0.251:80"), &net));
     }
 }

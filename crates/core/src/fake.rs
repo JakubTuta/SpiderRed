@@ -1,16 +1,20 @@
 //! A scriptable in-memory [`NetSource`] for tests.
 
 use std::collections::HashMap;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::model::MacAddress;
 use crate::net_source::{
-    NetSource, NetSourceError, RawConnection, RawNeighbor, RawNetwork, UdpQuery, UdpReply,
+    NetSource, NetSourceError, RawConnection, RawNeighbor, RawNetwork, TcpLimits, UdpQuery,
+    UdpReply,
 };
 
 /// Answers a UDP query the way the network would.
 pub type UdpResponder = Box<dyn Fn(&UdpQuery) -> Vec<UdpReply> + Send + Sync>;
+
+/// Answers a TCP request the way the other device would. `None` means the connection fails.
+pub type TcpResponder = Box<dyn Fn(SocketAddrV4, &[u8]) -> Option<Vec<u8>> + Send + Sync>;
 
 #[derive(Default)]
 struct State {
@@ -21,6 +25,8 @@ struct State {
     probed: Vec<Ipv4Addr>,
     udp_responder: Option<UdpResponder>,
     udp_sent: Vec<UdpQuery>,
+    tcp_responder: Option<TcpResponder>,
+    tcp_sent: Vec<(SocketAddrV4, Vec<u8>)>,
     fail: bool,
 }
 
@@ -78,6 +84,19 @@ impl FakeNetSource {
         self.state().udp_sent.clone()
     }
 
+    /// Sets how devices answer TCP requests. Without one, every connection fails.
+    pub fn set_tcp_responder(
+        &self,
+        responder: impl Fn(SocketAddrV4, &[u8]) -> Option<Vec<u8>> + Send + Sync + 'static,
+    ) {
+        self.state().tcp_responder = Some(Box::new(responder));
+    }
+
+    /// Every TCP request that was sent so far, with its target, in order.
+    pub fn tcp_sent(&self) -> Vec<(SocketAddrV4, Vec<u8>)> {
+        self.state().tcp_sent.clone()
+    }
+
     /// Makes every call fail (or succeed again).
     pub fn set_failing(&self, fail: bool) {
         self.state().fail = fail;
@@ -129,5 +148,25 @@ impl NetSource for FakeNetSource {
             .unwrap_or_default();
         replies.truncate(query.max_replies);
         Ok(replies)
+    }
+
+    fn tcp_exchange(
+        &self,
+        target: SocketAddrV4,
+        request: &[u8],
+        limits: TcpLimits,
+    ) -> Result<Vec<u8>, NetSourceError> {
+        let mut state = self.state();
+        Self::check(&state)?;
+        state.tcp_sent.push((target, request.to_vec()));
+        let answer = state
+            .tcp_responder
+            .as_ref()
+            .and_then(|respond| respond(target, request))
+            .ok_or_else(|| NetSourceError::Other("fake: connection failed".to_owned()))?;
+        if answer.len() > limits.max_bytes {
+            return Err(NetSourceError::Other("fake: answer too long".to_owned()));
+        }
+        Ok(answer)
     }
 }
