@@ -69,6 +69,16 @@ impl ApiError {
         )
     }
 
+    /// A setting was given a value that is not one of its choices.
+    pub(crate) fn invalid_setting(detail: &str) -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:spiderred:problem:invalid-setting",
+            "That choice cannot be used",
+            detail,
+        )
+    }
+
     pub(crate) fn internal() -> Self {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,

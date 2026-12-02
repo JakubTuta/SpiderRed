@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use jiff::tz::TimeZone;
 use spiderred_core::api::{BackendMode, Settings};
 use spiderred_core::live::{LiveState, Resource};
 use spiderred_store::Store;
@@ -8,6 +9,7 @@ use tokio::sync::{Notify, broadcast, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::alert_log::AlertLog;
+use crate::clock::Clock;
 
 /// Shared state handed to every request handler.
 #[derive(Clone)]
@@ -22,6 +24,12 @@ pub(crate) struct AppState {
     pub settings: Arc<watch::Sender<Settings>>,
     /// Wakes the monitor to rebuild its view right away (after a rename).
     pub refresh: Arc<Notify>,
+    /// Wakes the monitor to forget history that was not written yet (after "Delete history").
+    pub history_reset: Arc<Notify>,
+    /// The time history is booked at.
+    pub clock: Clock,
+    /// The time zone whose midnight starts a day of history.
+    pub time_zone: TimeZone,
     /// When the server started.
     pub started: Instant,
     /// Cancelled when the server shuts down; ends long-lived streams.

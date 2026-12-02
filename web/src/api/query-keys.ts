@@ -1,3 +1,5 @@
+import type { HistoryRange } from './generated/HistoryRange'
+
 /** Every TanStack Query key in the app. Keys match the server's `<resource>.changed` events. */
 export const queryKeys = {
   network: ['network'] as const,
@@ -5,4 +7,13 @@ export const queryKeys = {
   connections: ['connections'] as const,
   traffic: ['traffic'] as const,
   settings: ['settings'] as const,
+  history: ['history'] as const,
+}
+
+/** The history queries. All start with `queryKeys.history`, so one event makes them all stale. */
+export const historyKeys = {
+  usage: (range: HistoryRange) => [...queryKeys.history, 'usage', range] as const,
+  programs: (range: HistoryRange) => [...queryKeys.history, 'programs', range] as const,
+  websites: (range: HistoryRange) => [...queryKeys.history, 'websites', range] as const,
+  devices: (range: HistoryRange) => [...queryKeys.history, 'devices', range] as const,
 }

@@ -437,7 +437,9 @@ async fn allows_the_desktop_app_origin_and_answers_preflight() {
         .unwrap()
         .to_owned();
     assert!(methods.contains("PATCH"));
-    assert!(!methods.contains("DELETE"));
+    // "Delete history" is the one place the web app deletes something.
+    assert!(methods.contains("DELETE"));
+    assert!(!methods.contains("PUT"));
 }
 
 #[tokio::test]

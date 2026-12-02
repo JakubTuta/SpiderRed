@@ -91,6 +91,7 @@ web/                               React app.
 - List responses are `{ "items": [...] }`, never a bare array.
 - Partial update is `PATCH` with only the changed fields.
 - An action that is not a field update is `POST /api/v1/<resource>/{id}/<verb>` with a small JSON body, for example `POST /api/v1/devices/{id}/merge`. It answers with the changed resource, 404 for an unknown id and 422 when the action is not possible.
+- Deleting a whole collection is `DELETE /api/v1/<resource>` and answers 204 with no body (`DELETE /api/v1/history`).
 - Errors are RFC 9457 `application/problem+json` with `type`, `title`, `status`, `detail`. Never leak internal error text or file paths in `detail`.
 - Every request carries `Authorization: Bearer <token>` (ADR-019), except the CORS preflight. The web app reads the token through `api/connection.ts`; never put it in a URL or a log.
 - Live updates: `GET /api/v1/events` (SSE). The web app reads it with `fetch`, because `EventSource` cannot send the header. Event names are `<resource>.changed`. Events carry no data (ADR-008).

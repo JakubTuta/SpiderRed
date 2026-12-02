@@ -63,6 +63,7 @@ impl App {
         let (live_tx, live_rx) = watch::channel(Arc::new(LiveState::default()));
         let (events, _) = broadcast::channel::<Resource>(EVENT_BACKLOG);
         let refresh = Arc::new(Notify::new());
+        let history_reset = Arc::new(Notify::new());
         let settings = Arc::new(watch::channel(load_settings(&store).await).0);
         let (discovery_tx, discovery_rx) = mpsc::channel(UPDATE_BACKLOG);
 
@@ -73,6 +74,9 @@ impl App {
             store: Arc::clone(&store),
             settings: Arc::clone(&settings),
             refresh: Arc::clone(&refresh),
+            history_reset: Arc::clone(&history_reset),
+            clock: config.clock.clone(),
+            time_zone: config.time_zone.clone(),
             started: Instant::now(),
             shutdown: shutdown.clone(),
             alerts: alert_log.clone(),
@@ -114,6 +118,7 @@ impl App {
             live_tx,
             events,
             refresh,
+            history_reset,
             discovery_rx,
             announcer,
             config,
@@ -164,6 +169,7 @@ impl App {
     /// Writes what was measured so far to the history now. For tests: the real server writes
     /// once a minute.
     pub async fn flush_history_now(&mut self) {
+        self.monitor.apply_history_reset_now().await;
         self.monitor.flush_history().await;
     }
 
@@ -246,7 +252,7 @@ fn build_router(
         .collect();
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
-        .allow_methods([Method::GET, Method::PATCH, Method::POST])
+        .allow_methods([Method::GET, Method::PATCH, Method::POST, Method::DELETE])
         .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION])
         .max_age(Duration::from_secs(600));
 

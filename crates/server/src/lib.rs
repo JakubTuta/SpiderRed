@@ -14,6 +14,7 @@ mod config;
 mod endpoint;
 mod error;
 mod history_keeper;
+mod history_routes;
 mod home_traffic;
 mod monitor;
 mod namer;

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { eventStream, emitEvent, endEventStreams } from '@/test/handlers'
 
 import { connectEvents } from './events'
-import { queryKeys } from './query-keys'
+import { historyKeys, queryKeys } from './query-keys'
 
 const QUICK = { shortestMs: 5, longestMs: 20 }
 
@@ -42,6 +42,19 @@ describe('connectEvents', () => {
     })
     expect(isStale(queryKeys.network)).toBe(false)
     expect(isStale(queryKeys.connections)).toBe(false)
+  })
+
+  it('makes every history query stale when the history changed', async () => {
+    const { client, isStale } = await setup()
+    client.setQueryData(historyKeys.usage('day'), [])
+    client.setQueryData(historyKeys.programs('week'), [])
+    emitEvent('history.changed')
+    await waitFor(() => {
+      expect(isStale(queryKeys.history)).toBe(true)
+    })
+    expect(isStale(historyKeys.usage('day'))).toBe(true)
+    expect(isStale(historyKeys.programs('week'))).toBe(true)
+    expect(isStale(queryKeys.devices)).toBe(false)
   })
 
   it('ignores events it does not know', async () => {

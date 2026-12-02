@@ -39,6 +39,8 @@ pub(crate) struct Monitor {
     live: watch::Sender<Arc<LiveState>>,
     events: broadcast::Sender<Resource>,
     refresh: Arc<Notify>,
+    /// Wakes the monitor to forget history that was not written yet (after "Delete history").
+    history_reset: Arc<Notify>,
     config: ServerConfig,
     discovery_updates: mpsc::Receiver<DiscoveryUpdate>,
     announcer: Announcer,
@@ -83,6 +85,7 @@ impl Monitor {
         live: watch::Sender<Arc<LiveState>>,
         events: broadcast::Sender<Resource>,
         refresh: Arc<Notify>,
+        history_reset: Arc<Notify>,
         discovery_updates: mpsc::Receiver<DiscoveryUpdate>,
         announcer: Announcer,
         config: ServerConfig,
@@ -93,6 +96,7 @@ impl Monitor {
             live,
             events,
             refresh,
+            history_reset,
             config,
             discovery_updates,
             announcer,
@@ -145,6 +149,7 @@ impl Monitor {
         history_tick.tick().await;
 
         let refresh = Arc::clone(&self.refresh);
+        let history_reset = Arc::clone(&self.history_reset);
         loop {
             tokio::select! {
                 () = shutdown.cancelled() => break,
@@ -152,6 +157,7 @@ impl Monitor {
                 _ = connections_tick.tick() => self.poll_connections().await,
                 _ = history_tick.tick() => self.flush_history().await,
                 () = refresh.notified() => self.reload_devices().await,
+                () = history_reset.notified() => self.forget_unsaved_history(),
                 Some(update) = self.discovery_updates.recv() => {
                     self.apply_discovery_update(update);
                     self.publish();
@@ -208,6 +214,22 @@ impl Monitor {
                 }
             }
             Err(error) => self.note_failure("saving history", &error),
+        }
+    }
+
+    /// Forgets the history that was not written yet. After the user deleted all history, so the
+    /// last minute does not come back.
+    fn forget_unsaved_history(&mut self) {
+        self.history = HistoryBuffer::new();
+        self.history_pending.clear();
+    }
+
+    /// Does what the run loop does when "Delete history" asked for a reset, without waiting.
+    /// For tests, which drive the monitor by hand instead of running its loop.
+    pub(crate) async fn apply_history_reset_now(&mut self) {
+        let asked = tokio::time::timeout(Duration::ZERO, self.history_reset.notified()).await;
+        if asked.is_ok() {
+            self.forget_unsaved_history();
         }
     }
 

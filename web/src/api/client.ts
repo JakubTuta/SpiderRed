@@ -1,13 +1,17 @@
 import type { ConnectionList } from './generated/ConnectionList'
 import type { Device } from './generated/Device'
 import type { DeviceList } from './generated/DeviceList'
+import type { DevicePresenceList } from './generated/DevicePresenceList'
+import type { HistoryRange } from './generated/HistoryRange'
 import type { MergeDeviceRequest } from './generated/MergeDeviceRequest'
+import type { NamedUsageList } from './generated/NamedUsageList'
 import type { NetworkSummary } from './generated/NetworkSummary'
 import type { Problem } from './generated/Problem'
 import type { Settings } from './generated/Settings'
 import type { TrafficList } from './generated/TrafficList'
 import type { UpdateDeviceRequest } from './generated/UpdateDeviceRequest'
 import type { UpdateSettingsRequest } from './generated/UpdateSettingsRequest'
+import type { UsageHistory } from './generated/UsageHistory'
 import { apiFetch } from './connection'
 
 /** The backend answered with an error, or could not be reached. */
@@ -25,7 +29,8 @@ export class ApiError extends Error {
 const UNREACHABLE = "SpiderRed's background service is not answering. Please try again in a moment."
 const GENERIC = 'Something went wrong. Please try again.'
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+/** Sends a request and throws an `ApiError` unless the backend answered with success. */
+async function send(path: string, init?: RequestInit): Promise<Response> {
   let response: Response
   try {
     response = await apiFetch(path, init)
@@ -35,6 +40,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     throw new ApiError(response.status, await problemMessage(response))
   }
+  return response
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init)
   // The backend is our own and its types are generated from the Rust definitions.
   return (await response.json()) as T
 }
@@ -86,6 +96,31 @@ export function mergeDevice(keepId: number, otherId: number): Promise<Device> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
+}
+
+/** How much data this PC and the whole home used, one entry per stretch of time. */
+export function getUsageHistory(range: HistoryRange): Promise<UsageHistory> {
+  return request(`/api/v1/history/usage?range=${range}`)
+}
+
+/** The programs that used the most data. */
+export function getProgramHistory(range: HistoryRange): Promise<NamedUsageList> {
+  return request(`/api/v1/history/programs?range=${range}`)
+}
+
+/** The websites that used the most data. */
+export function getWebsiteHistory(range: HistoryRange): Promise<NamedUsageList> {
+  return request(`/api/v1/history/websites?range=${range}`)
+}
+
+/** How long each device was online. */
+export function getDeviceHistory(range: HistoryRange): Promise<DevicePresenceList> {
+  return request(`/api/v1/history/devices?range=${range}`)
+}
+
+/** Deletes all history. Devices and settings stay. */
+export async function deleteHistory(): Promise<void> {
+  await send('/api/v1/history', { method: 'DELETE' })
 }
 
 /** Sets a device's name, or removes it when `name` is `null`. */

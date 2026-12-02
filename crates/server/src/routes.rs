@@ -10,8 +10,9 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use futures_util::{Stream, StreamExt};
 use spiderred_core::api::{
-    AlertList, ConnectionList, Device, DeviceList, Health, MergeDeviceRequest, NetworkSummary,
-    Settings, TrafficList, UpdateDeviceRequest, UpdateSettingsRequest,
+    AlertList, ConnectionList, Device, DeviceList, HISTORY_DAYS_CHOICES, Health,
+    MergeDeviceRequest, NetworkSummary, Settings, TrafficList, UpdateDeviceRequest,
+    UpdateSettingsRequest,
 };
 use spiderred_core::devices::display_name;
 use spiderred_core::model::{DeviceId, DeviceName};
@@ -21,6 +22,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
 use crate::error::{ApiError, ApiJson};
+use crate::history_routes;
 use crate::state::AppState;
 
 /// How often an idle event stream sends a comment so proxies and browsers keep it open.
@@ -38,6 +40,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/alerts", get(alerts))
         .route("/api/v1/settings", get(settings).patch(update_settings))
         .route("/api/v1/events", get(events))
+        .merge(history_routes::router())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
 }
@@ -127,6 +130,13 @@ async fn update_settings(
     State(state): State<AppState>,
     ApiJson(request): ApiJson<UpdateSettingsRequest>,
 ) -> Result<Json<Settings>, ApiError> {
+    if let Some(days) = request.history_days
+        && !HISTORY_DAYS_CHOICES.contains(&days)
+    {
+        return Err(ApiError::invalid_setting(
+            "SpiderRed can keep history for 7, 30, 90 or 365 days.",
+        ));
+    }
     let store = std::sync::Arc::clone(&state.store);
     let saved = tokio::task::spawn_blocking(move || store.update_settings(&request))
         .await

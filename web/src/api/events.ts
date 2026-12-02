@@ -12,6 +12,7 @@ const EVENT_KEYS = {
   'devices.changed': queryKeys.devices,
   'connections.changed': queryKeys.connections,
   'traffic.changed': queryKeys.traffic,
+  'history.changed': queryKeys.history,
 } as const
 
 /** How long to wait before asking for the stream again, doubling up to the longest. */

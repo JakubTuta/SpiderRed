@@ -2,12 +2,18 @@ import { http, HttpResponse } from 'msw'
 
 import type { Connection } from '@/api/generated/Connection'
 import type { Device } from '@/api/generated/Device'
+import type { DevicePresenceList } from '@/api/generated/DevicePresenceList'
+import type { HistoryRange } from '@/api/generated/HistoryRange'
+import type { HistoryResolution } from '@/api/generated/HistoryResolution'
 import type { MergeDeviceRequest } from '@/api/generated/MergeDeviceRequest'
+import type { NamedUsageList } from '@/api/generated/NamedUsageList'
 import type { NetworkSummary } from '@/api/generated/NetworkSummary'
 import type { Problem } from '@/api/generated/Problem'
 import type { Settings } from '@/api/generated/Settings'
 import type { TrafficList } from '@/api/generated/TrafficList'
 import type { UpdateSettingsRequest } from '@/api/generated/UpdateSettingsRequest'
+import type { UsageBucket } from '@/api/generated/UsageBucket'
+import type { UsageHistory } from '@/api/generated/UsageHistory'
 
 /** Full URL of an API path as seen by the tests (see `VITE_API_BASE_URL` in vite.config.ts). */
 export function api(path: string): string {
@@ -135,6 +141,43 @@ export function initialSettings(): Settings {
   return { discoveryEnabled: false, notifyNewDevices: true, historyDays: 30 }
 }
 
+/** What the fake history endpoints answer, without the range, which comes from the request. */
+export interface FakeHistory {
+  usage: UsageBucket[]
+  programs: Omit<NamedUsageList, 'range'>
+  websites: Omit<NamedUsageList, 'range'>
+  devices: Omit<DevicePresenceList, 'range' | 'resolution'>
+  /** The `range` of every history request, oldest first. */
+  requestedRanges: string[]
+  /** How many times "Delete history" was asked for. */
+  deletions: number
+}
+
+export function initialHistory(): FakeHistory {
+  return {
+    usage: [],
+    programs: { items: [], otherReceivedBytes: 0, otherSentBytes: 0 },
+    websites: { items: [], otherReceivedBytes: 0, otherSentBytes: 0 },
+    devices: { starts: [], watchedSeconds: [], items: [] },
+    requestedRanges: [],
+    deletions: 0,
+  }
+}
+
+/** How long one bucket is for a range, as the server decides it. */
+function resolutionOf(range: HistoryRange): HistoryResolution {
+  if (range === 'hour') return 'minute'
+  return range === 'day' || range === 'week' ? 'hour' : 'day'
+}
+
+/** Reads the `range` of a history request. The page always sends one. */
+function rangeOf(request: Request): HistoryRange {
+  const range = new URL(request.url).searchParams.get('range')
+  fake.history.requestedRanges.push(range ?? '')
+  // The tests only ask for the five names the server knows.
+  return (range ?? 'day') as HistoryRange
+}
+
 /** Mutable state behind the fake API, so a rename shows up in the next list request. */
 export const fake = {
   network: connectedNetwork,
@@ -142,6 +185,7 @@ export const fake = {
   connections: sampleConnections,
   settings: initialSettings(),
   traffic: initialTraffic(),
+  history: initialHistory(),
 }
 
 /** The fake server-sent event stream: lets a test push events and see what the app sent. */
@@ -174,6 +218,7 @@ export function resetFake(): void {
   fake.connections = sampleConnections
   fake.settings = initialSettings()
   fake.traffic = initialTraffic()
+  fake.history = initialHistory()
   endEventStreams()
   eventStream.authorizations = []
 }
@@ -212,6 +257,39 @@ export const handlers = [
   http.get(api('/api/v1/devices'), () => HttpResponse.json({ items: fake.devices })),
   http.get(api('/api/v1/connections'), () => HttpResponse.json({ items: fake.connections })),
   http.get(api('/api/v1/traffic'), () => HttpResponse.json(fake.traffic)),
+  http.get(api('/api/v1/history/usage'), ({ request }) => {
+    const range = rangeOf(request)
+    return HttpResponse.json({
+      range,
+      resolution: resolutionOf(range),
+      items: fake.history.usage,
+    } satisfies UsageHistory)
+  }),
+  http.get(api('/api/v1/history/programs'), ({ request }) =>
+    HttpResponse.json({
+      range: rangeOf(request),
+      ...fake.history.programs,
+    } satisfies NamedUsageList),
+  ),
+  http.get(api('/api/v1/history/websites'), ({ request }) =>
+    HttpResponse.json({
+      range: rangeOf(request),
+      ...fake.history.websites,
+    } satisfies NamedUsageList),
+  ),
+  http.get(api('/api/v1/history/devices'), ({ request }) => {
+    const range = rangeOf(request)
+    return HttpResponse.json({
+      range,
+      resolution: resolutionOf(range),
+      ...fake.history.devices,
+    } satisfies DevicePresenceList)
+  }),
+  http.delete(api('/api/v1/history'), () => {
+    const deletions = fake.history.deletions + 1
+    fake.history = { ...initialHistory(), deletions }
+    return new HttpResponse(null, { status: 204 })
+  }),
   http.get(api('/api/v1/settings'), () => HttpResponse.json(fake.settings)),
   http.patch(api('/api/v1/settings'), async ({ request }) => {
     const change = (await request.json()) as UpdateSettingsRequest

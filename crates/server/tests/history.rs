@@ -11,11 +11,15 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Request, header};
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use serde_json::json;
-use spiderred_core::api::{AdapterKind, HistoryResolution};
+use serde_json::{Value, json};
+use spiderred_core::api::{
+    AdapterKind, DevicePresenceList, HistoryRange, HistoryResolution, NamedUsageList, Settings,
+    UsageHistory,
+};
 use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::fake::FakeNetSource;
 use spiderred_core::history::{NameKind, Scope};
@@ -345,4 +349,228 @@ async fn trims_history_when_the_database_is_over_the_size_cap() {
             .is_empty()
     );
     assert_eq!(h.store.list_devices().unwrap().len(), 3);
+}
+
+/// Sends a request with the test token (or none) and returns the status and the raw body.
+async fn send(h: &Harness, method: &str, uri: &str, token: bool) -> (StatusCode, Vec<u8>) {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::HOST, ADDR);
+    if token {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {TOKEN}"));
+    }
+    let response = h
+        .router
+        .clone()
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, bytes.to_vec())
+}
+
+async fn get_body(h: &Harness, uri: &str) -> Vec<u8> {
+    let (status, body) = send(h, "GET", uri, true).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    body
+}
+
+/// Asks for `uri` and reads the answer as whatever type the `let` names.
+macro_rules! get {
+    ($harness:expr, $uri:expr) => {
+        serde_json::from_slice(&get_body(&$harness, $uri).await).unwrap()
+    };
+}
+
+/// Records a minute with two programs, one named website and some presence.
+async fn record_some_use(h: &mut Harness) {
+    h.source
+        .set_program_traffic(Some(vec![program("early", "93.184.216.34", 5, 5)]));
+    h.app.poll_now().await;
+    h.advance(2);
+    h.source.set_dns_answers(vec![DnsAnswer {
+        pid: 100,
+        name: "www.youtube.com".to_owned(),
+        addresses: vec![ip("142.250.74.46")],
+    }]);
+    h.source.set_program_traffic(Some(vec![
+        program("chrome", "142.250.74.46", 1_000, 10_000),
+        program("chrome", "93.184.216.34", 100, 2_000),
+        program("steam", "192.168.1.20", 50, 500),
+    ]));
+    h.app.poll_now().await;
+    h.app.flush_history_now().await;
+}
+
+#[tokio::test]
+async fn answers_usage_with_every_bucket_of_the_range() {
+    let mut h = harness().await;
+    record_some_use(&mut h).await;
+
+    let hour: UsageHistory = get!(h, "/api/v1/history/usage?range=hour");
+    assert_eq!(hour.range, HistoryRange::Hour);
+    assert_eq!(hour.resolution, HistoryResolution::Minute);
+    assert_eq!(hour.items.len(), 60);
+    let received: u64 = hour.items.iter().map(|b| b.this_pc_received_bytes).sum();
+    let sent: u64 = hour.items.iter().map(|b| b.this_pc_sent_bytes).sum();
+    assert_eq!((received, sent), (12_500, 1_150));
+    let measured: u32 = hour.items.iter().map(|b| b.this_pc_measured_seconds).sum();
+    assert_eq!(measured, 2);
+    assert!(
+        hour.items.iter().any(|b| b.watched_seconds == 0),
+        "minutes SpiderRed did not run are still listed, as not measured"
+    );
+
+    // No range means the last day, by hour.
+    let day: UsageHistory = get!(h, "/api/v1/history/usage");
+    assert_eq!(day.range, HistoryRange::Day);
+    assert_eq!(day.resolution, HistoryResolution::Hour);
+    assert_eq!(day.items.len(), 24);
+    let week: UsageHistory = get!(h, "/api/v1/history/usage?range=week");
+    assert_eq!(week.items.len(), 168);
+    let month: UsageHistory = get!(h, "/api/v1/history/usage?range=month");
+    assert_eq!(month.items.len(), 30);
+    let year: UsageHistory = get!(h, "/api/v1/history/usage?range=year");
+    assert_eq!(year.items.len(), 365);
+}
+
+#[tokio::test]
+async fn answers_the_busiest_programs_and_websites() {
+    let mut h = harness().await;
+    record_some_use(&mut h).await;
+
+    let programs: NamedUsageList = get!(h, "/api/v1/history/programs?range=day");
+    let listed: Vec<(&str, u64, u64)> = programs
+        .items
+        .iter()
+        .map(|item| (item.name.as_str(), item.received_bytes, item.sent_bytes))
+        .collect();
+    assert_eq!(listed, [("chrome", 12_000, 1_100), ("steam", 500, 50)]);
+    assert_eq!(
+        (programs.other_received_bytes, programs.other_sent_bytes),
+        (0, 0)
+    );
+
+    let websites: NamedUsageList = get!(h, "/api/v1/history/websites?range=day");
+    let listed: Vec<(&str, u64, u64)> = websites
+        .items
+        .iter()
+        .map(|item| (item.name.as_str(), item.received_bytes, item.sent_bytes))
+        .collect();
+    assert_eq!(listed, [("www.youtube.com", 10_000, 1_000)]);
+    assert_eq!(
+        (websites.other_received_bytes, websites.other_sent_bytes),
+        (2_000, 100),
+        "an address with no name is counted as everything else"
+    );
+}
+
+#[tokio::test]
+async fn answers_how_long_each_device_was_online() {
+    let mut h = harness().await;
+    h.advance(5);
+    h.app.poll_now().await;
+    h.app.flush_history_now().await;
+
+    let devices: DevicePresenceList = get!(h, "/api/v1/history/devices?range=hour");
+    assert_eq!(devices.starts.len(), 60);
+    assert_eq!(devices.watched_seconds.len(), 60);
+    assert_eq!(devices.watched_seconds.iter().sum::<u32>(), 5);
+    let names: Vec<&str> = devices.items.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names.len(), 1, "only the phone: {names:?}");
+    let phone = &devices.items[0];
+    assert_eq!(phone.online_seconds, 5);
+    assert_eq!(phone.buckets.len(), 60);
+    assert_eq!(phone.buckets.iter().sum::<u32>(), 5);
+}
+
+#[tokio::test]
+async fn refuses_a_range_it_does_not_know() {
+    let h = harness().await;
+    for uri in [
+        "/api/v1/history/usage?range=decade",
+        "/api/v1/history/programs?range=",
+        "/api/v1/history/websites?other=1",
+        "/api/v1/history/devices?range=day&range=forever",
+    ] {
+        let (status, body) = send(&h, "GET", uri, true).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+        let problem: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(problem["status"], 400);
+    }
+}
+
+#[tokio::test]
+async fn asks_for_the_token_on_every_history_address() {
+    let h = harness().await;
+    for (method, uri) in [
+        ("GET", "/api/v1/history/usage"),
+        ("GET", "/api/v1/history/programs"),
+        ("GET", "/api/v1/history/websites"),
+        ("GET", "/api/v1/history/devices"),
+        ("DELETE", "/api/v1/history"),
+    ] {
+        let (status, _) = send(&h, method, uri, false).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+    }
+}
+
+#[tokio::test]
+async fn deletes_all_history_and_forgets_the_minute_not_written_yet() {
+    let mut h = harness().await;
+    record_some_use(&mut h).await;
+    // One more reading that is still waiting in memory.
+    h.advance(3);
+    h.app.poll_now().await;
+
+    let (status, body) = send(&h, "DELETE", "/api/v1/history", true).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(body.is_empty());
+
+    h.app.flush_history_now().await;
+    let usage: UsageHistory = get!(h, "/api/v1/history/usage?range=hour");
+    assert!(
+        usage
+            .items
+            .iter()
+            .all(|b| b.watched_seconds == 0 && b.this_pc_received_bytes == 0),
+        "nothing comes back after a delete"
+    );
+    let programs: NamedUsageList = get!(h, "/api/v1/history/programs");
+    assert!(programs.items.is_empty());
+    assert_eq!(h.store.list_devices().unwrap().len(), 3, "devices stay");
+}
+
+#[tokio::test]
+async fn keeps_history_for_a_month_unless_told_otherwise() {
+    let h = harness().await;
+    let settings: Settings = get!(h, "/api/v1/settings");
+    assert_eq!(settings.history_days, 30);
+
+    patch_settings(&h, &json!({ "historyDays": 90 })).await;
+    let settings: Settings = get!(h, "/api/v1/settings");
+    assert_eq!(settings.history_days, 90);
+}
+
+#[tokio::test]
+async fn refuses_a_number_of_days_that_is_not_a_choice() {
+    let h = harness().await;
+    let request = Request::builder()
+        .method("PATCH")
+        .uri("/api/v1/settings")
+        .header(header::HOST, ADDR)
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({ "historyDays": 45 }).to_string()))
+        .unwrap();
+    let response = h.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "application/problem+json"
+    );
+    let settings: Settings = get!(h, "/api/v1/settings");
+    assert_eq!(settings.history_days, 30, "nothing was saved");
 }
