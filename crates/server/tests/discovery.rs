@@ -141,7 +141,10 @@ async fn returns_search_off_when_never_changed() {
     let h = harness().await;
     let (status, body) = get_json(&h.router, "/api/v1/settings").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!({ "discoveryEnabled": false }));
+    assert_eq!(
+        body,
+        json!({ "discoveryEnabled": false, "notifyNewDevices": true })
+    );
 }
 
 #[tokio::test]
@@ -154,7 +157,10 @@ async fn saves_settings_when_patched() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(json_of(response).await, json!({ "discoveryEnabled": true }));
+    assert_eq!(
+        json_of(response).await,
+        json!({ "discoveryEnabled": true, "notifyNewDevices": true })
+    );
     let (_, body) = get_json(&h.router, "/api/v1/settings").await;
     assert_eq!(body["discoveryEnabled"], true);
 

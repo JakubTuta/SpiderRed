@@ -5,6 +5,7 @@
 //! an `Arc<dyn NetSource>` by the binary that starts it.
 #![forbid(unsafe_code)]
 
+mod announcer;
 mod app;
 mod config;
 mod error;
@@ -18,3 +19,4 @@ mod sweeper;
 
 pub use app::{App, run};
 pub use config::{ServerConfig, ServerError};
+pub use spiderred_core::alerts::{AlertDevice, NewDeviceAlert, ToastText};

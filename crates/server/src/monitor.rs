@@ -18,6 +18,7 @@ use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 
+use crate::announcer::Announcer;
 use crate::config::ServerConfig;
 use crate::sweeper::{DiscoveryUpdate, TrafficReport};
 
@@ -30,6 +31,7 @@ pub(crate) struct Monitor {
     refresh: Arc<Notify>,
     config: ServerConfig,
     discovery_updates: mpsc::Receiver<DiscoveryUpdate>,
+    announcer: Announcer,
 
     network: Option<RawNetwork>,
     sightings: Vec<Sighting>,
@@ -45,6 +47,10 @@ pub(crate) struct Monitor {
 }
 
 impl Monitor {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the monitor is wired to every channel of the app in one place"
+    )]
     pub(crate) fn new(
         source: Arc<dyn NetSource>,
         store: Arc<Store>,
@@ -52,6 +58,7 @@ impl Monitor {
         events: broadcast::Sender<Resource>,
         refresh: Arc<Notify>,
         discovery_updates: mpsc::Receiver<DiscoveryUpdate>,
+        announcer: Announcer,
         config: ServerConfig,
     ) -> Self {
         Self {
@@ -62,6 +69,7 @@ impl Monitor {
             refresh,
             config,
             discovery_updates,
+            announcer,
             network: None,
             sightings: Vec::new(),
             swept: BTreeMap::new(),
@@ -150,20 +158,34 @@ impl Monitor {
         to_save.extend(self.swept.values().cloned());
         let hints = std::mem::take(&mut self.pending_hints);
         let saved = tokio::task::spawn_blocking(move || -> Result<_, StoreError> {
-            store.record_sightings(&to_save, now)?;
+            let inserted = store.record_sightings(&to_save, now)?;
             store.record_hints(&hints, now)?;
-            store.list_devices()
+            Ok((inserted, store.list_devices()?))
         })
         .await;
         match flatten(saved) {
-            Ok(stored) => {
+            Ok((inserted, stored)) => {
                 self.stored = stored;
                 self.swept.clear();
                 self.note_success();
+                self.announcer.saved(inserted);
+                self.announce_new_devices(now);
             }
             Err(error) => self.note_failure("saving devices", &error),
         }
         self.publish();
+    }
+
+    /// Tells the announcer how the devices look now, so it can word its alert.
+    fn announce_new_devices(&mut self, now: Timestamp) {
+        let devices = build_devices(
+            &self.stored,
+            &self.sightings,
+            self.network.as_ref(),
+            &self.presence,
+            now,
+        );
+        self.announcer.announce(&devices, self.discovery.searching);
     }
 
     async fn poll_connections(&mut self) {
@@ -236,6 +258,7 @@ impl Monitor {
             },
             DiscoveryUpdate::Ended { completed, at } => {
                 self.discovery.searching = false;
+                self.announcer.search_ended(completed);
                 if completed {
                     self.discovery.last_search_at = Some(at);
                 }

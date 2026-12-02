@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use axum::Router;
 use axum::http::{HeaderValue, Method, header};
 use axum::middleware::from_fn_with_state;
+use spiderred_core::alerts::NewDeviceAlert;
 use spiderred_core::api::Settings;
 use spiderred_core::live::{LiveState, Resource};
 use spiderred_core::net_source::NetSource;
@@ -14,6 +15,7 @@ use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
+use crate::announcer::Announcer;
 use crate::config::{ServerConfig, ServerError};
 use crate::home_traffic::HomeTrafficPoller;
 use crate::monitor::Monitor;
@@ -21,6 +23,9 @@ use crate::routes;
 use crate::security::{Guard, guard};
 use crate::state::AppState;
 use crate::sweeper::{Sweeper, UPDATE_BACKLOG};
+
+/// Capacity of the new-device alert channel. Alerts are rare and read at once.
+const ALERT_BACKLOG: usize = 16;
 
 /// Capacity of the change-notification channel. A client that falls further behind gets `resync`.
 const EVENT_BACKLOG: usize = 64;
@@ -33,6 +38,7 @@ pub struct App {
     monitor: Monitor,
     sweeper: Sweeper,
     traffic: HomeTrafficPoller,
+    alerts: broadcast::Sender<NewDeviceAlert>,
     shutdown: CancellationToken,
 }
 
@@ -82,6 +88,8 @@ impl App {
             wan_tx,
             &config,
         );
+        let (alerts, _) = broadcast::channel::<NewDeviceAlert>(ALERT_BACKLOG);
+        let announcer = Announcer::new(settings.subscribe(), alerts.clone());
         let mut monitor = Monitor::new(
             source,
             store,
@@ -89,6 +97,7 @@ impl App {
             events,
             refresh,
             discovery_rx,
+            announcer,
             config,
         );
         monitor.poll_now().await;
@@ -98,8 +107,15 @@ impl App {
             monitor,
             sweeper,
             traffic,
+            alerts,
             shutdown,
         })
+    }
+
+    /// A stream of alerts for devices that just joined the network. The desktop app shows
+    /// them as notifications. Subscribe before calling [`App::serve`].
+    pub fn new_device_alerts(&self) -> broadcast::Receiver<NewDeviceAlert> {
+        self.alerts.subscribe()
     }
 
     /// The router, ready to serve or to be called directly in tests.
@@ -133,6 +149,7 @@ impl App {
             monitor,
             sweeper,
             traffic,
+            alerts: _,
             shutdown,
         } = self;
         let monitor_task = tokio::spawn(monitor.run(shutdown.clone()));
