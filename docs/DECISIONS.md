@@ -191,3 +191,21 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - **Data.** The name, maker, model and device type from the description, and (router only) two byte counters. Nothing leaves the LAN.
 
 **Consequences.** A device with a malicious description can only fill its own name field (cleaned and limited to 64 characters), because the address is checked before the connection and the answer is parsed with fixed limits. Some devices answer slowly or never. Those cost one 3-second wait, at most 4 at a time.
+
+---
+
+## ADR-018: Bundled IEEE OUI list (MA-L)
+
+**Status:** Accepted (2026-12-02)
+
+**Context.** The first three bytes of a hardware address say who made the network chip. Showing "Made by Samsung" helps people recognise a device. The roadmap requires a bundled list whose license has been checked (M1). The IEEE Registration Authority publishes the registry as `oui.csv`.
+
+**Decision.**
+
+- **Data.** Bundle the IEEE **MA-L** (24-bit) assignments only, as `crates/core/data/oui.tsv`, read at build time with `include_str!`. The larger MA-M and MA-S blocks are left out: they are rare in home devices and would triple the size.
+- **License.** IEEE asserts no copyright over the registry and sets no limit on its distribution. Debian packages it in `ieee-data` as public domain. The file header says where it came from, and the README credits the IEEE.
+- **Refresh.** `bun run data:oui` downloads the file again. It is a developer command, run by hand. The app never downloads anything (ground rule 6). Refresh before a release.
+- **Use.** Only for display and for guessing the kind of device. Addresses with the "locally administered" bit (private addresses) and group addresses get no maker, because the bytes are random and a match would be wrong.
+- **Names.** The IEEE name is shortened for display ("Samsung Electronics Co.,Ltd" becomes "Samsung"), and the raw name is never shown as a fact about the device model.
+
+**Consequences.** The binary grows by about 2 MB. A vendor is a hint, not a promise: a router maker's chip can sit in a device from another brand, and the UI says "Made by" about the network chip's maker. The list gets old, so a refresh belongs in the release checklist.
