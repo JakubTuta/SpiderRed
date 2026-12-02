@@ -52,6 +52,8 @@ fn main() -> anyhow::Result<()> {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
         }))
+        // Windows notifications for new devices. Only Rust code shows them.
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![api_base_url])
         .setup(|app| {
             app.manage(backend::start(app.handle())?);
