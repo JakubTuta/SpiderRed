@@ -21,6 +21,7 @@ It answers in everyday language, not in technical terms.
 - **Your network** at a glance: how this PC is connected, your router, and how many devices are around.
 - **Devices**: a list of everything it finds. You can give each one a name you recognise, like "Living room TV". Names are remembered.
 - **Activity**: which programs on this PC are talking to the internet or to other devices right now.
+- **Settings**: choices about how SpiderRed works. For now there is one: **Search my network**.
 
 Later versions will add: what each device talks to, an alert when a new device joins, history over days and weeks, and the option to pause internet access for a device.
 
@@ -29,7 +30,7 @@ Later versions will add: what each device talks to, an alert when a new device j
 - It never reads your messages, passwords or the pages you visit.
 - It never sends your information anywhere. Everything stays on your computer.
 - It never needs an account, a subscription or extra hardware.
-- It never changes anything on your network in the current versions. It only looks.
+- It never changes anything on your network in the current versions. It only looks. (If you turn on **Search my network**, it also asks each address at home "is a device here?". See the questions below.)
 
 ## Privacy promise
 
@@ -63,7 +64,7 @@ SpiderRed is for networks you own or look after, like your home. Please do not u
 
 Click **Finish**.
 
-**6. Use it.** The SpiderRed window opens with three pages: **Overview**, **Devices** and **Activity**. They update by themselves.
+**6. Use it.** The SpiderRed window opens with four pages: **Overview**, **Devices**, **Activity** and **Settings**. They update by themselves.
 
 ### Opening it again
 
@@ -87,10 +88,10 @@ Open Windows **Settings**, then **Apps**, find **SpiderRed** and choose **Uninst
 ## Questions
 
 **Will it slow down my internet?**
-No. It only watches. It does not sit in the path of your traffic.
+No. It does not sit in the path of your traffic. If you turn on **Search my network**, it sends a few hundred tiny messages every 5 minutes. You will not notice them.
 
 **Is it safe?**
-It only reads information Windows already has. It does not break into anything and does not change settings.
+It mostly reads information Windows already has. If you turn on **Search my network**, it also asks devices at home who they are. It does not break into anything and does not change settings.
 
 **Does installing need administrator permission?**
 No. This version installs only for you and does not ask for it. Later versions may ask once, and will explain why, because some details (like how much data each program uses) are only visible to a background helper with extra rights.
@@ -99,7 +100,13 @@ No. This version installs only for you and does not ask for it. Later versions m
 It is still running in the system tray, next to the clock. Click the **^** arrow if you do not see its icon, then click the icon. You can also open it from the desktop icon or the Start menu.
 
 **Why does the Devices page show so few devices?**
-In this first version SpiderRed only lists devices your PC has talked to recently. A full scan of your network is planned for a later version.
+Until you turn on **Search my network**, SpiderRed only lists devices your PC has talked to recently. Open **Settings** and turn it on to find all of them.
+
+**What does Search my network do?**
+It asks each address on your home network, one by one, whether a device is there. A device that is awake answers with its hardware address. A search takes a minute or two and repeats every 5 minutes while the switch is on. The messages are tiny, they stay inside your home, and nothing goes to the internet. It is off until you turn it on.
+
+**What does "Online" mean?**
+SpiderRed saw the device on your network in the last 10 minutes.
 
 **Can it see what is on my phone?**
 No. It can see that the phone exists and that it is online. It cannot see inside it.

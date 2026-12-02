@@ -6,6 +6,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+- Settings page with **Search my network** (off by default). When it is on, SpiderRed asks every address on your home network if a device is there, so the Devices page lists everything, not only devices this PC talked to. The messages stay inside your home.
 - Project foundation: repository, licenses (MIT OR Apache-2.0), roadmap, decisions log, contributor standards, README.
 - Desktop app (Tauri) with a tray icon, close-to-tray and single-instance behavior.
 - Overview screen: how this PC is connected, its address, the router and name servers.
@@ -14,3 +15,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 - Live updates: screens refresh by themselves when something changes.
 - Windows installer (`bun run build`): per-user, no administrator prompt, desktop shortcut, optional start with Windows (tray only).
 - Local-only HTTP API (`/api/v1`) with Host and Origin checks, and a standalone `spiderred-service` for development.
+
+### Changed
+
+- A device now counts as "Online" if it was seen in the last 10 minutes, so it no longer flickers offline when it is quiet.

@@ -86,7 +86,7 @@ The CLI may write `from "cn"`; change it to `from "@/lib/utils"` (see CLAUDE.md,
 - **`link.exe` not found:** install the MSVC build tools (see Requirements).
 - **Tauri build fails with "frontendDist doesn't exist":** run `bun run --cwd web build` once. Tauri's compile-time context needs `web/dist`.
 - **Port 47821 in use:** another `spiderred-service` is running. Pass `--port` or stop it.
-- **Devices list is short:** the neighbor table only holds devices this PC talked to recently. Full discovery arrives in M1.
+- **Devices list is short:** the neighbor table only holds devices this PC talked to recently. Turn on Settings, "Search my network", to sweep the subnet (ADR-015). A search takes about two minutes because Windows waits about 3 seconds for each address that does not answer.
 - **Connections list is missing some programs:** protected programs show as "Protected program (needs admin)". Expected.
 
 ## CI
