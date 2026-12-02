@@ -55,14 +55,31 @@ fn counts_the_bytes_this_test_moves() {
     let TrafficReading::Counters(programs) = source.program_traffic().unwrap() else {
         panic!("the trace session ended");
     };
-    let mine = programs
+    let mine: Vec<_> = programs
         .iter()
-        .find(|program| program.pid == std::process::id())
-        .expect("this process shows up");
-    assert!(mine.sent > 0, "{mine:?}");
+        .filter(|program| program.pid == std::process::id())
+        .collect();
+    assert!(!mine.is_empty(), "this process shows up in {programs:?}");
+    let sent: u64 = mine.iter().map(|program| program.sent).sum();
+    let received: u64 = mine.iter().map(|program| program.received).sum();
+    assert!(sent > 0, "{mine:?}");
+    assert!(received >= u64::try_from(answer.len()).unwrap(), "{mine:?}");
+
+    // ADR-023: the remote address of the flow is the server this test talked to, for sent and
+    // received bytes alike. If this fails, the direction of the event fields is the other way
+    // round and `FlowBytes::remote` needs fixing.
+    let server = stream.peer_addr().unwrap().ip();
+    let to_server: Vec<_> = mine
+        .iter()
+        .filter(|program| program.remote == server)
+        .collect();
     assert!(
-        mine.received >= u64::try_from(answer.len()).unwrap(),
-        "{mine:?}"
+        to_server.iter().any(|program| program.sent > 0),
+        "no sent bytes for {server} in {mine:?}"
+    );
+    assert!(
+        to_server.iter().any(|program| program.received > 0),
+        "no received bytes for {server} in {mine:?}"
     );
 }
 

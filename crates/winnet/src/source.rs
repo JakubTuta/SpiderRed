@@ -120,14 +120,20 @@ impl NetSource for WinNetSource {
             // The session runs for the lookups only: no rights to watch bytes.
             return Ok(TrafficReading::Unavailable);
         }
+        // Many addresses belong to one process: look the process up once per reading.
+        let mut labels: HashMap<u32, ProcessLabel> = HashMap::new();
         let moved = session
             .take_bytes()
             .into_iter()
             .map(|moved| ProgramBytes {
                 pid: moved.pid,
-                process: process::label(moved.pid),
+                process: labels
+                    .entry(moved.pid)
+                    .or_insert_with(|| process::label(moved.pid))
+                    .clone(),
                 sent: moved.sent,
                 received: moved.received,
+                remote: moved.remote,
             })
             .collect();
         Ok(TrafficReading::Counters(moved))

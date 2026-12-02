@@ -118,6 +118,8 @@ fn per_second(bytes: u64, seconds: f64) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::net::{IpAddr, Ipv4Addr};
+
     use super::*;
     use crate::net_source::ProcessLabel;
 
@@ -127,6 +129,7 @@ mod tests {
             process: ProcessLabel::Named(name.to_owned()),
             sent,
             received,
+            remote: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
         }
     }
 
@@ -202,6 +205,7 @@ mod tests {
                 process: ProcessLabel::System,
                 sent: 0,
                 received: 100,
+                remote: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
             }],
         );
         assert_eq!(window.speeds()[0].program, "Windows system");

@@ -22,6 +22,7 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use super::Reader;
+use crate::model::{IpScope, ip_scope};
 
 /// Keyword that selects the IPv4 events.
 pub const KEYWORD_IPV4: u64 = 0x10;
@@ -68,6 +69,24 @@ impl FlowBytes {
     /// It is not network use and is left out of the numbers.
     pub fn is_loopback(&self) -> bool {
         self.source.is_loopback() || self.destination.is_loopback()
+    }
+
+    /// The address on the other side of the connection (ADR-023).
+    ///
+    /// By the manifest that is the destination of a send and the source of a receive. If that
+    /// would name a local address while the other one is on the internet, the event names them
+    /// the other way round, and the internet address is the one meant: a program that talks to
+    /// a website talks to that address, never to its own.
+    pub fn remote(&self) -> IpAddr {
+        let (expected, other) = match self.direction {
+            Direction::Sent => (self.destination, self.source),
+            Direction::Received => (self.source, self.destination),
+        };
+        if ip_scope(expected) != IpScope::Internet && ip_scope(other) == IpScope::Internet {
+            other
+        } else {
+            expected
+        }
     }
 }
 
@@ -249,5 +268,49 @@ mod tests {
         v6[15] = 1;
         let payload = payload_v6(1, 10, v6, v6);
         assert!(parse(26, 0, &payload).unwrap().is_loopback());
+    }
+
+    const HOME: [u8; 4] = [192, 168, 1, 57];
+    const SERVER: [u8; 4] = [93, 184, 216, 34];
+
+    #[test]
+    fn names_the_destination_of_a_send_and_the_source_of_a_receive_as_remote() {
+        // A send goes from this PC (source) to the server (destination).
+        let sent = parse(10, 0, &payload_v4(1, 10, SERVER, HOME)).unwrap();
+        assert_eq!(sent.remote(), IpAddr::from(SERVER));
+        // A receive comes from the server (source) to this PC (destination).
+        let received = parse(11, 0, &payload_v4(1, 10, HOME, SERVER)).unwrap();
+        assert_eq!(received.remote(), IpAddr::from(SERVER));
+    }
+
+    #[test]
+    fn finds_the_internet_address_when_the_event_names_the_two_sides_the_other_way_round() {
+        let sent = parse(10, 0, &payload_v4(1, 10, HOME, SERVER)).unwrap();
+        assert_eq!(sent.remote(), IpAddr::from(SERVER));
+        let received = parse(11, 0, &payload_v4(1, 10, SERVER, HOME)).unwrap();
+        assert_eq!(received.remote(), IpAddr::from(SERVER));
+    }
+
+    #[test]
+    fn keeps_the_expected_side_when_both_are_on_the_home_network() {
+        let nas = [192, 168, 1, 20];
+        let sent = parse(10, 0, &payload_v4(1, 10, nas, HOME)).unwrap();
+        assert_eq!(sent.remote(), IpAddr::from(nas));
+        let received = parse(11, 0, &payload_v4(1, 10, HOME, nas)).unwrap();
+        assert_eq!(received.remote(), IpAddr::from(nas));
+    }
+
+    #[test]
+    fn reads_the_remote_of_an_ipv6_flow() {
+        let mut server = [0_u8; 16];
+        server[0] = 0x26;
+        server[1] = 0x06;
+        server[15] = 0x01;
+        let mut home = [0_u8; 16];
+        home[0] = 0xfe;
+        home[1] = 0x80;
+        home[15] = 0x02;
+        let sent = parse(26, 0, &payload_v6(1, 10, server, home)).unwrap();
+        assert_eq!(sent.remote(), IpAddr::from(server));
     }
 }

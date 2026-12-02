@@ -263,7 +263,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-021: Per-program traffic from ETW, read with the `windows` crate
 
-**Status:** Accepted (2026-12-02)
+**Status:** Accepted (2026-12-02). Amended by ADR-023: bytes are also counted per remote address, and website names may be saved with history.
 
 **Context.** The Activity page lists connections but says nothing about how much data a program uses. Event Tracing for Windows (ETW) reports every TCP and UDP send and receive together with the process that owns it, and every DNS answer together with the process that asked. That fits the rules: it is an operating-system API (ADR-003), it sees this PC only, and it carries sizes and addresses but never packet contents.
 
@@ -312,3 +312,26 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - The database grows with use: about 1.5 MB a month for a typical home, more with many programs. The cap and retention keep it bounded.
 - Hour and day buckets depend on the time zone. If the user changes the zone, old buckets keep their old boundaries. That is accepted.
 - Rows are added together, so a bug that writes a batch twice would double numbers. Every batch is written once, inside one transaction, and the buffer is emptied only when the write succeeded.
+
+---
+
+## ADR-023: Bytes per website, and website names on disk
+
+**Status:** Accepted (2026-12-02). Amends ADR-021, which said that nothing is stored on disk and that names live in memory for an hour.
+
+**Context.** The History page (ADR-022) should say which websites used the data, not only which programs. ADR-021 counts bytes per process only, and keeps the "address belongs to name" table in memory.
+
+**Decision.**
+
+- **Per address.** The trace session adds up bytes per process **and remote address** between two readings. The remote address is the destination of a send and the source of a receive, as the provider's manifest says. If that would name a local address while the other side is on the internet, the internet address is taken: a program talks to the website, never to itself. Loopback traffic is still left out. The code that reads the events stays in `spiderred-core`, pure and bounds-checked.
+- **A limit.** At most 8 192 pairs of process and address are kept between two readings. A process that goes beyond it is counted under the address `0.0.0.0`, so totals stay right and memory stays small.
+- **Names, not addresses.** The monitor turns an internet address into a website name with the lookup table of ADR-021 (an hour, memory only, a guess). History saves the **name** and the byte count, per minute, hour and day. It never saves the address. An address with no name counts for the program and for "the internet", not for any website.
+- **On disk.** Website names now reach the disk, in the history tables. They are metadata about this PC's own programs, which ground rule 4 allows. The README says so plainly, and **Delete history** in Settings removes them. Retention follows ADR-022.
+- **Honest labels.** The UI says names are a guess: several websites can share an address, and encrypted DNS or a program's own resolver leave no lookup to see.
+- **No new rights, no new traffic.** The same session, the same two providers, the same elevation rules. Nothing leaves the PC.
+
+**Consequences.**
+
+- A reading holds more entries than before, but at most the limit.
+- A CDN address shared by many websites is credited to the name seen last. Totals per program are exact, totals per website are an estimate.
+- The elevated test `counts_the_bytes_this_test_moves` also checks that the remote address of the flow is the server the test talked to.

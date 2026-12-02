@@ -93,6 +93,9 @@ pub struct ProgramBytes {
     pub sent: u64,
     /// Bytes received since the last reading.
     pub received: u64,
+    /// The address on the other side. `0.0.0.0` when the source did not keep it, for example for
+    /// the flows beyond the number it remembers (ADR-023).
+    pub remote: IpAddr,
 }
 
 /// The answer of [`NetSource::program_traffic`].

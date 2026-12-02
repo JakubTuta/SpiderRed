@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::net::{IpAddr, Ipv4Addr};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -52,7 +53,12 @@ const NAME_ROOM: usize = 2 * 1024;
 /// this is far more than a PC makes in that time.
 const MAX_PENDING_LOOKUPS: usize = 4_000;
 
-/// What one process sent and received.
+/// The most (process, remote address) pairs kept between two readings (ADR-023). A reading comes
+/// every few seconds, so a PC that keeps this many pairs apart is doing something unusual. Bytes
+/// beyond it are counted for the process under the unspecified address, so totals stay right.
+const MAX_FLOWS: usize = 8_192;
+
+/// What one process sent and received, to one address.
 #[derive(Debug, Default, Clone, Copy)]
 struct Bytes {
     sent: u64,
@@ -62,16 +68,18 @@ struct Bytes {
 /// What the callback has collected since the last reading.
 #[derive(Default)]
 struct Collected {
-    bytes: HashMap<u32, Bytes>,
+    bytes: HashMap<(u32, IpAddr), Bytes>,
     lookups: Vec<DnsAnswer>,
 }
 
 type Shared = Mutex<Collected>;
 
-/// What a process moved, as handed to the caller.
+/// What a process moved to or from one address, as handed to the caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Moved {
     pub(crate) pid: u32,
+    /// The address on the other side, or `0.0.0.0` for the flows beyond [`MAX_FLOWS`].
+    pub(crate) remote: IpAddr,
     pub(crate) sent: u64,
     pub(crate) received: u64,
 }
@@ -170,13 +178,14 @@ impl Session {
         self.alive.load(Ordering::Acquire)
     }
 
-    /// What every process moved since the last call.
+    /// What every process moved to or from every address since the last call.
     pub(crate) fn take_bytes(&self) -> Vec<Moved> {
         let taken = std::mem::take(&mut self.lock().bytes);
         taken
             .into_iter()
-            .map(|(pid, bytes)| Moved {
+            .map(|((pid, remote), bytes)| Moved {
                 pid,
+                remote,
                 sent: bytes.sent,
                 received: bytes.received,
             })
@@ -287,7 +296,15 @@ unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
                 return;
             }
             let mut collected = shared.lock().unwrap_or_else(PoisonError::into_inner);
-            let entry = collected.bytes.entry(flow.pid).or_default();
+            let remote = flow.remote();
+            let key = if collected.bytes.len() < MAX_FLOWS
+                || collected.bytes.contains_key(&(flow.pid, remote))
+            {
+                (flow.pid, remote)
+            } else {
+                (flow.pid, IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+            };
+            let entry = collected.bytes.entry(key).or_default();
             let bytes = u64::from(flow.bytes);
             match flow.direction {
                 Direction::Sent => entry.sent = entry.sent.saturating_add(bytes),

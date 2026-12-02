@@ -56,6 +56,7 @@ fn program(name: &str, pid: u32, sent: u64, received: u64) -> ProgramBytes {
         process: ProcessLabel::Named(name.to_owned()),
         sent,
         received,
+        remote: "0.0.0.0".parse().unwrap(),
     }
 }
 
