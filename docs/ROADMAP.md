@@ -84,9 +84,9 @@ Order is forced by ADR-010: the token comes before anything runs elevated, the s
 
 ### M3: History (4–6 weeks)
 
-- [ ] Rollups (1 minute / 1 hour / 1 day), retention settings, database size cap
-- [ ] Timelines and top-N views
-- [ ] Soak tests; budgets: under ~2% CPU and ~150 MB RAM on a typical home network
+- [x] Rollups (1 minute / 1 hour / 1 day), retention settings, database size cap
+- [x] Timelines and top-N views
+- [ ] Soak tests; budgets: under ~2% CPU and ~150 MB RAM on a typical home network. Not elevated: 0.14% of one core and 17.6 MB over 30 minutes, a simulated busy year uses 58 MB of the 105 MB cap. Still open: `bun run soak` from an **elevated** shell, where per-program traffic (ETW) runs, and the elevated ETW test (`docs/DEVELOPMENT.md`)
 
 ### M4: Translate polish (4–6 weeks)
 
@@ -118,7 +118,7 @@ Plain language starts in M0 and continues every milestone. This milestone adds:
 
 ### Parking lot
 
-Split a merged device again (undo for **Same device as…**) · Suggest merges automatically · Packet capture (pktmon / Npcap) for SNI, DHCP fingerprints and ARP-spoof detection · Linux/macOS · MCP server · OTLP export · ARP interception (never in the main build).
+Split a merged device again (undo for **Same device as…**) · Suggest merges automatically · Group website names by site (needs the public suffix list) · Pause monitoring · Per-device data use (needs the router or packet capture) · Packet capture (pktmon / Npcap) for SNI, DHCP fingerprints and ARP-spoof detection · Linux/macOS · MCP server · OTLP export · ARP interception (never in the main build).
 
 ---
 
@@ -156,7 +156,7 @@ Split a merged device again (undo for **Same device as…**) · Suggest merges a
 | Resource use | Users uninstall a laggy monitor | Budgets and soak tests from M3 |
 | Scope creep | Project stalls | Done-criteria per milestone, parking lot |
 
-**Open decisions:** project name (SpiderRed is a working name) · monetization · which router to support first · update mechanism · retention defaults.
+**Open decisions:** project name (SpiderRed is a working name) · monetization · which router to support first · update mechanism. (Retention default decided in M3: 30 days, ADR-022.)
 
 ---
 

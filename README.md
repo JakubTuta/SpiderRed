@@ -21,10 +21,11 @@ It answers in everyday language, not in technical terms.
 - **Your network** at a glance: how this PC is connected, your router, and how many devices are around.
 - **Devices**: a list of everything it finds. Many devices tell SpiderRed their own name, like "Living Room TV". You can also give each one a name you recognise. Names are remembered.
 - **Activity**: which programs on this PC are talking to the internet or to other devices right now, how fast each one is going, and which websites they are talking to.
-- **Settings**: choices about how SpiderRed works: **Search my network** and **Tell me about new devices**.
+- **History**: how much data this PC and your whole home used over the last hour, day, week, month or year, which programs and websites used the most, and when each device was online.
+- **Settings**: choices about how SpiderRed works: **Search my network**, **Tell me about new devices**, and how long to **Keep history**. You can also delete all history there.
 - **A message when a new device joins.** Windows shows a small notification, even when the SpiderRed window is closed. You can switch this off in **Settings**.
 
-Later versions will add: what each device talks to, history over days and weeks, and the option to pause internet access for a device.
+Later versions will add: what each device talks to, and the option to pause internet access for a device.
 
 ## What it never does
 
@@ -35,11 +36,11 @@ Later versions will add: what each device talks to, history over days and weeks,
 
 ## Privacy promise
 
-SpiderRed keeps a small list of devices and which programs connect where. It does not keep the content of anything. There is no tracking, no advertising and no "phone home". You can delete all its data at any time.
+SpiderRed keeps a small list of devices and which programs connect where. It also keeps a history: how much data was used, by which programs and websites, and when each device was online. It keeps this for one month unless you choose another time in **Settings**, and older history is deleted for good. It does not keep the content of anything. There is no tracking, no advertising and no "phone home". You can delete all its history at any time in **Settings**.
 
 ## Use it only on your own network
 
-SpiderRed is for networks you own or look after, like your home. Please do not use it on a network that is not yours. If other people live in your home, tell them the app is running. It can show which devices are active, and that can feel personal.
+SpiderRed is for networks you own or look after, like your home. Please do not use it on a network that is not yours. If other people live in your home, tell them the app is running. It can show which devices are active, and the History page shows when each device was at home. That can feel personal.
 
 ## What you need
 
@@ -66,7 +67,7 @@ SpiderRed is for networks you own or look after, like your home. Please do not u
 
 Click **Finish**.
 
-**6. Use it.** The SpiderRed window opens with four pages: **Overview**, **Devices**, **Activity** and **Settings**. They update by themselves.
+**6. Use it.** The SpiderRed window opens with five pages: **Overview**, **Devices**, **Activity**, **History** and **Settings**. They update by themselves.
 
 ### Opening it again
 
@@ -85,7 +86,7 @@ Run the installer again and tick or untick the last box. You can also turn it of
 
 ### Removing it
 
-Open Windows **Settings**, then **Apps**, find **SpiderRed** and choose **Uninstall**. This removes the app and the background helper. The uninstaller has a box to delete the information SpiderRed saved (the device names you chose and the list of devices it has seen). Tick it to remove everything.
+Open Windows **Settings**, then **Apps**, find **SpiderRed** and choose **Uninstall**. This removes the app and the background helper. The uninstaller has a box to delete the information SpiderRed saved (the device names you chose, the list of devices it has seen, and your history). Tick it to remove everything.
 
 ## Questions
 
@@ -99,7 +100,7 @@ It mostly reads information Windows already has. If you turn on **Search my netw
 Yes, once. SpiderRed installs a small background helper, called "SpiderRed" in the Windows list of services. Installing a helper needs administrator permission. After that, you do not need it to use the app.
 
 **How does SpiderRed know the website names?**
-When a program wants to open a website, it first asks the internet "where is this name?". SpiderRed sees those questions (only the name and the answer, nothing else) and remembers which address belongs to which name. When the program then connects to that address, SpiderRed shows the name. It is a guess. Several websites can share one address, and some programs ask in a way SpiderRed cannot see, so a name can be wrong or missing. Then it just says "Internet". SpiderRed keeps the names for an hour and only in memory.
+When a program wants to open a website, it first asks the internet "where is this name?". SpiderRed sees those questions (only the name and the answer, nothing else) and remembers which address belongs to which name. When the program then connects to that address, SpiderRed shows the name. It is a guess. Several websites can share one address, and some programs ask in a way SpiderRed cannot see, so a name can be wrong or missing. Then it just says "Internet". SpiderRed matches names to addresses for an hour, and only in memory. The History page saves the website name and how much data it used, so you can look back. It never saves the address, and never what was sent or received.
 
 **Why does Activity say the background helper has to be running?**
 How fast each program goes is only visible to the background helper. If you see this message, the helper is not running, so SpiderRed shows only the connections. Run the installer again to set it up.
@@ -133,6 +134,15 @@ Your router counts all the data that goes in and out of your home. If it shares 
 
 **What do "Made by" and "Looks like a phone" mean?**
 Every network chip has a maker's code built in. SpiderRed looks the maker up in the public list kept by the IEEE, the group that hands out those codes. It also looks at the name and the services a device offers. From that it makes a guess, like "Looks like a TV". It can be wrong, and it says "Type unknown" when it cannot tell. Phones with a private address hide their maker on purpose.
+
+**What does the History page show?**
+Three things. How much data this PC used and how much your whole home used, hour by hour or day by day. Which programs and websites used the most. And when each device was online. SpiderRed only writes history down while it runs. Times it was not running show as "not measured", not as zero. Whole home numbers need **Search my network** and a router that shares its counts. How much each program used needs the background helper.
+
+**How long does SpiderRed keep history? How do I delete it?**
+One month, unless you choose one week, three months or one year under **Keep history for** in **Settings**. Choosing a shorter time deletes the older history right away. **Delete history** in **Settings** removes all of it. Your devices and their names stay. History stays on this PC and is never sent anywhere.
+
+**What exactly is saved in the history?**
+For each minute, hour and day: how many bytes were downloaded and uploaded, the names of the programs and websites that used them, and for how long each device was online. It does not save the addresses of websites, and never what was sent or received. The website names are a good guess, like on the **Activity** page.
 
 **What does "Online" mean?**
 SpiderRed saw the device on your network in the last 10 minutes.

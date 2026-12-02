@@ -75,6 +75,39 @@ The list of hardware-address makers lives in `crates/core/data/oui.tsv` (IEEE MA
 
 Delete the file to reset all data. The service also keeps `logs\service.log` and `endpoint.json` (port and token) in its folder.
 
+## History
+
+History is written once a minute by the monitor (`HistoryBuffer` in `spiderred-core`) and rolled up into minute, hour and day rows as it is written (ADR-022). The tables are in `crates/store/migrations/0006_history.sql`:
+
+| Table | Holds |
+|---|---|
+| `usage_history` | Bytes and measured time per bucket and scope (`watch`, `pc`, `internet`, `home`) |
+| `name_history` | Bytes per program or website name per bucket. `history_names` holds the names, never an address |
+| `presence_history` | Online time per device per bucket |
+
+Minute rows are kept 48 hours, hour rows up to 31 days, day rows as long as **Keep history for** says. Over 100 MB the oldest day goes first. To look at what was saved, call the API with the token from `endpoint.json`, for example `GET /api/v1/history/usage?range=hour`. **Delete history** in Settings (or `DELETE /api/v1/history`) empties the tables and runs `VACUUM`.
+
+### Soak tests and budgets
+
+The budget is about **2% of one CPU core and 150 MB of memory** for the backend (M3). Three checks, none of them part of `bun run check`:
+
+| Command | What it proves |
+|---|---|
+| `cargo test -p spiderred-store --test soak` | Runs with every `cargo test`. Three days, minute by minute: row counts stay bounded, totals are exact after pruning |
+| `cargo test --release -p spiderred-store --test soak -- --ignored --nocapture` | A year of a busy home (30 programs, 3 000 websites, 20 devices). Prints the database size and how long each History view takes to read. Takes about 8 minutes |
+| `bun run soak` (`--minutes N`, default 30) | Builds and runs `spiderred-service` in the console with a scratch database, samples CPU and memory every 10 seconds, reads back the history it recorded, and exits 1 when a budget is broken |
+
+Measured on 2026-12-02 (16-core PC, **not elevated**, so no per-program traffic):
+
+| Run | Result | Budget |
+|---|---|---|
+| `bun run soak` (30 minutes) | 0.14% of one core, 17.6 MB peak working set, 1 795 s of history recorded in 1 800 s | 2% and 150 MB |
+| Year simulation (busy home) | 57.9 MB in use, every History view read in 124 ms or less | 105 MB cap |
+
+The elevated run has **not** been done yet. Until it is, the budgets are proven only for the case without ETW.
+
+CPU is counted after a one-minute warm-up and is a percent of **one core** (the stricter way to count). Run `bun run soak` from a normal shell and from an **elevated** one: per-program traffic (ETW) only runs when elevated, and that is the expensive part. The script says which one it was.
+
 ## The Windows Service
 
 The installed app talks to a Windows Service called `SpiderRed` (ADR-020). Debug builds (`bun run dev`) run the backend inside the app instead, so you never touch the service while developing. To make a debug build use an installed service, set `SPIDERRED_USE_SERVICE=1` before `bun run dev`.
