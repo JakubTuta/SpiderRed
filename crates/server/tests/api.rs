@@ -20,12 +20,24 @@ use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
     NeighborState, ProcessLabel, RawConnection, RawNeighbor, RawNetwork, TcpState,
 };
-use spiderred_server::{App, ServerConfig, ServerError};
+use spiderred_server::{ApiToken, App, ServerConfig, ServerError};
 use spiderred_store::Store;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
 const ADDR: &str = "127.0.0.1:47821";
+/// The token the test servers accept (ADR-019).
+const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// The usual settings with the test token.
+fn config() -> ServerConfig {
+    ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap())
+}
+
+/// The `Authorization` header value the test token needs.
+fn bearer() -> String {
+    format!("Bearer {TOKEN}")
+}
 const PC: MacAddress = MacAddress::new([0x74, 0x56, 0x3c, 0xe5, 0xcb, 0xbe]);
 const ROUTER: MacAddress = MacAddress::new([0x54, 0xdb, 0xa2, 0x92, 0x15, 0xa0]);
 const PHONE: MacAddress = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x01]);
@@ -89,7 +101,7 @@ async fn harness() -> Harness {
     ]);
     let app = App::new(
         ADDR.parse().unwrap(),
-        ServerConfig::default(),
+        config(),
         Arc::clone(&source) as _,
         Arc::new(Store::open_in_memory().unwrap()),
         CancellationToken::new(),
@@ -109,6 +121,7 @@ fn request(method: &str, path: &str) -> axum::http::request::Builder {
         .method(method)
         .uri(path)
         .header(header::HOST, ADDR)
+        .header(header::AUTHORIZATION, bearer())
 }
 
 async fn send(router: &Router, request: Request<Body>) -> Response<Body> {
@@ -430,7 +443,7 @@ async fn allows_the_desktop_app_origin_and_answers_preflight() {
 async fn refuses_to_serve_on_a_public_address() {
     let result = App::new(
         "0.0.0.0:47821".parse::<SocketAddr>().unwrap(),
-        ServerConfig::default(),
+        config(),
         Arc::new(FakeNetSource::new()),
         Arc::new(Store::open_in_memory().unwrap()),
         CancellationToken::new(),
@@ -446,7 +459,7 @@ async fn events_announce_changes_and_end_on_shutdown() {
     let shutdown = CancellationToken::new();
     let mut app = App::new(
         ADDR.parse().unwrap(),
-        ServerConfig::default(),
+        config(),
         Arc::clone(&source) as _,
         Arc::new(Store::open_in_memory().unwrap()),
         shutdown.clone(),

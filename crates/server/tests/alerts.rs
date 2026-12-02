@@ -19,7 +19,7 @@ use spiderred_core::api::AdapterKind;
 use spiderred_core::fake::FakeNetSource;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{NeighborState, RawNeighbor, RawNetwork, UdpReply};
-use spiderred_server::{App, NewDeviceAlert, ServerConfig};
+use spiderred_server::{ApiToken, App, NewDeviceAlert, ServerConfig};
 use spiderred_store::Store;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::TryRecvError;
@@ -27,6 +27,18 @@ use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
 const ADDR: &str = "127.0.0.1:47821";
+/// The token the test servers accept (ADR-019).
+const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// The usual settings with the test token.
+fn config() -> ServerConfig {
+    ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap())
+}
+
+/// The `Authorization` header value the test token needs.
+fn bearer() -> String {
+    format!("Bearer {TOKEN}")
+}
 const PC: MacAddress = MacAddress::new([0x74, 0x56, 0x3c, 0xe5, 0xcb, 0xbe]);
 const ROUTER: MacAddress = MacAddress::new([0x54, 0xdb, 0xa2, 0x92, 0x15, 0xa0]);
 const TV: MacAddress = MacAddress::new([0x00, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e]);
@@ -70,7 +82,7 @@ async fn harness() -> Harness {
     source.set_neighbors(vec![neighbor("192.168.1.1", ROUTER)]);
     let config = ServerConfig {
         probe_spacing: Duration::ZERO,
-        ..ServerConfig::default()
+        ..config()
     };
     let app = App::new(
         ADDR.parse().unwrap(),
@@ -96,6 +108,7 @@ async fn patch_settings(h: &Harness, body: &Value) {
         .method("PATCH")
         .uri("/api/v1/settings")
         .header(header::HOST, ADDR)
+        .header(header::AUTHORIZATION, bearer())
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(body.to_string()))
         .unwrap();
@@ -141,7 +154,7 @@ async fn stays_quiet_about_devices_in_the_first_poll() {
     ]);
     let app = App::new(
         ADDR.parse().unwrap(),
-        ServerConfig::default(),
+        config(),
         source as _,
         Arc::new(Store::open_in_memory().unwrap()),
         CancellationToken::new(),

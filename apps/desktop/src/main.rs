@@ -1,7 +1,8 @@
 //! `SpiderRed` desktop app.
 //!
 //! A Tauri window around the React UI. The backend (`spiderred-server`) runs inside this process
-//! on a random loopback port, which the UI learns through the `api_base_url` command. Closing the
+//! on a random loopback port, which the UI learns through the `api_connection` command together
+//! with the API token (ADR-019). Closing the
 //! window hides it to the tray; "Quit" in the tray menu exits.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
@@ -12,6 +13,7 @@ mod tray;
 use std::time::Duration;
 
 use backend::Backend;
+use serde::Serialize;
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
 
@@ -21,14 +23,27 @@ const START_MINIMIZED_FLAG: &str = "--minimized";
 /// How long to wait for the backend to stop when the app quits.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
-/// Tells the UI where the backend listens, for example `http://127.0.0.1:51234`.
+/// How the UI reaches the backend.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ApiConnection {
+    /// Where the backend listens, for example `http://127.0.0.1:51234`.
+    base_url: String,
+    /// The token every request must carry (ADR-019).
+    token: String,
+}
+
+/// Tells the UI where the backend listens and which token it needs.
 #[tauri::command]
 #[allow(
     clippy::needless_pass_by_value,
     reason = "Tauri hands command state over by value"
 )]
-fn api_base_url(backend: tauri::State<'_, Backend>) -> String {
-    backend.base_url().to_owned()
+fn api_connection(backend: tauri::State<'_, Backend>) -> ApiConnection {
+    ApiConnection {
+        base_url: backend.base_url().to_owned(),
+        token: backend.token().as_str().to_owned(),
+    }
 }
 
 /// Brings the main window to the front, showing it if it was hidden in the tray.
@@ -54,7 +69,7 @@ fn main() -> anyhow::Result<()> {
         }))
         // Windows notifications for new devices. Only Rust code shows them.
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![api_base_url])
+        .invoke_handler(tauri::generate_handler![api_connection])
         .setup(|app| {
             app.manage(backend::start(app.handle())?);
             tray::create(app.handle())?;

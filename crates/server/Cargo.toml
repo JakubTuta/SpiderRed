@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 axum.workspace = true
 futures-util.workspace = true
+getrandom.workspace = true
 jiff.workspace = true
 serde_json.workspace = true
 spiderred-core.workspace = true

@@ -31,6 +31,16 @@ impl ApiError {
         )
     }
 
+    /// The request has no token, or the wrong one (ADR-019).
+    pub(crate) fn unauthorized() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "about:blank",
+            "Not signed in",
+            "SpiderRed could not confirm this request. Please restart SpiderRed.",
+        )
+    }
+
     pub(crate) fn forbidden() -> Self {
         Self::new(
             StatusCode::FORBIDDEN,

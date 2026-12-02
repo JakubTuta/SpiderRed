@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::Context;
-use spiderred_server::{App, NewDeviceAlert, ServerConfig};
+use spiderred_server::{ApiToken, App, NewDeviceAlert, ServerConfig};
 use spiderred_store::Store;
 use spiderred_winnet::WinNetSource;
 use tauri::async_runtime::JoinHandle;
@@ -22,6 +22,7 @@ const DEV_ORIGIN: &str = "http://localhost:5173";
 /// Handle to the running backend, kept in Tauri's managed state.
 pub(crate) struct Backend {
     base_url: String,
+    token: ApiToken,
     shutdown: CancellationToken,
     task: Mutex<Option<JoinHandle<()>>>,
 }
@@ -30,6 +31,11 @@ impl Backend {
     /// Address of the API, for example `http://127.0.0.1:51234`.
     pub(crate) fn base_url(&self) -> &str {
         &self.base_url
+    }
+
+    /// The token every request to the API must carry (ADR-019).
+    pub(crate) fn token(&self) -> &ApiToken {
+        &self.token
     }
 
     /// Asks the backend to stop and waits up to `grace` for it to finish.
@@ -66,7 +72,8 @@ pub(crate) fn start(app: &AppHandle) -> anyhow::Result<Backend> {
         .context("could not read the backend port")?
         .port();
 
-    let mut config = ServerConfig::default();
+    let token = ApiToken::generate().context("could not make an API token")?;
+    let mut config = ServerConfig::new(token.clone());
     if cfg!(debug_assertions) {
         config.allowed_origins.push(DEV_ORIGIN.to_owned());
     }
@@ -100,6 +107,7 @@ pub(crate) fn start(app: &AppHandle) -> anyhow::Result<Backend> {
 
     Ok(Backend {
         base_url: format!("http://127.0.0.1:{port}"),
+        token,
         shutdown,
         task: Mutex::new(Some(task)),
     })

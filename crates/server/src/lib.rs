@@ -1,13 +1,15 @@
 //! `SpiderRed` HTTP API (`/api/v1`), live monitor loop and server-sent events.
 //!
-//! The server only listens on the loopback interface and checks the `Host` and `Origin` headers
-//! of every request. It never imports the Windows layer: the operating system is passed in as
+//! The server only listens on the loopback interface, checks the `Host` and `Origin` headers of
+//! every request and requires a bearer token (ADR-019). It never imports the Windows layer: the operating system is passed in as
 //! an `Arc<dyn NetSource>` by the binary that starts it.
 #![forbid(unsafe_code)]
 
 mod announcer;
 mod app;
+mod auth;
 mod config;
+mod endpoint;
 mod error;
 mod home_traffic;
 mod monitor;
@@ -18,5 +20,7 @@ mod state;
 mod sweeper;
 
 pub use app::{App, run};
+pub use auth::{ApiToken, TokenError};
 pub use config::{ServerConfig, ServerError};
+pub use endpoint::{ENDPOINT_FILE, Endpoint, EndpointError};
 pub use spiderred_core::alerts::{AlertDevice, NewDeviceAlert, ToastText};

@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::announcer::Announcer;
+use crate::auth::{ApiToken, require_token};
 use crate::config::{ServerConfig, ServerError};
 use crate::home_traffic::HomeTrafficPoller;
 use crate::monitor::Monitor;
@@ -71,7 +72,12 @@ impl App {
             started: Instant::now(),
             shutdown: shutdown.clone(),
         };
-        let router = build_router(state, local_addr, &config.allowed_origins);
+        let router = build_router(
+            state,
+            local_addr,
+            &config.allowed_origins,
+            config.api_token.clone(),
+        );
 
         let (wan_tx, wan_rx) = watch::channel(None);
         let traffic = HomeTrafficPoller::new(
@@ -200,7 +206,12 @@ async fn load_settings(store: &Arc<Store>) -> Settings {
     }
 }
 
-fn build_router(state: AppState, local_addr: SocketAddr, allowed_origins: &[String]) -> Router {
+fn build_router(
+    state: AppState,
+    local_addr: SocketAddr,
+    allowed_origins: &[String],
+    api_token: ApiToken,
+) -> Router {
     let origins: Vec<HeaderValue> = allowed_origins
         .iter()
         .filter_map(|origin| HeaderValue::from_str(origin.trim_end_matches('/')).ok())
@@ -208,11 +219,14 @@ fn build_router(state: AppState, local_addr: SocketAddr, allowed_origins: &[Stri
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
         .allow_methods([Method::GET, Method::PATCH, Method::POST])
-        .allow_headers([header::CONTENT_TYPE])
+        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION])
         .max_age(Duration::from_secs(600));
 
     routes::router()
         .with_state(state)
+        // Innermost: the token. CORS sits outside it so a preflight, which has no credentials,
+        // is answered before the token is checked (ADR-019).
+        .layer(from_fn_with_state(api_token, require_token))
         .layer(cors)
         // Outermost: a bad Host or Origin is refused before anything else runs.
         .layer(from_fn_with_state(Guard::new(local_addr, allowed_origins), guard))

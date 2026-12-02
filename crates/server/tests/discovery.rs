@@ -23,12 +23,24 @@ use spiderred_core::net_source::{
     NetSource, NetSourceError, RawConnection, RawNeighbor, RawNetwork, TcpLimits, UdpQuery,
     UdpReply,
 };
-use spiderred_server::{App, ServerConfig};
+use spiderred_server::{ApiToken, App, ServerConfig};
 use spiderred_store::Store;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
 const ADDR: &str = "127.0.0.1:47821";
+/// The token the test servers accept (ADR-019).
+const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// The usual settings with the test token.
+fn config() -> ServerConfig {
+    ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap())
+}
+
+/// The `Authorization` header value the test token needs.
+fn bearer() -> String {
+    format!("Bearer {TOKEN}")
+}
 const PC: MacAddress = MacAddress::new([0x74, 0x56, 0x3c, 0xe5, 0xcb, 0xbe]);
 const TV: MacAddress = MacAddress::new([0x00, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e]);
 const SPEAKER: MacAddress = MacAddress::new([0x00, 0x1a, 0x2b, 0x3c, 0x4d, 0x5f]);
@@ -51,7 +63,7 @@ fn network() -> RawNetwork {
 fn fast_config() -> ServerConfig {
     ServerConfig {
         probe_spacing: Duration::ZERO,
-        ..ServerConfig::default()
+        ..config()
     }
 }
 
@@ -94,6 +106,7 @@ fn request(method: &str, path: &str) -> axum::http::request::Builder {
         .method(method)
         .uri(path)
         .header(header::HOST, ADDR)
+        .header(header::AUTHORIZATION, bearer())
 }
 
 async fn send(router: &Router, request: Request<Body>) -> Response<Body> {
@@ -415,6 +428,7 @@ async fn background_search_finds_devices_when_switched_on() {
         .method("PATCH")
         .uri("/api/v1/settings")
         .header(header::HOST, &host)
+        .header(header::AUTHORIZATION, bearer())
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(json!({ "discoveryEnabled": true }).to_string()))
         .unwrap();
@@ -425,6 +439,7 @@ async fn background_search_finds_devices_when_switched_on() {
         let get = Request::builder()
             .uri("/api/v1/devices")
             .header(header::HOST, &host)
+            .header(header::AUTHORIZATION, bearer())
             .body(Body::empty())
             .unwrap();
         let response = send(&router, get).await;

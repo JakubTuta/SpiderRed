@@ -1,9 +1,13 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use crate::auth::ApiToken;
+
 /// Settings for the server and its monitor loop.
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
+    /// The token every request must carry (ADR-019).
+    pub api_token: ApiToken,
     /// Web origins allowed to call the API from a browser, for example `http://tauri.localhost`.
     pub allowed_origins: Vec<String>,
     /// How often the TCP connection table is read.
@@ -24,9 +28,12 @@ pub struct ServerConfig {
     pub home_traffic_interval: Duration,
 }
 
-impl Default for ServerConfig {
-    fn default() -> Self {
+impl ServerConfig {
+    /// The usual settings, with `api_token` as the secret every request must carry.
+    #[must_use]
+    pub fn new(api_token: ApiToken) -> Self {
         Self {
+            api_token,
             allowed_origins: vec!["http://tauri.localhost".to_owned()],
             connections_interval: Duration::from_secs(2),
             network_interval: Duration::from_secs(5),

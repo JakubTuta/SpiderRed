@@ -22,12 +22,24 @@ use spiderred_core::fake::FakeNetSource;
 use spiderred_core::lan::dns::parse_message;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{RawNetwork, UdpQuery, UdpReply};
-use spiderred_server::{App, ServerConfig};
+use spiderred_server::{ApiToken, App, ServerConfig};
 use spiderred_store::Store;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
 const ADDR: &str = "127.0.0.1:47821";
+/// The token the test servers accept (ADR-019).
+const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// The usual settings with the test token.
+fn config() -> ServerConfig {
+    ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap())
+}
+
+/// The `Authorization` header value the test token needs.
+fn bearer() -> String {
+    format!("Bearer {TOKEN}")
+}
 const PC: MacAddress = MacAddress::new([0x74, 0x56, 0x3c, 0xe5, 0xcb, 0xbe]);
 const TV: MacAddress = MacAddress::new([0x00, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e]);
 const LAPTOP: MacAddress = MacAddress::new([0x00, 0x1a, 0x2b, 0x3c, 0x4d, 0x5f]);
@@ -67,7 +79,7 @@ async fn harness(dns: &str) -> Harness {
     ]));
     let config = ServerConfig {
         probe_spacing: Duration::ZERO,
-        ..ServerConfig::default()
+        ..config()
     };
     let app = App::new(
         ADDR.parse().unwrap(),
@@ -91,6 +103,7 @@ async fn search_on(h: &Harness) {
         .method("PATCH")
         .uri("/api/v1/settings")
         .header(header::HOST, ADDR)
+        .header(header::AUTHORIZATION, bearer())
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(json!({ "discoveryEnabled": true }).to_string()))
         .unwrap();
@@ -101,6 +114,7 @@ async fn devices(h: &Harness) -> Value {
     let request = Request::builder()
         .uri("/api/v1/devices")
         .header(header::HOST, ADDR)
+        .header(header::AUTHORIZATION, bearer())
         .body(Body::empty())
         .unwrap();
     let response = h.router.clone().oneshot(request).await.unwrap();
@@ -276,6 +290,7 @@ async fn keeps_a_name_the_user_gave_over_a_discovered_one() {
         .method("PATCH")
         .uri(format!("/api/v1/devices/{id}"))
         .header(header::HOST, ADDR)
+        .header(header::AUTHORIZATION, bearer())
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(json!({ "name": "Big TV" }).to_string()))
         .unwrap();
@@ -415,7 +430,7 @@ async fn keeps_names_after_the_server_starts_again() {
     install_network(&source);
     let config = ServerConfig {
         probe_spacing: Duration::ZERO,
-        ..ServerConfig::default()
+        ..config()
     };
     let build = |source: Arc<FakeNetSource>, store: Arc<Store>, config: ServerConfig| async move {
         App::new(
@@ -435,6 +450,7 @@ async fn keeps_names_after_the_server_starts_again() {
         .method("PATCH")
         .uri("/api/v1/settings")
         .header(header::HOST, ADDR)
+        .header(header::AUTHORIZATION, bearer())
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(json!({ "discoveryEnabled": true }).to_string()))
         .unwrap();
@@ -449,6 +465,7 @@ async fn keeps_names_after_the_server_starts_again() {
     let request = Request::builder()
         .uri("/api/v1/devices")
         .header(header::HOST, ADDR)
+        .header(header::AUTHORIZATION, bearer())
         .body(Body::empty())
         .unwrap();
     let response = second.router().oneshot(request).await.unwrap();

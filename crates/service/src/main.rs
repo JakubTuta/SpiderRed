@@ -2,6 +2,8 @@
 //!
 //! Used for browser development (`bun run dev:server`) and for tests. In milestone M2 this
 //! becomes a Windows Service. The desktop app runs the same server in-process instead.
+//!
+//! It writes `endpoint.json` (port and API token, ADR-019) next to the database while it runs.
 #![forbid(unsafe_code)]
 
 use std::net::Ipv4Addr;
@@ -11,7 +13,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use clap::Parser;
 use spiderred_core::net_source::NetSource;
-use spiderred_server::ServerConfig;
+use spiderred_server::{ApiToken, ENDPOINT_FILE, Endpoint, ServerConfig};
 use spiderred_store::Store;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -57,7 +59,17 @@ async fn main() -> anyhow::Result<()> {
             )
         })?;
 
-    let mut config = ServerConfig::default();
+    let token = ApiToken::generate().context("could not make an API token")?;
+    let endpoint = Endpoint {
+        port: args.port,
+        token: token.clone(),
+    };
+    let endpoint_path = db_path.with_file_name(ENDPOINT_FILE);
+    std::fs::write(&endpoint_path, endpoint.to_json())
+        .with_context(|| format!("could not write {}", endpoint_path.display()))?;
+    tracing::info!(path = %endpoint_path.display(), "wrote the endpoint file");
+
+    let mut config = ServerConfig::new(token);
     if cfg!(debug_assertions) {
         config.allowed_origins.push(DEV_ORIGIN.to_owned());
     }
@@ -71,7 +83,12 @@ async fn main() -> anyhow::Result<()> {
         }
     });
 
-    spiderred_server::run(listener, config, net_source()?, store, shutdown).await?;
+    let result = spiderred_server::run(listener, config, net_source()?, store, shutdown).await;
+    // The token belongs to this run only. Leaving the file behind would point at a dead port.
+    if let Err(error) = std::fs::remove_file(&endpoint_path) {
+        tracing::warn!(%error, "could not remove the endpoint file");
+    }
+    result?;
     Ok(())
 }
 
