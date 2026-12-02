@@ -1,0 +1,158 @@
+//! The Windows Service (ADR-020): its work, and the commands that install and remove it.
+
+use std::fs::{File, OpenOptions};
+use std::net::Ipv4Addr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use anyhow::Context;
+use spiderred_core::api::BackendMode;
+use spiderred_server::{ApiToken, ENDPOINT_FILE, Endpoint, ServerConfig};
+use spiderred_store::Store;
+use spiderred_winnet::files::{Readers, create_private_folder, write_file};
+use spiderred_winnet::service::{self, StopSignal};
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
+use tracing_subscriber::EnvFilter;
+
+use crate::{DEV_ORIGIN, net_source};
+
+/// The log is emptied at start when it has grown past this many bytes.
+const LOG_LIMIT: u64 = 5 * 1024 * 1024;
+
+/// Registers the service and starts it.
+pub(crate) fn install() -> anyhow::Result<()> {
+    let executable = std::env::current_exe().context("could not find this program")?;
+    service::install(&executable).context("could not install the service")?;
+    tracing::info!("the service is installed and started");
+    Ok(())
+}
+
+/// Stops the service and removes it.
+pub(crate) fn uninstall() -> anyhow::Result<()> {
+    service::uninstall().context("could not remove the service")?;
+    tracing::info!("the service is removed");
+    Ok(())
+}
+
+/// Stops the service.
+pub(crate) fn stop() -> anyhow::Result<()> {
+    service::stop().context("could not stop the service")?;
+    tracing::info!("the service is stopped");
+    Ok(())
+}
+
+/// Hands this process to Windows, which runs [`work`] as the service.
+pub(crate) fn run() -> anyhow::Result<()> {
+    service::run(Box::new(|stop| {
+        work(stop).map_err(|error| format!("{error:#}"))
+    }))
+    .context("could not start as a service (Windows starts this command by itself)")
+}
+
+/// Where the service keeps its data: `%ProgramData%\SpiderRed`.
+fn data_dir() -> anyhow::Result<PathBuf> {
+    let base =
+        std::env::var_os("ProgramData").context("Windows did not say where ProgramData is")?;
+    Ok(PathBuf::from(base).join("SpiderRed"))
+}
+
+/// The service's whole life, until Windows asks it to stop.
+fn work(stop: StopSignal) -> anyhow::Result<()> {
+    let data_dir = data_dir()?;
+    create_private_folder(&data_dir).context("could not prepare the data folder")?;
+    start_logging(&data_dir)?;
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        "the service is starting"
+    );
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("could not start the async runtime")?;
+    let result = runtime.block_on(serve(&data_dir, stop));
+    match &result {
+        Ok(()) => tracing::info!("the service stopped"),
+        Err(error) => tracing::error!(error = %format!("{error:#}"), "the service failed"),
+    }
+    result
+}
+
+async fn serve(data_dir: &Path, stop: StopSignal) -> anyhow::Result<()> {
+    let db_path = data_dir.join("spiderred.db");
+    let store = Arc::new(Store::open(&db_path).context("could not open the database")?);
+
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .context("could not open a local port")?;
+    let port = listener
+        .local_addr()
+        .context("could not read the local port")?
+        .port();
+
+    let token = ApiToken::generate().context("could not make an API token")?;
+    let endpoint = Endpoint {
+        port,
+        token: token.clone(),
+    };
+    let endpoint_path = data_dir.join(ENDPOINT_FILE);
+    write_file(
+        &endpoint_path,
+        endpoint.to_json().as_bytes(),
+        Readers::SignedInUsers,
+    )
+    .context("could not write the endpoint file")?;
+
+    let mut config = ServerConfig::new(token);
+    config.mode = BackendMode::Service;
+    if cfg!(debug_assertions) {
+        config.allowed_origins.push(DEV_ORIGIN.to_owned());
+    }
+
+    // Windows asks for a stop on its own thread. Turn that into the shutdown token.
+    let shutdown = CancellationToken::new();
+    let on_stop = shutdown.clone();
+    std::thread::spawn(move || {
+        stop.wait();
+        on_stop.cancel();
+    });
+
+    let result = spiderred_server::run(listener, config, net_source()?, store, shutdown).await;
+    if let Err(error) = std::fs::remove_file(&endpoint_path) {
+        tracing::warn!(%error, "could not remove the endpoint file");
+    }
+    result?;
+    Ok(())
+}
+
+/// A service has no console, so everything it says goes to `logs\service.log`.
+fn start_logging(data_dir: &Path) -> anyhow::Result<()> {
+    let logs = data_dir.join("logs");
+    std::fs::create_dir_all(&logs).context("could not make the log folder")?;
+    let file = open_log(&logs.join("service.log"))?;
+    // A second start in the same process (tests) finds a logger already set. That is fine.
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .with_ansi(false)
+        .with_writer(Mutex::new(file))
+        .try_init();
+    Ok(())
+}
+
+/// Opens the log for adding to the end. Starts it over when it is too big.
+fn open_log(path: &Path) -> anyhow::Result<File> {
+    let too_big = std::fs::metadata(path).is_ok_and(|meta| meta.len() > LOG_LIMIT);
+    let mut options = OpenOptions::new();
+    options.create(true);
+    if too_big {
+        options.write(true).truncate(true);
+    } else {
+        options.append(true);
+    }
+    options
+        .open(path)
+        .with_context(|| format!("could not open {}", path.display()))
+}

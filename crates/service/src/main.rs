@@ -1,26 +1,23 @@
-//! `SpiderRed` backend as a standalone console program.
+//! `SpiderRed` backend as a program of its own.
 //!
-//! Used for browser development (`bun run dev:server`) and for tests. In milestone M2 this
-//! becomes a Windows Service. The desktop app runs the same server in-process instead.
+//! Without a command it runs in the console, for browser development (`bun run dev:server`)
+//! and for tests. As `spiderred-service.exe service` it is the Windows Service that Windows
+//! starts (ADR-020). `install`, `uninstall` and `stop` are what the installer calls.
 //!
-//! It writes `endpoint.json` (port and API token, ADR-019) next to the database while it runs.
+//! Either way it writes `endpoint.json` (port and API token, ADR-019) while it runs. The
+//! desktop app runs the same server in-process when the service is not there.
 #![forbid(unsafe_code)]
 
-use std::net::Ipv4Addr;
+mod console;
+#[cfg(windows)]
+mod service_mode;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Context;
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use spiderred_core::net_source::NetSource;
-use spiderred_server::{ApiToken, ENDPOINT_FILE, Endpoint, ServerConfig};
-use spiderred_store::Store;
-use tokio::net::TcpListener;
-use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
-
-/// Port used by default, so the web dev server knows where to find the backend.
-const DEFAULT_PORT: u16 = 47_821;
 
 /// Origin of the Vite dev server, allowed in debug builds only.
 const DEV_ORIGIN: &str = "http://localhost:5173";
@@ -29,74 +26,65 @@ const DEV_ORIGIN: &str = "http://localhost:5173";
 #[derive(Parser)]
 #[command(version, about = "SpiderRed backend (listens on 127.0.0.1 only)")]
 struct Args {
-    /// Port to listen on.
-    #[arg(long, default_value_t = DEFAULT_PORT)]
+    /// Port to listen on in the console. The service picks a free one.
+    #[arg(long, default_value_t = console::DEFAULT_PORT, global = true)]
     port: u16,
-    /// Database file. Defaults to `%LOCALAPPDATA%\SpiderRed\spiderred.db`.
-    #[arg(long)]
+    /// Database file. Defaults to `%LOCALAPPDATA%\SpiderRed\spiderred.db` in the console.
+    #[arg(long, global = true)]
     db: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Option<Command>,
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+/// What to do. Without one the backend runs in the console.
+#[derive(Subcommand)]
+enum Command {
+    /// Run as the Windows Service. Windows starts this; do not run it by hand.
+    Service,
+    /// Register the Windows Service and start it. Needs administrator rights.
+    Install,
+    /// Stop the Windows Service and remove it. Needs administrator rights.
+    Uninstall,
+    /// Stop the Windows Service if it is running. Needs administrator rights.
+    Stop,
+}
+
+fn main() -> anyhow::Result<()> {
+    let args = Args::parse();
+    match args.command {
+        None => console::run(args.port, args.db),
+        Some(command) => {
+            // The service writes to a file instead (it has no console).
+            if !matches!(command, Command::Service) {
+                log_to_console();
+            }
+            run_command(&command)
+        }
+    }
+}
+
+/// Sends the log to the console. `RUST_LOG` changes the level.
+fn log_to_console() {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
         .init();
-
-    let args = Args::parse();
-    let db_path = args.db.unwrap_or_else(default_db_path);
-    tracing::info!(path = %db_path.display(), "opening database");
-    let store = Arc::new(Store::open(&db_path).context("could not open the database")?);
-
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, args.port))
-        .await
-        .with_context(|| {
-            format!(
-                "could not listen on 127.0.0.1:{} (is it already in use?)",
-                args.port
-            )
-        })?;
-
-    let token = ApiToken::generate().context("could not make an API token")?;
-    let endpoint = Endpoint {
-        port: args.port,
-        token: token.clone(),
-    };
-    let endpoint_path = db_path.with_file_name(ENDPOINT_FILE);
-    std::fs::write(&endpoint_path, endpoint.to_json())
-        .with_context(|| format!("could not write {}", endpoint_path.display()))?;
-    tracing::info!(path = %endpoint_path.display(), "wrote the endpoint file");
-
-    let mut config = ServerConfig::new(token);
-    if cfg!(debug_assertions) {
-        config.allowed_origins.push(DEV_ORIGIN.to_owned());
-    }
-
-    let shutdown = CancellationToken::new();
-    let on_ctrl_c = shutdown.clone();
-    tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            tracing::info!("stopping");
-            on_ctrl_c.cancel();
-        }
-    });
-
-    let result = spiderred_server::run(listener, config, net_source()?, store, shutdown).await;
-    // The token belongs to this run only. Leaving the file behind would point at a dead port.
-    if let Err(error) = std::fs::remove_file(&endpoint_path) {
-        tracing::warn!(%error, "could not remove the endpoint file");
-    }
-    result?;
-    Ok(())
 }
 
-fn default_db_path() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA").map_or_else(
-        || PathBuf::from("spiderred.db"),
-        |dir| PathBuf::from(dir).join("SpiderRed").join("spiderred.db"),
-    )
+#[cfg(windows)]
+fn run_command(command: &Command) -> anyhow::Result<()> {
+    match command {
+        Command::Service => service_mode::run(),
+        Command::Install => service_mode::install(),
+        Command::Uninstall => service_mode::uninstall(),
+        Command::Stop => service_mode::stop(),
+    }
+}
+
+#[cfg(not(windows))]
+fn run_command(_command: &Command) -> anyhow::Result<()> {
+    anyhow::bail!("the Windows Service only exists on Windows")
 }
 
 #[cfg(windows)]
