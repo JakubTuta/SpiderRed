@@ -15,6 +15,7 @@ use spiderred_core::api::{
     UpdateSettingsRequest,
 };
 use spiderred_core::devices::display_name;
+use spiderred_core::history::week_start;
 use spiderred_core::model::{DeviceId, DeviceName};
 use spiderred_core::presence::Presence;
 use spiderred_store::MergeOutcome;
@@ -96,6 +97,9 @@ async fn alerts(
     RawQuery(query): RawQuery,
 ) -> Result<Json<AlertList>, ApiError> {
     let after = parse_after(query.as_deref())?;
+    // The desktop app asks every few seconds while it runs. That is how the weekly summary
+    // knows a notification can be shown.
+    state.alerts.note_reader();
     Ok(Json(AlertList {
         items: state.alerts.after(after),
     }))
@@ -140,13 +144,24 @@ async fn update_settings(
             "SpiderRed can keep history for 7, 30, 90 or 365 days.",
         ));
     }
+    // Turning the weekly summary on starts it with the next week, not with a notification
+    // right now (ADR-026). The week is marked before the setting is saved, so the sender never
+    // sees the switch on with the old marker.
+    let turning_digest_on =
+        request.weekly_digest == Some(true) && !state.settings.borrow().weekly_digest;
+    let this_week = week_start(state.clock.now(), &state.time_zone);
     let store = std::sync::Arc::clone(&state.store);
-    let saved = tokio::task::spawn_blocking(move || store.update_settings(&request))
-        .await
-        .map_err(|error| {
-            tracing::error!(%error, "settings task failed");
-            ApiError::internal()
-        })??;
+    let saved = tokio::task::spawn_blocking(move || {
+        if turning_digest_on {
+            store.set_digest_week(this_week)?;
+        }
+        store.update_settings(&request)
+    })
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "settings task failed");
+        ApiError::internal()
+    })??;
     state.settings.send_replace(saved);
     Ok(Json(saved))
 }

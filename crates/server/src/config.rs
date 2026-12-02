@@ -42,6 +42,8 @@ pub struct ServerConfig {
     pub history_maintenance_interval: Duration,
     /// The most bytes history may grow the database to.
     pub history_max_bytes: u64,
+    /// How often the weekly summary checks whether it is time to send it.
+    pub digest_check_interval: Duration,
     /// The time zone whose midnight starts a day of history.
     pub time_zone: TimeZone,
     /// The time history is booked at.
@@ -66,6 +68,7 @@ impl ServerConfig {
             history_flush_interval: Duration::from_mins(1),
             history_maintenance_interval: Duration::from_hours(1),
             history_max_bytes: HISTORY_MAX_BYTES,
+            digest_check_interval: Duration::from_mins(10),
             time_zone: TimeZone::try_system().unwrap_or(TimeZone::UTC),
             clock: Clock::system(),
         }

@@ -25,6 +25,7 @@ const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0005_device_merge.sql")),
     M::up(include_str!("../migrations/0006_history.sql")),
     M::up(include_str!("../migrations/0007_program_files.sql")),
+    M::up(include_str!("../migrations/0008_weekly_digest.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 
@@ -324,16 +325,10 @@ impl Store {
         let connection = self.connection();
         let settings = connection
             .prepare_cached(
-                "SELECT discovery_enabled, notify_new_devices, history_days \
+                "SELECT discovery_enabled, notify_new_devices, history_days, weekly_digest \
                  FROM settings WHERE id = 1",
             )?
-            .query_row([], |row| {
-                Ok(Settings {
-                    discovery_enabled: row.get(0)?,
-                    notify_new_devices: row.get(1)?,
-                    history_days: row.get(2)?,
-                })
-            })?;
+            .query_row([], read_settings)?;
         Ok(settings)
     }
 
@@ -344,25 +339,50 @@ impl Store {
             .prepare_cached(
                 "UPDATE settings SET discovery_enabled = COALESCE(?1, discovery_enabled), \
                  notify_new_devices = COALESCE(?2, notify_new_devices), \
-                 history_days = COALESCE(?3, history_days) \
-                 WHERE id = 1 RETURNING discovery_enabled, notify_new_devices, history_days",
+                 history_days = COALESCE(?3, history_days), \
+                 weekly_digest = COALESCE(?4, weekly_digest) \
+                 WHERE id = 1 RETURNING discovery_enabled, notify_new_devices, history_days, \
+                 weekly_digest",
             )?
             .query_row(
                 params![
                     change.discovery_enabled,
                     change.notify_new_devices,
-                    change.history_days
+                    change.history_days,
+                    change.weekly_digest
                 ],
-                |row| {
-                    Ok(Settings {
-                        discovery_enabled: row.get(0)?,
-                        notify_new_devices: row.get(1)?,
-                        history_days: row.get(2)?,
-                    })
-                },
+                read_settings,
             )?;
         Ok(settings)
     }
+
+    /// The week the weekly summary was last sent or skipped for, as the start of that week.
+    /// `None` when it never was.
+    pub fn digest_week(&self) -> Result<Option<Timestamp>, StoreError> {
+        let connection = self.connection();
+        let ms: Option<i64> = connection
+            .prepare_cached("SELECT digest_week_ms FROM settings WHERE id = 1")?
+            .query_row([], |row| row.get(0))?;
+        ms.map(timestamp).transpose()
+    }
+
+    /// Remembers that the weekly summary is done for the week that starts at `week`.
+    pub fn set_digest_week(&self, week: Timestamp) -> Result<(), StoreError> {
+        let connection = self.connection();
+        connection
+            .prepare_cached("UPDATE settings SET digest_week_ms = ?1 WHERE id = 1")?
+            .execute(params![week.as_millisecond()])?;
+        Ok(())
+    }
+}
+
+fn read_settings(row: &rusqlite::Row<'_>) -> rusqlite::Result<Settings> {
+    Ok(Settings {
+        discovery_enabled: row.get(0)?,
+        notify_new_devices: row.get(1)?,
+        history_days: row.get(2)?,
+        weekly_digest: row.get(3)?,
+    })
 }
 
 /// The parts of a device row that merging needs.
@@ -698,6 +718,46 @@ mod tests {
         assert_eq!(saved.history_days, 365);
         assert!(saved.notify_new_devices, "the other settings are untouched");
         assert_eq!(store.settings().unwrap().history_days, 365);
+    }
+
+    #[test]
+    fn the_weekly_summary_starts_off_and_changes_independently() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(!store.settings().unwrap().weekly_digest);
+
+        let on = UpdateSettingsRequest {
+            weekly_digest: Some(true),
+            ..UpdateSettingsRequest::default()
+        };
+        let saved = store.update_settings(&on).unwrap();
+        assert!(saved.weekly_digest);
+        assert!(saved.notify_new_devices, "the other settings are untouched");
+        assert_eq!(saved.history_days, 30);
+        assert!(store.settings().unwrap().weekly_digest);
+
+        let other = UpdateSettingsRequest {
+            history_days: Some(7),
+            ..UpdateSettingsRequest::default()
+        };
+        assert!(store.update_settings(&other).unwrap().weekly_digest);
+    }
+
+    #[test]
+    fn remembers_the_week_the_summary_is_done_for() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.digest_week().unwrap(), None);
+
+        let monday = "2026-11-30T00:00:00Z".parse().unwrap();
+        store.set_digest_week(monday).unwrap();
+        assert_eq!(store.digest_week().unwrap(), Some(monday));
+
+        let next = "2026-12-07T00:00:00Z".parse().unwrap();
+        store.set_digest_week(next).unwrap();
+        assert_eq!(store.digest_week().unwrap(), Some(next));
+        assert!(
+            !store.settings().unwrap().weekly_digest,
+            "the marker is not a setting"
+        );
     }
 
     #[test]

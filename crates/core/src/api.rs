@@ -111,6 +111,9 @@ pub struct Settings {
     pub notify_new_devices: bool,
     /// How many days of history to keep: one of [`HISTORY_DAYS_CHOICES`]. 30 by default.
     pub history_days: u16,
+    /// Show a short summary of the week as a notification, once a week (ADR-026). Off by
+    /// default.
+    pub weekly_digest: bool,
 }
 
 /// The numbers of days the history can be kept for (ADR-022): a week, a month, three months, a
@@ -126,6 +129,7 @@ impl Default for Settings {
             discovery_enabled: false,
             notify_new_devices: true,
             history_days: DEFAULT_HISTORY_DAYS,
+            weekly_digest: false,
         }
     }
 }
@@ -148,6 +152,10 @@ pub struct UpdateSettingsRequest {
     #[serde(default)]
     #[ts(optional)]
     pub history_days: Option<u16>,
+    /// Turn the weekly summary notification on or off. Absent means unchanged.
+    #[serde(default)]
+    #[ts(optional)]
+    pub weekly_digest: Option<bool>,
 }
 
 /// What a device probably is. A guess, see [`crate::device_kind`].
@@ -869,6 +877,16 @@ mod tests {
             serde_json::from_str(r#"{"historyDays":90}"#).expect("valid");
         assert_eq!(request.history_days, Some(90));
         assert!(HISTORY_DAYS_CHOICES.contains(&DEFAULT_HISTORY_DAYS));
+    }
+
+    #[test]
+    fn settings_do_not_send_a_weekly_summary_until_asked() {
+        let json = serde_json::to_value(Settings::default()).expect("serializable");
+        assert_eq!(json["weeklyDigest"], false);
+        let request: UpdateSettingsRequest =
+            serde_json::from_str(r#"{"weeklyDigest":true}"#).expect("valid");
+        assert_eq!(request.weekly_digest, Some(true));
+        assert_eq!(request.history_days, None);
     }
 
     #[test]

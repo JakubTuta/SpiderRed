@@ -512,6 +512,17 @@ pub fn days_before(day_start: Timestamp, count: u16, zone: &TimeZone) -> Timesta
         )
 }
 
+/// When the week that holds `at` starts: Monday at midnight of `zone`.
+pub fn week_start(at: Timestamp, zone: &TimeZone) -> Timestamp {
+    let local = at.to_zoned(zone.clone());
+    let since_monday = i64::from(local.weekday().to_monday_zero_offset());
+    days_before(
+        bucket_start(HistoryResolution::Day, at, zone),
+        u16::try_from(since_monday).unwrap_or(0),
+        zone,
+    )
+}
+
 /// One [`UsageBucket`] for each start in `starts`, filled from `rows`. A start with no row has
 /// zeros everywhere, including the measuring time.
 pub fn usage_buckets(starts: &[Timestamp], rows: &[UsageRow]) -> Vec<UsageBucket> {
@@ -935,6 +946,49 @@ mod tests {
             "midnight of 25 October, still on summer time"
         );
         assert_eq!(days_before(today, 0, &zone), today);
+    }
+
+    #[test]
+    fn weeks_start_on_monday_at_local_midnight() {
+        // Wednesday 2 December 2026.
+        assert_eq!(
+            week_start(at("2026-12-02T10:30:00Z"), &utc()),
+            at("2026-11-30T00:00:00Z")
+        );
+        // Monday itself, at its first and at its last moment.
+        assert_eq!(
+            week_start(at("2026-11-30T00:00:00Z"), &utc()),
+            at("2026-11-30T00:00:00Z")
+        );
+        assert_eq!(
+            week_start(at("2026-12-06T23:59:59Z"), &utc()),
+            at("2026-11-30T00:00:00Z")
+        );
+        // Sunday still belongs to the week that began on the Monday before.
+        assert_eq!(
+            week_start(at("2026-12-07T00:00:00Z"), &utc()),
+            at("2026-12-07T00:00:00Z")
+        );
+    }
+
+    #[test]
+    fn weeks_start_at_local_midnight_across_summer_time() {
+        // Summer time ended on Sunday 25 October 2026. Wednesday 28 October, 11:00 local.
+        assert_eq!(
+            week_start(at("2026-10-28T10:00:00Z"), &berlin()),
+            at("2026-10-25T23:00:00Z"),
+            "midnight of Monday 26 October, on winter time"
+        );
+        // Tuesday 27 October, 00:30 local, is still Monday's week.
+        assert_eq!(
+            week_start(at("2026-10-26T23:30:00Z"), &berlin()),
+            at("2026-10-25T23:00:00Z")
+        );
+        // Sunday 25 October, 12:00: the week began on Monday 19 October, still on summer time.
+        assert_eq!(
+            week_start(at("2026-10-25T11:00:00Z"), &berlin()),
+            at("2026-10-18T22:00:00Z")
+        );
     }
 
     #[test]

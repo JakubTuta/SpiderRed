@@ -7,6 +7,7 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
+use crate::alerts::ToastText;
 use crate::api::{
     AboutSource, Device, HistoryResolution, Insight, InsightAction, InsightKind, InsightPage,
     InsightTone, NamedUsage, Settings, UsageTotals, WeekComparison, WeekReport, WeekTotals,
@@ -197,6 +198,49 @@ fn new_devices(devices: &[Device], from: Timestamp, to: Timestamp) -> (Vec<Strin
         .map(|device| device.name.clone())
         .collect();
     (names, count)
+}
+
+/// The weekly summary needs at least this much watched time: a week SpiderRed barely saw has
+/// nothing worth a notification.
+const DIGEST_MIN_WATCHED_SECONDS: u64 = 86_400;
+
+/// The words of the weekly notification, built from the same report as the card. `None` when
+/// SpiderRed watched less than a day: then there is nothing true to say.
+pub fn digest_text(report: &WeekReport) -> Option<ToastText> {
+    if report.this_week.watched_seconds < DIGEST_MIN_WATCHED_SECONDS {
+        return None;
+    }
+    let pc = report.this_week.this_pc;
+    let mut sentences = Vec::new();
+    if pc.measured_seconds > 0 {
+        let compared = match report.comparison {
+            WeekComparison::Compared { percent } => {
+                format!(", {} than the week before", plain::change(percent))
+            }
+            WeekComparison::NotKept | WeekComparison::TooLittleMeasured => String::new(),
+        };
+        sentences.push(format!(
+            "This PC used {} in the last 7 days{compared}.",
+            plain::bytes(total(&pc))
+        ));
+    } else {
+        sentences.push(format!(
+            "SpiderRed watched your network for {} of the last 7 days.",
+            plain::duration(report.this_week.watched_seconds)
+        ));
+    }
+    if report.new_device_count > 0 {
+        sentences.push(format!(
+            "{} joined.",
+            plain::plural(u64::from(report.new_device_count), "new device")
+        ));
+    }
+    sentences.push("Open SpiderRed to see more.".to_owned());
+    let body = sentences.join(" ");
+    Some(ToastText {
+        title: "Your week on the network".to_owned(),
+        body,
+    })
 }
 
 /// What the insights are decided from.
@@ -455,6 +499,18 @@ mod tests {
     use super::*;
     use crate::api::{About, DeviceKind, ServiceCategory};
     use crate::history::Totals;
+
+    /// Words that scare people for no reason (CLAUDE.md section 9).
+    const FEAR_WORDS: [&str; 8] = [
+        "threat",
+        "attack",
+        "danger",
+        "hack",
+        "virus",
+        "malware",
+        "warning",
+        "suspicious",
+    ];
 
     fn at(text: &str) -> Timestamp {
         text.parse().unwrap()
@@ -1098,16 +1154,6 @@ mod tests {
 
     #[test]
     fn writes_every_insight_in_plain_calm_words() {
-        const FEAR_WORDS: [&str; 8] = [
-            "threat",
-            "attack",
-            "danger",
-            "hack",
-            "virus",
-            "malware",
-            "warning",
-            "suspicious",
-        ];
         let off = settings(false);
         let mut all = Vec::new();
         for traffic_available in [true, false] {
@@ -1149,6 +1195,91 @@ mod tests {
             if let Some(action) = &item.action {
                 assert!(action.label.chars().count() <= 30, "{item:?}");
             }
+        }
+    }
+
+    // The weekly summary
+
+    fn busy_report() -> WeekReport {
+        let mut report = quiet_report();
+        report.this_week = week(WEEK, 5_000_000_000, 200_000_000, WEEK);
+        report.week_before = Some(week(WEEK, 3_700_000_000, 0, WEEK));
+        report.comparison = WeekComparison::Compared { percent: 41 };
+        report
+    }
+
+    #[test]
+    fn digest_sums_the_week_up_and_compares_it() {
+        let text = digest_text(&busy_report()).expect("a watched week has a summary");
+        assert_eq!(text.title, "Your week on the network");
+        assert_eq!(
+            text.body,
+            "This PC used 5.2 GB in the last 7 days, about 41% more than the week before. Open SpiderRed to see more."
+        );
+    }
+
+    #[test]
+    fn digest_names_new_devices_by_number_and_says_less_when_it_is_less() {
+        let mut report = busy_report();
+        report.comparison = WeekComparison::Compared { percent: -25 };
+        report.new_devices = vec!["Pixel 7".to_owned()];
+        report.new_device_count = 1;
+        let one = digest_text(&report).expect("summary").body;
+        assert!(
+            one.contains("about 25% less than the week before."),
+            "{one}"
+        );
+        assert!(one.contains(" 1 new device joined. "), "{one}");
+
+        report.new_device_count = 3;
+        let three = digest_text(&report).expect("summary").body;
+        assert!(three.contains(" 3 new devices joined. "), "{three}");
+    }
+
+    #[test]
+    fn digest_does_not_compare_when_there_is_nothing_to_compare_with() {
+        let mut report = busy_report();
+        report.comparison = WeekComparison::NotKept;
+        let body = digest_text(&report).expect("summary").body;
+        assert_eq!(
+            body,
+            "This PC used 5.2 GB in the last 7 days. Open SpiderRed to see more."
+        );
+    }
+
+    #[test]
+    fn digest_does_not_claim_a_number_for_a_pc_that_was_not_measured() {
+        let mut report = busy_report();
+        report.this_week.this_pc = UsageTotals::default();
+        let body = digest_text(&report).expect("summary").body;
+        assert_eq!(
+            body,
+            "SpiderRed watched your network for 7 days of the last 7 days. Open SpiderRed to see more."
+        );
+    }
+
+    #[test]
+    fn digest_is_quiet_for_a_week_that_was_watched_less_than_a_day() {
+        let mut report = busy_report();
+        report.this_week.watched_seconds = 86_399;
+        assert_eq!(digest_text(&report), None);
+        report.this_week.watched_seconds = 0;
+        assert_eq!(digest_text(&report), None);
+        report.this_week.watched_seconds = 86_400;
+        assert!(digest_text(&report).is_some());
+    }
+
+    #[test]
+    fn digest_is_short_and_free_of_fear_words_even_for_huge_numbers() {
+        let mut report = busy_report();
+        report.this_week.this_pc.received_bytes = u64::MAX / 2;
+        report.comparison = WeekComparison::Compared { percent: i32::MAX };
+        report.new_device_count = u32::MAX;
+        let text = digest_text(&report).expect("summary");
+        assert!(text.body.chars().count() <= 200, "{}", text.body);
+        let all = format!("{} {}", text.title, text.body).to_lowercase();
+        for word in FEAR_WORDS {
+            assert!(!all.contains(word), "{word} in {all}");
         }
     }
 }

@@ -136,6 +136,65 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent(/one tiny message/)
   })
 
+  it('does not send a weekly summary until the person turns it on', async () => {
+    renderWithProviders(<SettingsPage />)
+
+    const digest = await screen.findByRole('switch', { name: 'Send me a weekly summary' })
+    expect(digest).not.toBeChecked()
+    expect(fake.settings.weeklyDigest).toBe(false)
+    expect(
+      screen.getByText(/The same summary is always at the top of the Overview/),
+    ).toBeInTheDocument()
+  })
+
+  it('saves the weekly summary choice and leaves the other switches alone', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('switch', { name: 'Send me a weekly summary' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Send me a weekly summary' })).toBeChecked()
+    })
+    expect(fake.settings.weeklyDigest).toBe(true)
+    expect(fake.settings.notifyNewDevices).toBe(true)
+    expect(fake.settings.discoveryEnabled).toBe(false)
+
+    await user.click(screen.getByRole('switch', { name: 'Send me a weekly summary' }))
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Send me a weekly summary' })).not.toBeChecked()
+    })
+    expect(fake.settings.weeklyDigest).toBe(false)
+  })
+
+  it('says when the weekly summary choice could not be saved', async () => {
+    server.use(
+      http.patch(api('/api/v1/settings'), () =>
+        problem(500, 'SpiderRed hit a problem. Try again.'),
+      ),
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('switch', { name: 'Send me a weekly summary' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'SpiderRed hit a problem. Try again.',
+    )
+    expect(screen.getByRole('switch', { name: 'Send me a weekly summary' })).not.toBeChecked()
+  })
+
+  it('explains when the weekly summary comes', async () => {
+    renderWithProviders(<SettingsPage />)
+
+    const help = await screen.findByRole('button', { name: 'When does it come?' })
+    act(() => {
+      help.focus()
+    })
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/the first note comes next week/)
+  })
+
   it('keeps history for a month unless the person picks another time', async () => {
     renderWithProviders(<SettingsPage />)
 

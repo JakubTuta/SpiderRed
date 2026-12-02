@@ -16,4 +16,8 @@ notifyNewDevices?: boolean,
  * Keep history for this many days: 7, 30, 90 or 365. Older history is deleted right away.
  * Absent means unchanged.
  */
-historyDays?: number, };
+historyDays?: number, 
+/**
+ * Turn the weekly summary notification on or off. Absent means unchanged.
+ */
+weeklyDigest?: boolean, };

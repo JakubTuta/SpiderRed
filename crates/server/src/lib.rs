@@ -11,6 +11,7 @@ mod app;
 mod auth;
 mod clock;
 mod config;
+mod digest;
 mod endpoint;
 mod error;
 mod history_keeper;

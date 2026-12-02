@@ -16,4 +16,9 @@ notifyNewDevices: boolean,
 /**
  * How many days of history to keep: one of [`HISTORY_DAYS_CHOICES`]. 30 by default.
  */
-historyDays: number, };
+historyDays: number, 
+/**
+ * Show a short summary of the week as a notification, once a week (ADR-026). Off by
+ * default.
+ */
+weeklyDigest: boolean, };

@@ -19,6 +19,7 @@ use crate::alert_log::AlertLog;
 use crate::announcer::Announcer;
 use crate::auth::{ApiToken, require_token};
 use crate::config::{ServerConfig, ServerError};
+use crate::digest::DigestSender;
 use crate::history_keeper::HistoryKeeper;
 use crate::home_traffic::HomeTrafficPoller;
 use crate::monitor::Monitor;
@@ -42,6 +43,7 @@ pub struct App {
     sweeper: Sweeper,
     traffic: HomeTrafficPoller,
     keeper: HistoryKeeper,
+    digest: DigestSender,
     alerts: broadcast::Sender<NewDeviceAlert>,
     shutdown: CancellationToken,
 }
@@ -69,7 +71,7 @@ impl App {
 
         let alert_log = AlertLog::default();
         let state = AppState {
-            live: live_rx,
+            live: live_rx.clone(),
             events: events.clone(),
             store: Arc::clone(&store),
             settings: Arc::clone(&settings),
@@ -110,6 +112,13 @@ impl App {
             events.clone(),
             &config,
         );
+        let digest = DigestSender::new(
+            Arc::clone(&store),
+            settings.subscribe(),
+            live_rx,
+            alert_log.clone(),
+            &config,
+        );
         let (alerts, _) = broadcast::channel::<NewDeviceAlert>(ALERT_BACKLOG);
         let announcer = Announcer::new(settings.subscribe(), alerts.clone(), alert_log);
         let mut monitor = Monitor::new(
@@ -132,6 +141,7 @@ impl App {
             sweeper,
             traffic,
             keeper,
+            digest,
             alerts,
             shutdown,
         })
@@ -180,6 +190,13 @@ impl App {
         self.keeper.maintain_once().await;
     }
 
+    /// Sends the weekly summary now if it is due: it is on, between 09:00 and 21:00, the
+    /// desktop app is asking for alerts, and the week is not done. For tests: the real server
+    /// checks every few minutes.
+    pub async fn send_digest_now(&mut self) {
+        self.digest.send_once().await;
+    }
+
     /// Serves until the shutdown token is cancelled, then stops the monitor and the sweeper.
     pub async fn serve(self, listener: TcpListener) -> Result<(), ServerError> {
         let Self {
@@ -188,6 +205,7 @@ impl App {
             sweeper,
             traffic,
             keeper,
+            digest,
             alerts: _,
             shutdown,
         } = self;
@@ -195,6 +213,7 @@ impl App {
         let sweeper_task = tokio::spawn(sweeper.run(shutdown.clone()));
         let traffic_task = tokio::spawn(traffic.run(shutdown.clone()));
         let keeper_task = tokio::spawn(keeper.run(shutdown.clone()));
+        let digest_task = tokio::spawn(digest.run(shutdown.clone()));
 
         let result = axum::serve(listener, router)
             .with_graceful_shutdown(shutdown.clone().cancelled_owned())
@@ -206,6 +225,7 @@ impl App {
         let _ = sweeper_task.await;
         let _ = traffic_task.await;
         let _ = keeper_task.await;
+        let _ = digest_task.await;
         result.map_err(ServerError::from)
     }
 }
