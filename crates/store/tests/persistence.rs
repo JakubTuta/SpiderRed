@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use jiff::Timestamp;
+use spiderred_core::api::UpdateSettingsRequest;
 use spiderred_core::devices::Sighting;
 use spiderred_core::model::{DeviceName, MacAddress};
 use spiderred_store::Store;
@@ -53,4 +54,23 @@ fn keeps_devices_and_names_after_reopening() {
     assert_eq!(devices[0].mac, mac);
     assert_eq!(devices[0].user_name.as_deref(), Some("Kitchen tablet"));
     assert_eq!(devices[0].ips.len(), 1);
+}
+
+#[test]
+fn keeps_settings_after_reopening() {
+    let dir = TempDir::new("settings");
+    let path = dir.0.join("spiderred.db");
+
+    {
+        let store = Store::open(&path).unwrap();
+        assert!(!store.settings().unwrap().discovery_enabled);
+        store
+            .update_settings(&UpdateSettingsRequest {
+                discovery_enabled: Some(true),
+            })
+            .unwrap();
+    }
+
+    let store = Store::open(&path).unwrap();
+    assert!(store.settings().unwrap().discovery_enabled);
 }

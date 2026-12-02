@@ -6,6 +6,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use jiff::Timestamp;
 use rusqlite::{Connection, params};
 use rusqlite_migration::{M, Migrations};
+use spiderred_core::api::{Settings, UpdateSettingsRequest};
 use spiderred_core::devices::{Sighting, StoredDevice, StoredIp};
 use spiderred_core::model::{DeviceId, DeviceName, MacAddress};
 
@@ -14,7 +15,10 @@ use crate::error::StoreError;
 /// `last_seen` values are written at most this often per device and address.
 const LAST_SEEN_WRITE_INTERVAL_MS: i64 = 60_000;
 
-const MIGRATION_LIST: &[M<'static>] = &[M::up(include_str!("../migrations/0001_init.sql"))];
+const MIGRATION_LIST: &[M<'static>] = &[
+    M::up(include_str!("../migrations/0001_init.sql")),
+    M::up(include_str!("../migrations/0002_settings.sql")),
+];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 
 /// The device database. Cheap to share: wrap in an `Arc`.
@@ -138,6 +142,26 @@ impl Store {
             return Ok(None);
         }
         Ok(read_devices(&connection, Some(id))?.into_iter().next())
+    }
+
+    /// The saved settings. A fresh database has "Search my network" off.
+    pub fn settings(&self) -> Result<Settings, StoreError> {
+        let connection = self.connection();
+        let discovery_enabled = connection
+            .prepare_cached("SELECT discovery_enabled FROM settings WHERE id = 1")?
+            .query_row([], |row| row.get(0))?;
+        Ok(Settings { discovery_enabled })
+    }
+
+    /// Saves the fields that are present in `change` and returns the settings as they are now.
+    pub fn update_settings(&self, change: &UpdateSettingsRequest) -> Result<Settings, StoreError> {
+        let connection = self.connection();
+        let discovery_enabled = connection
+            .prepare_cached(
+                "UPDATE settings SET discovery_enabled = COALESCE(?1, discovery_enabled) WHERE id = 1 RETURNING discovery_enabled",
+            )?
+            .query_row([change.discovery_enabled], |row| row.get(0))?;
+        Ok(Settings { discovery_enabled })
     }
 }
 
@@ -320,5 +344,42 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn settings_start_with_search_off() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.settings().unwrap(), Settings::default());
+        assert!(!store.settings().unwrap().discovery_enabled);
+    }
+
+    #[test]
+    fn saves_settings_when_updated() {
+        let store = Store::open_in_memory().unwrap();
+        let on = UpdateSettingsRequest {
+            discovery_enabled: Some(true),
+        };
+        assert!(store.update_settings(&on).unwrap().discovery_enabled);
+        assert!(store.settings().unwrap().discovery_enabled);
+
+        let off = UpdateSettingsRequest {
+            discovery_enabled: Some(false),
+        };
+        assert!(!store.update_settings(&off).unwrap().discovery_enabled);
+        assert!(!store.settings().unwrap().discovery_enabled);
+    }
+
+    #[test]
+    fn leaves_settings_unchanged_when_the_update_is_empty() {
+        let store = Store::open_in_memory().unwrap();
+        let on = UpdateSettingsRequest {
+            discovery_enabled: Some(true),
+        };
+        store.update_settings(&on).unwrap();
+
+        let result = store
+            .update_settings(&UpdateSettingsRequest::default())
+            .unwrap();
+        assert!(result.discovery_enabled);
     }
 }
