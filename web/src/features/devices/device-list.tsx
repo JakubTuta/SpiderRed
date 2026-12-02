@@ -21,8 +21,8 @@ export function DeviceList() {
           Devices
         </h2>
         <p className="text-sm text-muted-foreground">
-          Phones, TVs, computers and other things connected to your network. A device shows up after
-          this PC has talked to it.
+          Phones, TVs, computers and other things connected to your network. Unless Search my
+          network is on, a device shows up only after this PC has talked to it.
         </p>
       </div>
 
@@ -72,7 +72,10 @@ function DeviceCard({ device }: { device: Device }) {
             <span className="font-medium">{device.online ? 'Online' : 'Not seen right now'}</span>
             <span className="text-muted-foreground">
               {device.online ? '' : `, last seen ${timeAgo(device.lastSeen)}`}
-            </span>
+            </span>{' '}
+            <HelpTip label="What does online mean?">
+              A device counts as online if SpiderRed saw it on your network in the last 10 minutes.
+            </HelpTip>
           </p>
           <p className="text-sm break-all text-muted-foreground">
             {device.ips.length > 0 ? device.ips.join(', ') : 'No address known'}

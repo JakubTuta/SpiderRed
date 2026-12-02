@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -29,6 +29,21 @@ describe('DeviceList', () => {
     expect(within(unnamed).getByText('Private address')).toBeInTheDocument()
     expect(within(unnamed).getByText('Not seen right now')).toBeInTheDocument()
     expect(within(unnamed).getByText(/last seen/)).toBeInTheDocument()
+  })
+
+  it('explains what online means', async () => {
+    renderWithProviders(<DeviceList />)
+
+    const router = (await screen.findByRole('heading', { name: 'Your router' })).closest('li')
+    const help = within(router as HTMLElement).getByRole('button', {
+      name: 'What does online mean?',
+    })
+    // Keyboard focus opens the tip without a delay.
+    act(() => {
+      help.focus()
+    })
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/in the last 10 minutes/)
   })
 
   it('shows an empty state when nothing is known yet', async () => {

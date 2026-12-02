@@ -1,0 +1,106 @@
+import { act, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http } from 'msw'
+import { describe, expect, it } from 'vitest'
+
+import { api, connectedNetwork, fake, problem } from '@/test/handlers'
+import { renderWithProviders } from '@/test/render'
+import { server } from '@/test/server'
+
+import { SettingsPage } from './settings-page'
+
+describe('SettingsPage', () => {
+  it('shows that searching is off until the person turns it on', async () => {
+    renderWithProviders(<SettingsPage />)
+
+    const search = await screen.findByRole('switch', { name: 'Search my network' })
+    expect(search).not.toBeChecked()
+    expect(
+      screen.getByText('Off. Only devices this PC has talked to are listed.'),
+    ).toBeInTheDocument()
+  })
+
+  it('saves the choice when the switch is turned on', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('switch', { name: 'Search my network' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Search my network' })).toBeChecked()
+    })
+    expect(fake.settings.discoveryEnabled).toBe(true)
+    expect(screen.getByText('On. The first search starts in a moment.')).toBeInTheDocument()
+  })
+
+  it('turns searching off again', async () => {
+    fake.settings = { discoveryEnabled: true }
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    const search = await screen.findByRole('switch', { name: 'Search my network' })
+    expect(search).toBeChecked()
+    await user.click(search)
+
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Search my network' })).not.toBeChecked()
+    })
+    expect(fake.settings.discoveryEnabled).toBe(false)
+  })
+
+  it('says when a search is running', async () => {
+    fake.settings = { discoveryEnabled: true }
+    fake.network = { ...connectedNetwork, searching: true }
+    renderWithProviders(<SettingsPage />)
+
+    expect(await screen.findByText('Searching your network now…')).toBeInTheDocument()
+  })
+
+  it('says how long ago the last search finished', async () => {
+    fake.settings = { discoveryEnabled: true }
+    fake.network = {
+      ...connectedNetwork,
+      lastSearchAt: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
+    }
+    renderWithProviders(<SettingsPage />)
+
+    expect(await screen.findByText('Last search finished 2 minutes ago.')).toBeInTheDocument()
+  })
+
+  it('explains what searching sends', async () => {
+    renderWithProviders(<SettingsPage />)
+
+    const help = await screen.findByRole('button', { name: 'What does searching send?' })
+    // Keyboard focus opens the tip without a delay.
+    act(() => {
+      help.focus()
+    })
+
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/one tiny message/)
+  })
+
+  it('shows an error when the settings cannot be loaded', async () => {
+    server.use(http.get(api('/api/v1/settings'), () => problem(500, 'SpiderRed hit a problem.')))
+    renderWithProviders(<SettingsPage />)
+
+    expect(await screen.findByText('SpiderRed hit a problem.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('explains when the choice could not be saved', async () => {
+    server.use(
+      http.patch(api('/api/v1/settings'), () =>
+        problem(500, 'SpiderRed hit a problem. Try again.'),
+      ),
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('switch', { name: 'Search my network' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'SpiderRed hit a problem. Try again.',
+    )
+    expect(screen.getByRole('switch', { name: 'Search my network' })).not.toBeChecked()
+  })
+})

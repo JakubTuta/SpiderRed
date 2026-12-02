@@ -21,6 +21,9 @@ describe('the app', () => {
     expect(
       await screen.findByRole('heading', { name: 'Programs using the network now' }),
     ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: 'Settings' }))
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
   })
 
   it('listens for live updates while open', async () => {

@@ -3,4 +3,5 @@ export const queryKeys = {
   network: ['network'] as const,
   devices: ['devices'] as const,
   connections: ['connections'] as const,
+  settings: ['settings'] as const,
 }

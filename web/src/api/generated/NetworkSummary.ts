@@ -44,4 +44,12 @@ deviceCount: number,
 /**
  * Devices seen right now.
  */
-onlineDeviceCount: number, };
+onlineDeviceCount: number, 
+/**
+ * A search of the network (see [`Settings::discovery_enabled`]) is running now.
+ */
+searching: boolean, 
+/**
+ * When the last search ended. `None` if none has finished since SpiderRed started.
+ */
+lastSearchAt: string | null, };

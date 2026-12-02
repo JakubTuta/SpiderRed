@@ -4,6 +4,8 @@ import type { Connection } from '@/api/generated/Connection'
 import type { Device } from '@/api/generated/Device'
 import type { NetworkSummary } from '@/api/generated/NetworkSummary'
 import type { Problem } from '@/api/generated/Problem'
+import type { Settings } from '@/api/generated/Settings'
+import type { UpdateSettingsRequest } from '@/api/generated/UpdateSettingsRequest'
 
 /** Full URL of an API path as seen by the tests (see `VITE_API_BASE_URL` in vite.config.ts). */
 export function api(path: string): string {
@@ -21,6 +23,8 @@ export const connectedNetwork: NetworkSummary = {
   dnsServers: ['192.168.18.1', '1.1.1.1'],
   deviceCount: 3,
   onlineDeviceCount: 2,
+  searching: false,
+  lastSearchAt: null,
 }
 
 export const disconnectedNetwork: NetworkSummary = {
@@ -34,6 +38,8 @@ export const disconnectedNetwork: NetworkSummary = {
   dnsServers: [],
   deviceCount: 0,
   onlineDeviceCount: 0,
+  searching: false,
+  lastSearchAt: null,
 }
 
 function device(overrides: Partial<Device> & Pick<Device, 'id' | 'mac' | 'name'>): Device {
@@ -110,17 +116,23 @@ export const sampleConnections: Connection[] = [
   },
 ]
 
+export function initialSettings(): Settings {
+  return { discoveryEnabled: false }
+}
+
 /** Mutable state behind the fake API, so a rename shows up in the next list request. */
 export const fake = {
   network: connectedNetwork,
   devices: initialDevices(),
   connections: sampleConnections,
+  settings: initialSettings(),
 }
 
 export function resetFake(): void {
   fake.network = connectedNetwork
   fake.devices = initialDevices()
   fake.connections = sampleConnections
+  fake.settings = initialSettings()
 }
 
 export function problem(status: number, detail: string): Response {
@@ -135,6 +147,12 @@ export const handlers = [
   http.get(api('/api/v1/network'), () => HttpResponse.json(fake.network)),
   http.get(api('/api/v1/devices'), () => HttpResponse.json({ items: fake.devices })),
   http.get(api('/api/v1/connections'), () => HttpResponse.json({ items: fake.connections })),
+  http.get(api('/api/v1/settings'), () => HttpResponse.json(fake.settings)),
+  http.patch(api('/api/v1/settings'), async ({ request }) => {
+    const change = (await request.json()) as UpdateSettingsRequest
+    fake.settings = { ...fake.settings, ...change }
+    return HttpResponse.json(fake.settings)
+  }),
   http.patch(api('/api/v1/devices/:id'), async ({ params, request }) => {
     const body = (await request.json()) as { name: string | null }
     const found = fake.devices.find((d) => String(d.id) === params.id)

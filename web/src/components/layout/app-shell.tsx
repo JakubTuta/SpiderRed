@@ -7,6 +7,7 @@ const LINKS = [
   { to: '/', label: 'Overview' },
   { to: '/devices', label: 'Devices' },
   { to: '/activity', label: 'Activity' },
+  { to: '/settings', label: 'Settings' },
 ] as const
 
 /** Page frame: title, main navigation and the content area. */

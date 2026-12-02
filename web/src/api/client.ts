@@ -3,7 +3,9 @@ import type { Device } from './generated/Device'
 import type { DeviceList } from './generated/DeviceList'
 import type { NetworkSummary } from './generated/NetworkSummary'
 import type { Problem } from './generated/Problem'
+import type { Settings } from './generated/Settings'
 import type { UpdateDeviceRequest } from './generated/UpdateDeviceRequest'
+import type { UpdateSettingsRequest } from './generated/UpdateSettingsRequest'
 import { getApiBaseUrl } from './base-url'
 
 /** The backend answered with an error, or could not be reached. */
@@ -55,6 +57,19 @@ export async function getDevices(): Promise<Device[]> {
 
 export async function getConnections(): Promise<ConnectionList['items']> {
   return (await request<ConnectionList>('/api/v1/connections')).items
+}
+
+export function getSettings(): Promise<Settings> {
+  return request('/api/v1/settings')
+}
+
+/** Saves the settings that are present in `change`. The others stay as they are. */
+export function updateSettings(change: UpdateSettingsRequest): Promise<Settings> {
+  return request('/api/v1/settings', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  })
 }
 
 /** Sets a device's name, or removes it when `name` is `null`. */
