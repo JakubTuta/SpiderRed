@@ -64,6 +64,15 @@ Commit the regenerated files in `web/src/api/generated/`. CI fails if they are s
 
 Delete the file to reset all data.
 
+## Building the installer
+
+```powershell
+bun run build
+```
+
+The installer is written to `targeteleaseundle
+sis\SpiderRed_<version>_x64-setup.exe`. The first build downloads the NSIS tooling. The installer is unsigned, so Windows SmartScreen shows a warning until signing is set up (M6). Do not run `target\debug\spiderred-desktop.exe` directly: debug builds expect the Vite dev server (`bun run dev`).
+
 ## Adding a UI component
 
 ```powershell

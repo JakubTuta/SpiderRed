@@ -4,9 +4,15 @@
   "version": "0.1.0",
   "identifier": "dev.spiderred.app",
   "build": {
-    "beforeDevCommand": { "script": "bun run dev", "cwd": "../../web" },
+    "beforeDevCommand": {
+      "script": "bun run dev",
+      "cwd": "../../web"
+    },
     "devUrl": "http://localhost:5173",
-    "beforeBuildCommand": { "script": "bun run build", "cwd": "../../web" },
+    "beforeBuildCommand": {
+      "script": "bun run build",
+      "cwd": "../../web"
+    },
     "frontendDist": "../../web/dist"
   },
   "app": {
@@ -18,7 +24,8 @@
         "width": 1000,
         "height": 760,
         "minWidth": 640,
-        "minHeight": 480
+        "minHeight": 480,
+        "visible": false
       }
     ],
     "security": {
@@ -28,7 +35,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -37,6 +46,20 @@
       "icons/icon.ico"
     ],
     "shortDescription": "See what is happening on your home network, in plain words.",
-    "license": "MIT OR Apache-2.0"
+    "license": "MIT OR Apache-2.0",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "windows/hooks.nsh",
+        "displayLanguageSelector": false,
+        "languages": [
+          "English"
+        ]
+      }
+    },
+    "publisher": "SpiderRed"
   }
 }

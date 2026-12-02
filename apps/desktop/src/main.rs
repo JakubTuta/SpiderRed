@@ -15,6 +15,9 @@ use backend::Backend;
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
 
+/// Command-line flag used by the autostart entry: start hidden in the tray.
+const START_MINIMIZED_FLAG: &str = "--minimized";
+
 /// How long to wait for the backend to stop when the app quits.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
@@ -53,6 +56,10 @@ fn main() -> anyhow::Result<()> {
         .setup(|app| {
             app.manage(backend::start(app.handle())?);
             tray::create(app.handle())?;
+            // Started by Windows at sign-in: stay in the tray instead of opening the window.
+            if !std::env::args().any(|arg| arg == START_MINIMIZED_FLAG) {
+                show_main_window(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

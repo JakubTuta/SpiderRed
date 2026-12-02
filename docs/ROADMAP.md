@@ -103,7 +103,7 @@ Plain language starts in M0 and continues every milestone. This milestone adds:
 
 ### M6: Ship (3–5 weeks)
 
-- [ ] Tauri NSIS installer that also installs the service
+- [x] Tauri NSIS installer (per-user, desktop icon, optional autostart) built early in M0; M6 extends it to install the service
 - [ ] Updater, signing (Azure Artifact Signing is **not** available to EU individuals: use an OV certificate or a registered organization; EV no longer bypasses SmartScreen), AV submissions
 - [ ] Hardening review, `SECURITY.md`
 

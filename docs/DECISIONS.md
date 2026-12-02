@@ -129,3 +129,15 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 **Context.** `cargo deny` flags `chrono` as unmaintained (RUSTSEC-2026-0543, no safe upgrade). `ts-rs` can export `jiff` types to TypeScript.
 
 **Decision.** Use `jiff::Timestamp` for instants in code. SQLite stores integer Unix milliseconds. The wire format is RFC 3339 (`jiff` serde default). `chrono` is not in the dependency tree; keep it that way (`cargo tree -i chrono` must find nothing).
+
+---
+
+## ADR-014: Per-user installer; autostart is opt-in and set by the installer
+
+**Status:** Accepted (2026-12-02)
+
+**Context.** Users need a normal installer, a desktop icon and an optional "start with Windows". The backend currently runs as the user (ADR-002), so nothing needs administrator rights.
+
+**Decision.** Ship a Tauri NSIS installer in per-user mode (no administrator prompt, installs under `%LOCALAPPDATA%`). It bundles the WebView2 bootstrapper so installing needs no internet. The wizard's finish page offers the desktop shortcut. A custom hook (`apps/desktop/windows/hooks.nsh`) asks once whether to start SpiderRed at sign-in; if yes it writes a per-user `Run` entry that starts the app with `--minimized` (tray only). Silent installs never add autostart. The uninstaller removes the entry. Moving to a Windows Service (M2) will need a new ADR for per-machine installation.
+
+**Consequences.** The installer is unsigned until M6, so Windows SmartScreen will warn. A later in-app "start with Windows" setting is not built yet.
