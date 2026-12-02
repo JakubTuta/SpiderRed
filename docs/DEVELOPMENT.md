@@ -70,8 +70,7 @@ Delete the file to reset all data.
 bun run build
 ```
 
-The installer is written to `targeteleaseundle
-sis\SpiderRed_<version>_x64-setup.exe`. The first build downloads the NSIS tooling. The installer is unsigned, so Windows SmartScreen shows a warning until signing is set up (M6). Do not run `target\debug\spiderred-desktop.exe` directly: debug builds expect the Vite dev server (`bun run dev`).
+The installer is written to `target/release/bundle/nsis/SpiderRed_<version>_x64-setup.exe`. The first build downloads the NSIS tooling. The installer is unsigned, so Windows SmartScreen shows a warning until signing is set up (M6). Do not run `target\debug\spiderred-desktop.exe` directly: debug builds expect the Vite dev server (`bun run dev`).
 
 ## Adding a UI component
 
