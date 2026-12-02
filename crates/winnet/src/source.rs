@@ -8,12 +8,12 @@ use std::time::{Duration, Instant};
 use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    NetSource, NetSourceError, ProcessLabel, ProgramBytes, ProgramFile, RawConnection, RawNeighbor,
-    RawNetwork, TcpLimits, TrafficReading, UdpQuery, UdpReply,
+    DnsListener, HostFacts, NetSource, NetSourceError, ProcessLabel, ProgramBytes, ProgramFile,
+    RawConnection, RawNeighbor, RawNetwork, TcpLimits, TrafficReading, UdpQuery, UdpReply,
 };
 
 use crate::ffi::etw::Session;
-use crate::ffi::{adapters, arp, neighbors, process, tcp};
+use crate::ffi::{adapters, arp, firewall, neighbors, power, process, socket, tcp};
 use crate::program_info::FileCache;
 use crate::{lan, primary};
 
@@ -190,4 +190,36 @@ impl NetSource for WinNetSource {
     ) -> Result<Vec<u8>, NetSourceError> {
         lan::tcp_exchange(target, request, limits)
     }
+
+    fn open_dns_listener(&self, address: Ipv4Addr) -> Result<DnsListener, NetSourceError> {
+        let target = SocketAddrV4::new(address, DNS_PORT);
+        let udp = socket::bind_udp_exclusive(target)?;
+        let tcp = socket::bind_tcp_exclusive(target)?;
+        Ok(DnsListener { udp, tcp })
+    }
+
+    fn set_dns_firewall(&self, open: bool) -> Result<(), NetSourceError> {
+        firewall::set_dns_rules(open)
+    }
+
+    fn host_facts(&self) -> Result<HostFacts, NetSourceError> {
+        let address_from_router = adapters::list()
+            .ok()
+            .and_then(|all| primary::select(&all).map(|adapter| adapter.dhcp_enabled));
+        Ok(HostFacts {
+            has_battery: power::has_battery(),
+            sleep_after: power::sleep_after_on_mains(),
+            network_is_public: firewall::network_is_public(),
+            address_from_router,
+        })
+    }
+}
+
+/// The port of name lookups.
+const DNS_PORT: u16 = 53;
+
+/// Removes the firewall rules of the DNS sensor. The uninstaller calls it so no rule is left
+/// behind (ADR-027). Removing rules that are not there is not an error.
+pub fn remove_dns_firewall_rules() -> Result<(), NetSourceError> {
+    firewall::set_dns_rules(false)
 }

@@ -4,7 +4,7 @@
 //! [`crate::fake::FakeNetSource`]. All methods block, so async code must call them through
 //! `spawn_blocking`.
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
+use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, TcpListener, UdpSocket};
 use std::time::Duration;
 
 use crate::api::AdapterKind;
@@ -25,6 +25,20 @@ pub enum NetSourceError {
     /// Any other failure.
     #[error("{0}")]
     Other(String),
+}
+
+impl NetSourceError {
+    /// Whether this is the answer to "that address and port are taken": another program uses
+    /// them, or holds them exclusively (Windows error 10048 or 10013).
+    pub const fn is_port_in_use(&self) -> bool {
+        matches!(
+            self,
+            Self::Os {
+                code: 10048 | 10013,
+                ..
+            }
+        )
+    }
 }
 
 /// Reads the network state of this PC.
@@ -88,6 +102,56 @@ pub trait NetSource: Send + Sync {
         request: &[u8],
         limits: TcpLimits,
     ) -> Result<Vec<u8>, NetSourceError>;
+
+    /// Opens port 53 on `address`, over UDP and TCP, for the DNS sensor (ADR-027). The ports
+    /// are held exclusively, so no other program can listen on them at the same time. Both
+    /// sockets are blocking; the caller switches them to non-blocking.
+    ///
+    /// `address` must be this PC's own private address. Fails when the port is taken (see
+    /// [`NetSourceError::is_port_in_use`]).
+    fn open_dns_listener(&self, _address: Ipv4Addr) -> Result<DnsListener, NetSourceError> {
+        Err(NetSourceError::Other(
+            "this source cannot open the DNS sensor's ports".to_owned(),
+        ))
+    }
+
+    /// Opens (`true`) or closes (`false`) port 53 in the firewall for the DNS sensor, for this
+    /// program, on the local subnet only (ADR-027). Closing when nothing is open is not an error.
+    fn set_dns_firewall(&self, _open: bool) -> Result<(), NetSourceError> {
+        Err(NetSourceError::Other(
+            "this source cannot change the firewall".to_owned(),
+        ))
+    }
+
+    /// Facts about this PC that the DNS sensor warns about. A fact that cannot be read is
+    /// `None`, never a guess.
+    fn host_facts(&self) -> Result<HostFacts, NetSourceError> {
+        Ok(HostFacts::default())
+    }
+}
+
+/// The two ports of the DNS sensor (ADR-027).
+#[derive(Debug)]
+pub struct DnsListener {
+    /// Port 53 over UDP.
+    pub udp: UdpSocket,
+    /// Port 53 over TCP, already listening.
+    pub tcp: TcpListener,
+}
+
+/// What the DNS sensor warns about (ADR-027). Every field is `None` when it is not known.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HostFacts {
+    /// This PC runs on a battery (a laptop or a tablet).
+    pub has_battery: Option<bool>,
+    /// How long this PC may sit idle on mains power before it goes to sleep.
+    /// `Some(Duration::ZERO)` means it never sleeps by itself.
+    pub sleep_after: Option<Duration>,
+    /// Windows treats the current network as a public one, where its firewall keeps incoming
+    /// connections out.
+    pub network_is_public: Option<bool>,
+    /// The adapter's address comes from the router (DHCP), so it can change.
+    pub address_from_router: Option<bool>,
 }
 
 /// What the file of a program says about itself, in its version information (ADR-025). Anyone

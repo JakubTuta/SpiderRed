@@ -1,14 +1,14 @@
 //! A scriptable in-memory [`NetSource`] for tests.
 
 use std::collections::HashMap;
-use std::net::{Ipv4Addr, SocketAddrV4};
+use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, UdpSocket};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::etw::dns_client::DnsAnswer;
 use crate::model::MacAddress;
 use crate::net_source::{
-    NetSource, NetSourceError, ProgramBytes, ProgramFile, RawConnection, RawNeighbor, RawNetwork,
-    TcpLimits, TrafficReading, UdpQuery, UdpReply,
+    DnsListener, HostFacts, NetSource, NetSourceError, ProgramBytes, ProgramFile, RawConnection,
+    RawNeighbor, RawNetwork, TcpLimits, TrafficReading, UdpQuery, UdpReply,
 };
 
 /// Answers a UDP query the way the network would.
@@ -31,6 +31,11 @@ struct State {
     udp_sent: Vec<UdpQuery>,
     tcp_responder: Option<TcpResponder>,
     tcp_sent: Vec<(SocketAddrV4, Vec<u8>)>,
+    dns_listener_requests: Vec<Ipv4Addr>,
+    dns_listener_error: Option<u32>,
+    firewall_calls: Vec<bool>,
+    firewall_failing: bool,
+    host_facts: HostFacts,
     fail: bool,
 }
 
@@ -118,6 +123,33 @@ impl FakeNetSource {
     /// Every TCP request that was sent so far, with its target, in order.
     pub fn tcp_sent(&self) -> Vec<(SocketAddrV4, Vec<u8>)> {
         self.state().tcp_sent.clone()
+    }
+
+    /// Makes [`NetSource::open_dns_listener`] fail with this Windows error code, or work again
+    /// with `None`. 10048 is "address in use".
+    pub fn set_dns_listener_error(&self, code: Option<u32>) {
+        self.state().dns_listener_error = code;
+    }
+
+    /// The addresses [`NetSource::open_dns_listener`] was asked to open, oldest first. The fake
+    /// opens the two ports on `127.0.0.1` with a free port instead.
+    pub fn dns_listener_requests(&self) -> Vec<Ipv4Addr> {
+        self.state().dns_listener_requests.clone()
+    }
+
+    /// Makes [`NetSource::set_dns_firewall`] fail (or work again).
+    pub fn set_dns_firewall_failing(&self, failing: bool) {
+        self.state().firewall_failing = failing;
+    }
+
+    /// Every [`NetSource::set_dns_firewall`] call that worked, oldest first: `true` is open.
+    pub fn firewall_calls(&self) -> Vec<bool> {
+        self.state().firewall_calls.clone()
+    }
+
+    /// Sets what [`NetSource::host_facts`] reports.
+    pub fn set_host_facts(&self, facts: HostFacts) {
+        self.state().host_facts = facts;
     }
 
     /// Makes every call fail (or succeed again).
@@ -214,5 +246,104 @@ impl NetSource for FakeNetSource {
             return Err(NetSourceError::Other("fake: answer too long".to_owned()));
         }
         Ok(answer)
+    }
+
+    fn open_dns_listener(&self, address: Ipv4Addr) -> Result<DnsListener, NetSourceError> {
+        let mut state = self.state();
+        Self::check(&state)?;
+        state.dns_listener_requests.push(address);
+        if let Some(code) = state.dns_listener_error {
+            return Err(NetSourceError::Os {
+                operation: "bind",
+                code,
+            });
+        }
+        drop(state);
+        // The UDP and the TCP port must be the same, like port 53 is for both.
+        for _ in 0..50 {
+            let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| fake_io(&error))?;
+            let port = udp.local_addr().map_err(|error| fake_io(&error))?.port();
+            if let Ok(tcp) = TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
+                return Ok(DnsListener { udp, tcp });
+            }
+        }
+        Err(NetSourceError::Other(
+            "fake: no free port for both UDP and TCP".to_owned(),
+        ))
+    }
+
+    fn set_dns_firewall(&self, open: bool) -> Result<(), NetSourceError> {
+        let mut state = self.state();
+        Self::check(&state)?;
+        if state.firewall_failing {
+            return Err(NetSourceError::Os {
+                operation: "INetFwRules::Add",
+                code: 0x8007_0005,
+            });
+        }
+        state.firewall_calls.push(open);
+        Ok(())
+    }
+
+    fn host_facts(&self) -> Result<HostFacts, NetSourceError> {
+        let state = self.state();
+        Self::check(&state)?;
+        Ok(state.host_facts)
+    }
+}
+
+fn fake_io(error: &std::io::Error) -> NetSourceError {
+    NetSourceError::Other(format!("fake: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opens_udp_and_tcp_on_the_same_free_port() {
+        let source = FakeNetSource::new();
+        let address = Ipv4Addr::new(192, 168, 1, 57);
+        let listener = source.open_dns_listener(address).unwrap();
+        assert_eq!(
+            listener.udp.local_addr().unwrap().port(),
+            listener.tcp.local_addr().unwrap().port()
+        );
+        assert_eq!(source.dns_listener_requests(), vec![address]);
+    }
+
+    #[test]
+    fn says_the_port_is_taken_when_told_to() {
+        let source = FakeNetSource::new();
+        source.set_dns_listener_error(Some(10048));
+        let error = source
+            .open_dns_listener(Ipv4Addr::new(192, 168, 1, 57))
+            .unwrap_err();
+        assert!(error.is_port_in_use());
+        source.set_dns_listener_error(None);
+        assert!(source.open_dns_listener(Ipv4Addr::LOCALHOST).is_ok());
+    }
+
+    #[test]
+    fn records_firewall_calls_that_worked_only() {
+        let source = FakeNetSource::new();
+        source.set_dns_firewall(true).unwrap();
+        source.set_dns_firewall_failing(true);
+        assert!(source.set_dns_firewall(false).is_err());
+        source.set_dns_firewall_failing(false);
+        source.set_dns_firewall(false).unwrap();
+        assert_eq!(source.firewall_calls(), vec![true, false]);
+    }
+
+    #[test]
+    fn knows_only_the_windows_port_errors_as_a_taken_port() {
+        let os = |code| NetSourceError::Os {
+            operation: "bind",
+            code,
+        };
+        assert!(os(10048).is_port_in_use());
+        assert!(os(10013).is_port_in_use());
+        assert!(!os(10049).is_port_in_use());
+        assert!(!NetSourceError::Other("x".to_owned()).is_port_in_use());
     }
 }

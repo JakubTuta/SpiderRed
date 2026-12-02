@@ -29,7 +29,12 @@ pub(crate) struct Adapter {
     pub gateways: Vec<IpAddr>,
     pub dns_servers: Vec<IpAddr>,
     pub ipv4_metric: u32,
+    /// The adapter's address comes from a DHCP server (the router), so it can change.
+    pub dhcp_enabled: bool,
 }
+
+/// `IP_ADAPTER_DHCP_ENABLED`: the adapter uses DHCP for IPv4.
+const DHCP_ENABLED: u32 = 0x0004;
 
 /// Lists all adapters, including ones that are down.
 pub(crate) fn list() -> Result<Vec<Adapter>, NetSourceError> {
@@ -146,6 +151,8 @@ unsafe fn read_adapter(node: &IP_ADAPTER_ADDRESSES_LH) -> Adapter {
         gateways,
         dns_servers,
         ipv4_metric: node.Ipv4Metric,
+        // SAFETY: `Flags` is the plain 32-bit view of a union whose bytes Windows initialized.
+        dhcp_enabled: unsafe { node.Anonymous2.Flags } & DHCP_ENABLED != 0,
     }
 }
 

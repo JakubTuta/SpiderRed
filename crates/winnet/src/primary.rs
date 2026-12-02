@@ -71,6 +71,7 @@ mod tests {
             gateways: gateway.map(|g| g.parse().unwrap()).into_iter().collect(),
             dns_servers: vec![],
             ipv4_metric: metric,
+            dhcp_enabled: true,
         }
     }
 

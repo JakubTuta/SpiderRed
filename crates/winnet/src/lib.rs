@@ -20,4 +20,4 @@ mod program_info;
 pub mod service;
 mod source;
 
-pub use source::WinNetSource;
+pub use source::{WinNetSource, remove_dns_firewall_rules};

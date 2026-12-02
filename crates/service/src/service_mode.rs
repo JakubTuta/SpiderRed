@@ -32,6 +32,10 @@ pub(crate) fn install() -> anyhow::Result<()> {
 pub(crate) fn uninstall() -> anyhow::Result<()> {
     service::uninstall().context("could not remove the service")?;
     tracing::info!("the service is removed");
+    // The DNS sensor's firewall rules (ADR-027). A failure here must not undo the uninstall.
+    if let Err(error) = spiderred_winnet::remove_dns_firewall_rules() {
+        tracing::warn!(%error, "could not remove the firewall rules of the DNS sensor");
+    }
     Ok(())
 }
 
