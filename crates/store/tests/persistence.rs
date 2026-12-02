@@ -67,6 +67,7 @@ fn keeps_settings_after_reopening() {
         store
             .update_settings(&UpdateSettingsRequest {
                 discovery_enabled: Some(true),
+                ..UpdateSettingsRequest::default()
             })
             .unwrap();
     }

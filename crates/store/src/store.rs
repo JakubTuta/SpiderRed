@@ -20,6 +20,7 @@ const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0001_init.sql")),
     M::up(include_str!("../migrations/0002_settings.sql")),
     M::up(include_str!("../migrations/0003_device_details.sql")),
+    M::up(include_str!("../migrations/0004_notify_setting.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 
@@ -65,7 +66,8 @@ impl Store {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Saves what the last poll saw, in one transaction.
+    /// Saves what the last poll saw, in one transaction. Returns the hardware addresses of the
+    /// devices that were not known before.
     ///
     /// New devices and addresses are always inserted. `last_seen` is refreshed only for
     /// confirmed sightings, and at most once per minute, to keep disk writes low.
@@ -73,18 +75,22 @@ impl Store {
         &self,
         sightings: &[Sighting],
         now: Timestamp,
-    ) -> Result<(), StoreError> {
+    ) -> Result<Vec<MacAddress>, StoreError> {
         let now_ms = now.as_millisecond();
         let mut connection = self.connection();
         let transaction = connection.transaction()?;
+        let mut inserted = Vec::new();
         for sighting in sightings {
             let mac = sighting.mac.to_string();
-            transaction
+            let added = transaction
                 .prepare_cached(
                     "INSERT INTO devices (mac, first_seen_ms, last_seen_ms) VALUES (?1, ?2, ?2) \
                  ON CONFLICT (mac) DO NOTHING",
                 )?
                 .execute(params![mac, now_ms])?;
+            if added == 1 {
+                inserted.push(sighting.mac);
+            }
             let device_id: i64 = transaction
                 .prepare_cached("SELECT id FROM devices WHERE mac = ?1")?
                 .query_row([&mac], |row| row.get(0))?;
@@ -120,7 +126,7 @@ impl Store {
             }
         }
         transaction.commit()?;
-        Ok(())
+        Ok(inserted)
     }
 
     /// Saves what devices said about themselves, in one transaction. Each hint belongs to the
@@ -207,21 +213,38 @@ impl Store {
     /// The saved settings. A fresh database has "Search my network" off.
     pub fn settings(&self) -> Result<Settings, StoreError> {
         let connection = self.connection();
-        let discovery_enabled = connection
-            .prepare_cached("SELECT discovery_enabled FROM settings WHERE id = 1")?
-            .query_row([], |row| row.get(0))?;
-        Ok(Settings { discovery_enabled })
+        let settings = connection
+            .prepare_cached(
+                "SELECT discovery_enabled, notify_new_devices FROM settings WHERE id = 1",
+            )?
+            .query_row([], |row| {
+                Ok(Settings {
+                    discovery_enabled: row.get(0)?,
+                    notify_new_devices: row.get(1)?,
+                })
+            })?;
+        Ok(settings)
     }
 
     /// Saves the fields that are present in `change` and returns the settings as they are now.
     pub fn update_settings(&self, change: &UpdateSettingsRequest) -> Result<Settings, StoreError> {
         let connection = self.connection();
-        let discovery_enabled = connection
+        let settings = connection
             .prepare_cached(
-                "UPDATE settings SET discovery_enabled = COALESCE(?1, discovery_enabled) WHERE id = 1 RETURNING discovery_enabled",
+                "UPDATE settings SET discovery_enabled = COALESCE(?1, discovery_enabled), \
+                 notify_new_devices = COALESCE(?2, notify_new_devices) \
+                 WHERE id = 1 RETURNING discovery_enabled, notify_new_devices",
             )?
-            .query_row([change.discovery_enabled], |row| row.get(0))?;
-        Ok(Settings { discovery_enabled })
+            .query_row(
+                params![change.discovery_enabled, change.notify_new_devices],
+                |row| {
+                    Ok(Settings {
+                        discovery_enabled: row.get(0)?,
+                        notify_new_devices: row.get(1)?,
+                    })
+                },
+            )?;
+        Ok(settings)
     }
 }
 
@@ -463,15 +486,52 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let on = UpdateSettingsRequest {
             discovery_enabled: Some(true),
+            ..UpdateSettingsRequest::default()
         };
         assert!(store.update_settings(&on).unwrap().discovery_enabled);
         assert!(store.settings().unwrap().discovery_enabled);
 
         let off = UpdateSettingsRequest {
             discovery_enabled: Some(false),
+            ..UpdateSettingsRequest::default()
         };
         assert!(!store.update_settings(&off).unwrap().discovery_enabled);
         assert!(!store.settings().unwrap().discovery_enabled);
+    }
+
+    #[test]
+    fn new_device_alerts_start_on_and_change_independently() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(store.settings().unwrap().notify_new_devices);
+
+        let off = UpdateSettingsRequest {
+            notify_new_devices: Some(false),
+            ..UpdateSettingsRequest::default()
+        };
+        let saved = store.update_settings(&off).unwrap();
+        assert!(!saved.notify_new_devices);
+        assert!(!saved.discovery_enabled, "the other setting is untouched");
+        assert!(!store.settings().unwrap().notify_new_devices);
+    }
+
+    #[test]
+    fn reports_which_devices_are_new() {
+        let store = Store::open_in_memory().unwrap();
+        let first = store
+            .record_sightings(&[sighting(PHONE, &["192.168.1.20"], true)], ts(0))
+            .unwrap();
+        assert_eq!(first, [PHONE]);
+
+        let again = store
+            .record_sightings(
+                &[
+                    sighting(PHONE, &["192.168.1.20"], true),
+                    sighting(ROUTER, &["192.168.1.1"], true),
+                ],
+                ts(1_000),
+            )
+            .unwrap();
+        assert_eq!(again, [ROUTER], "the phone was known already");
     }
 
     #[test]
@@ -479,6 +539,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let on = UpdateSettingsRequest {
             discovery_enabled: Some(true),
+            ..UpdateSettingsRequest::default()
         };
         store.update_settings(&on).unwrap();
 
