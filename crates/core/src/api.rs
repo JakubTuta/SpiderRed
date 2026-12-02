@@ -632,6 +632,168 @@ pub struct About {
     pub source: AboutSource,
 }
 
+/// Bytes and measuring time of one scope over a period.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UsageTotals {
+    /// Bytes downloaded.
+    pub received_bytes: u64,
+    /// Bytes uploaded.
+    pub sent_bytes: u64,
+    /// How many seconds these bytes could be measured.
+    pub measured_seconds: u64,
+}
+
+/// What was measured over one week of whole days.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WeekTotals {
+    /// How many seconds SpiderRed was running.
+    pub watched_seconds: u64,
+    /// This PC's traffic.
+    pub this_pc: UsageTotals,
+    /// The whole home's traffic, from the router's counters.
+    pub home: UsageTotals,
+}
+
+/// How this week compares with the week before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum WeekComparison {
+    /// Both weeks were measured. `percent` is how much more (positive) or less (negative) data
+    /// this PC used per measured hour.
+    Compared {
+        /// The change, rounded to a whole percent.
+        percent: i32,
+    },
+    /// The week before is older than the history the user keeps.
+    NotKept,
+    /// One of the weeks was watched or measured too little to compare.
+    TooLittleMeasured,
+}
+
+/// The week report behind the "Your week" card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WeekReport {
+    /// The start of the first day of the week.
+    pub from: Timestamp,
+    /// The end of the last day of the week: the start of today.
+    pub to: Timestamp,
+    /// The seven whole days before today.
+    pub this_week: WeekTotals,
+    /// The seven days before that. `None` when history is not kept that long.
+    pub week_before: Option<WeekTotals>,
+    /// What the two weeks say together.
+    pub comparison: WeekComparison,
+    /// The programs on this PC that used the most data, at most three.
+    pub top_programs: Vec<NamedUsage>,
+    /// The websites that used the most data, grouped by service, at most three.
+    pub top_websites: Vec<NamedUsage>,
+    /// Names of devices seen for the first time this week, at most five.
+    pub new_devices: Vec<String>,
+    /// How many devices were seen for the first time this week.
+    pub new_device_count: u32,
+}
+
+/// What an insight is about. Lets the UI pick an icon and tests name the rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum InsightKind {
+    /// Devices were seen for the first time.
+    NewDevices,
+    /// This PC used much more data than the week before.
+    MoreDataThanUsual,
+    /// This PC used much less data than the week before.
+    LessDataThanUsual,
+    /// One program used most of the data.
+    OneProgramUsedMost,
+    /// This PC uploaded a lot.
+    ManyUploads,
+    /// Updates used a lot of data.
+    UpdatesUsedALot,
+    /// SpiderRed was running for only part of the week.
+    PartlyWatched,
+    /// Traffic per program cannot be measured.
+    PerProgramUnavailable,
+    /// Some devices have no name.
+    UnnamedDevices,
+    /// "Search my network" is off.
+    SearchOff,
+}
+
+/// Whether an insight says what happened or what the user can do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum InsightTone {
+    /// Something that happened.
+    News,
+    /// Something the user can do.
+    Tip,
+}
+
+/// A page of the app that an insight can point to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum InsightPage {
+    /// The Devices page.
+    Devices,
+    /// The Activity page.
+    Activity,
+    /// The History page.
+    History,
+    /// The Settings page.
+    Settings,
+    /// The Help page.
+    Help,
+}
+
+/// A link from an insight to a page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InsightAction {
+    /// What the link says, for example "Open Devices".
+    pub label: String,
+    /// Where it goes.
+    pub page: InsightPage,
+}
+
+/// One plain sentence about the network, with a title.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Insight {
+    /// What it is about.
+    pub kind: InsightKind,
+    /// News or a tip.
+    pub tone: InsightTone,
+    /// A short headline.
+    pub title: String,
+    /// One or two sentences.
+    pub body: String,
+    /// Where to look next, if anywhere.
+    pub action: Option<InsightAction>,
+}
+
+/// Answer of `GET /api/v1/insights`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InsightReport {
+    /// The week behind the card.
+    pub week: WeekReport,
+    /// What is worth a look, at most five, most useful first.
+    pub items: Vec<Insight>,
+}
+
 /// Error body, RFC 9457 `application/problem+json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
