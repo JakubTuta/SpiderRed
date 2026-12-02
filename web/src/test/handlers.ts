@@ -132,7 +132,7 @@ export function initialTraffic(): TrafficList {
 }
 
 export function initialSettings(): Settings {
-  return { discoveryEnabled: false, notifyNewDevices: true }
+  return { discoveryEnabled: false, notifyNewDevices: true, historyDays: 30 }
 }
 
 /** Mutable state behind the fake API, so a rename shows up in the next list request. */

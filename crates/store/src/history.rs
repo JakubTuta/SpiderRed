@@ -1,0 +1,749 @@
+//! History of network use and of who was online (ADR-022).
+
+use std::collections::HashMap;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use spiderred_core::api::{HistoryResolution, NamedUsage};
+use spiderred_core::history::{
+    Cutoffs, HistoryBatch, NameKind, PresenceRow, Scope, Totals, UsageRow,
+};
+use spiderred_core::model::DeviceId;
+
+use crate::error::StoreError;
+use crate::store::Store;
+
+/// A day in milliseconds. Trimming deletes this much of the oldest history at a time.
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// Trimming stops after this many steps, so a database that cannot get small enough does not
+/// keep the thread busy. 400 days is more than the longest history.
+const MAX_TRIM_STEPS: u32 = 400;
+
+/// The most time one device can be online in a bucket. A day is allowed 25 hours, because a day
+/// when the clocks go back is that long.
+const CAP_ONLINE_MS: &str = "CASE resolution WHEN 'minute' THEN 60000 \
+                             WHEN 'hour' THEN 3600000 ELSE 90000000 END";
+
+impl Store {
+    /// Adds a batch of history to what is saved, in one transaction. Presence of a device that
+    /// was merged into another is saved under the other; presence of an unknown device is
+    /// skipped.
+    pub fn record_history(&self, batch: &HistoryBatch) -> Result<(), StoreError> {
+        if batch.is_empty() {
+            return Ok(());
+        }
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+
+        for row in &batch.usage {
+            transaction
+                .prepare_cached(
+                    "INSERT INTO usage_history \
+                     (resolution, bucket_ms, scope, received_bytes, sent_bytes, measured_ms) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+                     ON CONFLICT (resolution, bucket_ms, scope) DO UPDATE SET \
+                     received_bytes = received_bytes + excluded.received_bytes, \
+                     sent_bytes = sent_bytes + excluded.sent_bytes, \
+                     measured_ms = measured_ms + excluded.measured_ms",
+                )?
+                .execute(params![
+                    row.resolution.as_str(),
+                    row.bucket_ms,
+                    row.scope.as_str(),
+                    to_i64(row.totals.received),
+                    to_i64(row.totals.sent),
+                    to_i64(row.totals.measured_ms),
+                ])?;
+        }
+
+        let mut name_ids: HashMap<(NameKind, &str), i64> = HashMap::new();
+        for row in &batch.names {
+            let key = (row.kind, row.name.as_str());
+            let name_id = if let Some(id) = name_ids.get(&key) {
+                *id
+            } else {
+                let id: i64 = transaction
+                    .prepare_cached(
+                        "INSERT INTO history_names (kind, name) VALUES (?1, ?2) \
+                         ON CONFLICT (kind, name) DO UPDATE SET name = excluded.name \
+                         RETURNING id",
+                    )?
+                    .query_row(params![row.kind.as_str(), row.name], |r| r.get(0))?;
+                name_ids.insert(key, id);
+                id
+            };
+            transaction
+                .prepare_cached(
+                    "INSERT INTO name_history \
+                     (resolution, bucket_ms, name_id, received_bytes, sent_bytes) \
+                     VALUES (?1, ?2, ?3, ?4, ?5) \
+                     ON CONFLICT (resolution, bucket_ms, name_id) DO UPDATE SET \
+                     received_bytes = received_bytes + excluded.received_bytes, \
+                     sent_bytes = sent_bytes + excluded.sent_bytes",
+                )?
+                .execute(params![
+                    row.resolution.as_str(),
+                    row.bucket_ms,
+                    name_id,
+                    to_i64(row.received),
+                    to_i64(row.sent),
+                ])?;
+        }
+
+        let mut devices: HashMap<DeviceId, Option<i64>> = HashMap::new();
+        let upsert_presence = format!(
+            "INSERT INTO presence_history (resolution, bucket_ms, device_id, online_ms) \
+             VALUES (?1, ?2, ?3, ?4) \
+             ON CONFLICT (resolution, bucket_ms, device_id) DO UPDATE SET \
+             online_ms = MIN(online_ms + excluded.online_ms, {CAP_ONLINE_MS})"
+        );
+        for row in &batch.presence {
+            let device = if let Some(device) = devices.get(&row.device_id) {
+                *device
+            } else {
+                let device: Option<i64> = transaction
+                    .prepare_cached("SELECT COALESCE(merged_into, id) FROM devices WHERE id = ?1")?
+                    .query_row([row.device_id.0], |r| r.get(0))
+                    .optional()?;
+                devices.insert(row.device_id, device);
+                device
+            };
+            let Some(device) = device else {
+                continue;
+            };
+            transaction
+                .prepare_cached(&upsert_presence)?
+                .execute(params![
+                    row.resolution.as_str(),
+                    row.bucket_ms,
+                    device,
+                    to_i64(row.online_ms),
+                ])?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// The numbers per scope of every bucket from `from_ms` to `to_ms`, both included.
+    pub fn usage_rows(
+        &self,
+        resolution: HistoryResolution,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<UsageRow>, StoreError> {
+        let connection = self.connection();
+        let mut statement = connection.prepare_cached(
+            "SELECT bucket_ms, scope, received_bytes, sent_bytes, measured_ms \
+             FROM usage_history WHERE resolution = ?1 AND bucket_ms BETWEEN ?2 AND ?3 \
+             ORDER BY bucket_ms, scope",
+        )?;
+        let rows = statement.query_map(params![resolution.as_str(), from_ms, to_ms], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        })?;
+        let mut usage = Vec::new();
+        for row in rows {
+            let (bucket_ms, scope, received, sent, measured) = row?;
+            let scope = Scope::parse(&scope)
+                .ok_or_else(|| StoreError::Corrupt(format!("bad history scope {scope:?}")))?;
+            usage.push(UsageRow {
+                resolution,
+                bucket_ms,
+                scope,
+                totals: Totals {
+                    received: to_u64(received),
+                    sent: to_u64(sent),
+                    measured_ms: to_u64(measured),
+                },
+            });
+        }
+        Ok(usage)
+    }
+
+    /// The `limit` programs or websites that used the most data from `from_ms` to `to_ms`,
+    /// busiest first.
+    pub fn top_names(
+        &self,
+        kind: NameKind,
+        resolution: HistoryResolution,
+        from_ms: i64,
+        to_ms: i64,
+        limit: usize,
+    ) -> Result<Vec<NamedUsage>, StoreError> {
+        let connection = self.connection();
+        let mut statement = connection.prepare_cached(
+            "SELECT n.name, SUM(h.received_bytes), SUM(h.sent_bytes) \
+             FROM name_history h JOIN history_names n ON n.id = h.name_id \
+             WHERE h.resolution = ?1 AND n.kind = ?2 AND h.bucket_ms BETWEEN ?3 AND ?4 \
+             GROUP BY h.name_id \
+             ORDER BY SUM(h.received_bytes) + SUM(h.sent_bytes) DESC, n.name \
+             LIMIT ?5",
+        )?;
+        let rows = statement.query_map(
+            params![
+                resolution.as_str(),
+                kind.as_str(),
+                from_ms,
+                to_ms,
+                i64::try_from(limit).unwrap_or(i64::MAX)
+            ],
+            |row| {
+                Ok(NamedUsage {
+                    name: row.get(0)?,
+                    received_bytes: to_u64(row.get(1)?),
+                    sent_bytes: to_u64(row.get(2)?),
+                })
+            },
+        )?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// How long each device was online, per bucket, from `from_ms` to `to_ms`.
+    pub fn presence_rows(
+        &self,
+        resolution: HistoryResolution,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<PresenceRow>, StoreError> {
+        let connection = self.connection();
+        let mut statement = connection.prepare_cached(
+            "SELECT bucket_ms, device_id, online_ms FROM presence_history \
+             WHERE resolution = ?1 AND bucket_ms BETWEEN ?2 AND ?3 \
+             ORDER BY bucket_ms, device_id",
+        )?;
+        let rows = statement.query_map(params![resolution.as_str(), from_ms, to_ms], |row| {
+            Ok(PresenceRow {
+                resolution,
+                bucket_ms: row.get(0)?,
+                device_id: DeviceId(row.get(1)?),
+                online_ms: to_u64(row.get(2)?),
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Deletes the rows that are older than the cutoffs. Returns how many rows went.
+    pub fn prune_history(&self, cutoffs: &Cutoffs) -> Result<usize, StoreError> {
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        let mut deleted = 0;
+        for (resolution, before_ms) in [
+            (HistoryResolution::Minute, cutoffs.minute_before_ms),
+            (HistoryResolution::Hour, cutoffs.hour_before_ms),
+            (HistoryResolution::Day, cutoffs.day_before_ms),
+        ] {
+            for table in ["usage_history", "name_history", "presence_history"] {
+                deleted += transaction.execute(
+                    &format!("DELETE FROM {table} WHERE resolution = ?1 AND bucket_ms < ?2"),
+                    params![resolution.as_str(), before_ms],
+                )?;
+            }
+        }
+        forget_unused_names(&transaction)?;
+        transaction.commit()?;
+        Ok(deleted)
+    }
+
+    /// While the database holds more than `max_bytes`, deletes the oldest day of history. Stops
+    /// when it is small enough or when there is no history left. Devices are never touched.
+    pub fn trim_history(&self, max_bytes: u64) -> Result<(), StoreError> {
+        let mut connection = self.connection();
+        for _ in 0..MAX_TRIM_STEPS {
+            if used_bytes(&connection)? <= max_bytes {
+                return Ok(());
+            }
+            let oldest: Option<i64> = connection.query_row(
+                "SELECT MIN(oldest) FROM (\
+                 SELECT MIN(bucket_ms) AS oldest FROM usage_history \
+                 UNION ALL SELECT MIN(bucket_ms) FROM name_history \
+                 UNION ALL SELECT MIN(bucket_ms) FROM presence_history)",
+                [],
+                |row| row.get(0),
+            )?;
+            let Some(oldest) = oldest else {
+                return Ok(());
+            };
+            let transaction = connection.transaction()?;
+            for table in ["usage_history", "name_history", "presence_history"] {
+                transaction.execute(
+                    &format!("DELETE FROM {table} WHERE bucket_ms < ?1"),
+                    [oldest.saturating_add(DAY_MS)],
+                )?;
+            }
+            forget_unused_names(&transaction)?;
+            transaction.commit()?;
+        }
+        Ok(())
+    }
+
+    /// Deletes all history and gives the space back. Devices and settings stay.
+    pub fn delete_history(&self) -> Result<(), StoreError> {
+        let connection = self.connection();
+        connection.execute_batch(
+            "BEGIN; \
+             DELETE FROM usage_history; \
+             DELETE FROM name_history; \
+             DELETE FROM presence_history; \
+             DELETE FROM history_names; \
+             COMMIT;",
+        )?;
+        connection.execute_batch("VACUUM")?;
+        Ok(())
+    }
+
+    /// How much of the database file is in use, in bytes. Pages that were freed by deleting are
+    /// not counted: SQLite reuses them before it makes the file bigger.
+    pub fn used_bytes(&self) -> Result<u64, StoreError> {
+        used_bytes(&self.connection())
+    }
+}
+
+/// Moves a merged device's presence to the device that stays.
+/// Called inside the merge transaction.
+pub(crate) fn move_presence(
+    connection: &Connection,
+    keep: DeviceId,
+    other: DeviceId,
+) -> Result<(), rusqlite::Error> {
+    connection.execute(
+        &format!(
+            "INSERT INTO presence_history (resolution, bucket_ms, device_id, online_ms) \
+             SELECT resolution, bucket_ms, ?1, online_ms FROM presence_history \
+             WHERE device_id = ?2 \
+             ON CONFLICT (resolution, bucket_ms, device_id) DO UPDATE SET \
+             online_ms = MIN(online_ms + excluded.online_ms, {CAP_ONLINE_MS})"
+        ),
+        params![keep.0, other.0],
+    )?;
+    connection.execute(
+        "DELETE FROM presence_history WHERE device_id = ?1",
+        [other.0],
+    )?;
+    Ok(())
+}
+
+fn forget_unused_names(connection: &Connection) -> Result<(), rusqlite::Error> {
+    connection.execute(
+        "DELETE FROM history_names WHERE id NOT IN (SELECT DISTINCT name_id FROM name_history)",
+        [],
+    )?;
+    Ok(())
+}
+
+fn used_bytes(connection: &Connection) -> Result<u64, StoreError> {
+    let read = |pragma: &str| -> Result<i64, rusqlite::Error> {
+        connection.pragma_query_value(None, pragma, |row| row.get(0))
+    };
+    let pages = read("page_count")?.saturating_sub(read("freelist_count")?);
+    Ok(to_u64(pages).saturating_mul(to_u64(read("page_size")?)))
+}
+
+fn to_i64(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+fn to_u64(value: i64) -> u64 {
+    u64::try_from(value).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::Timestamp;
+    use jiff::tz::TimeZone;
+    use spiderred_core::devices::Sighting;
+    use spiderred_core::history::{HistoryBuffer, PcUse, cutoffs};
+    use spiderred_core::model::MacAddress;
+    use std::time::Duration;
+
+    use super::*;
+
+    const PHONE: MacAddress = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x01]);
+    const PHONE_B: MacAddress = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x02]);
+
+    fn at(text: &str) -> Timestamp {
+        text.parse().unwrap()
+    }
+
+    fn store_with_two_phones() -> Store {
+        let store = Store::open_in_memory().unwrap();
+        for (mac, ip) in [(PHONE, "192.168.1.20"), (PHONE_B, "192.168.1.21")] {
+            store
+                .record_sightings(
+                    &[Sighting {
+                        mac,
+                        ips: vec![ip.parse().unwrap()],
+                        confirmed: true,
+                        is_this_pc: false,
+                    }],
+                    at("2026-12-01T00:00:00Z"),
+                )
+                .unwrap();
+        }
+        store
+    }
+
+    fn pc_use<'a>(program: &'a str, website: Option<&'a str>, received: u64) -> PcUse<'a> {
+        PcUse {
+            program,
+            website,
+            internet: true,
+            received,
+            sent: received / 10,
+        }
+    }
+
+    fn batch_of(minute: &str, uses: &[PcUse<'_>], online: &[DeviceId]) -> HistoryBatch {
+        let mut buffer = HistoryBuffer::new();
+        let when = at(minute);
+        buffer.add_watch(when, Duration::from_secs(10));
+        buffer.add_pc(when, Duration::from_secs(10), uses);
+        buffer.add_presence(when, Duration::from_secs(10), online);
+        buffer.drain(&TimeZone::UTC)
+    }
+
+    fn day_start() -> i64 {
+        at("2026-12-02T00:00:00Z").as_millisecond()
+    }
+
+    #[test]
+    fn adds_new_numbers_to_the_ones_already_saved_at_every_resolution() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&batch_of(
+                "2026-12-02T10:05:10Z",
+                &[pc_use("chrome", Some("example.com"), 1_000)],
+                &[DeviceId(1)],
+            ))
+            .unwrap();
+        store
+            .record_history(&batch_of(
+                "2026-12-02T10:40:10Z",
+                &[pc_use("chrome", Some("example.com"), 500)],
+                &[DeviceId(1)],
+            ))
+            .unwrap();
+
+        let day = store
+            .usage_rows(HistoryResolution::Day, day_start(), day_start())
+            .unwrap();
+        let pc = day.iter().find(|row| row.scope == Scope::Pc).unwrap();
+        assert_eq!(pc.totals.received, 1_500);
+        assert_eq!(pc.totals.measured_ms, 20_000);
+
+        let hour = store
+            .usage_rows(
+                HistoryResolution::Hour,
+                at("2026-12-02T10:00:00Z").as_millisecond(),
+                at("2026-12-02T10:00:00Z").as_millisecond(),
+            )
+            .unwrap();
+        assert_eq!(
+            hour.iter()
+                .find(|r| r.scope == Scope::Pc)
+                .unwrap()
+                .totals
+                .received,
+            1_500
+        );
+
+        let minutes = store
+            .usage_rows(
+                HistoryResolution::Minute,
+                at("2026-12-02T10:00:00Z").as_millisecond(),
+                at("2026-12-02T10:59:00Z").as_millisecond(),
+            )
+            .unwrap();
+        let received: Vec<u64> = minutes
+            .iter()
+            .filter(|row| row.scope == Scope::Pc)
+            .map(|row| row.totals.received)
+            .collect();
+        assert_eq!(received, [1_000, 500]);
+    }
+
+    #[test]
+    fn lists_the_busiest_programs_and_websites_separately() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&batch_of(
+                "2026-12-02T10:05:10Z",
+                &[
+                    pc_use("chrome", Some("www.youtube.com"), 9_000),
+                    pc_use("steam", Some("store.example.com"), 3_000),
+                    pc_use("backup", None, 1_000),
+                ],
+                &[],
+            ))
+            .unwrap();
+        let from = day_start();
+        let to = from;
+        let programs = store
+            .top_names(NameKind::Program, HistoryResolution::Day, from, to, 2)
+            .unwrap();
+        let names: Vec<&str> = programs.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["chrome", "steam"], "limited to the two busiest");
+        assert_eq!(programs[0].received_bytes, 9_000);
+        assert_eq!(programs[0].sent_bytes, 900);
+
+        let websites = store
+            .top_names(NameKind::Website, HistoryResolution::Day, from, to, 10)
+            .unwrap();
+        let names: Vec<&str> = websites.iter().map(|w| w.name.as_str()).collect();
+        assert_eq!(names, ["www.youtube.com", "store.example.com"]);
+    }
+
+    #[test]
+    fn a_name_can_be_a_program_and_a_website() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&batch_of(
+                "2026-12-02T10:05:10Z",
+                &[pc_use("example", Some("example"), 100)],
+                &[],
+            ))
+            .unwrap();
+        let count = |kind| {
+            store
+                .top_names(kind, HistoryResolution::Day, day_start(), day_start(), 10)
+                .unwrap()
+                .len()
+        };
+        assert_eq!((count(NameKind::Program), count(NameKind::Website)), (1, 1));
+    }
+
+    #[test]
+    fn saves_presence_under_the_device_it_was_merged_into_and_skips_unknown_devices() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&batch_of(
+                "2026-12-02T10:05:10Z",
+                &[],
+                &[DeviceId(1), DeviceId(2), DeviceId(99)],
+            ))
+            .unwrap();
+        store.merge_devices(DeviceId(1), DeviceId(2)).unwrap();
+        // A later sighting of the merged entry's id lands on the device that stayed.
+        store
+            .record_history(&batch_of("2026-12-02T10:06:10Z", &[], &[DeviceId(2)]))
+            .unwrap();
+
+        let rows = store
+            .presence_rows(HistoryResolution::Day, day_start(), day_start())
+            .unwrap();
+        assert_eq!(rows.len(), 1, "one device left: {rows:?}");
+        assert_eq!(rows[0].device_id, DeviceId(1));
+        assert_eq!(
+            rows[0].online_ms, 30_000,
+            "10 s + 10 s moved by the merge + 10 s later"
+        );
+    }
+
+    #[test]
+    fn online_time_never_goes_over_the_length_of_the_bucket() {
+        let store = store_with_two_phones();
+        // Two entries of one phone were both online for the whole minute, then merged.
+        let mut buffer = HistoryBuffer::new();
+        buffer.add_presence(
+            at("2026-12-02T10:05:10Z"),
+            Duration::from_secs(50),
+            &[DeviceId(1), DeviceId(2)],
+        );
+        store.record_history(&buffer.drain(&TimeZone::UTC)).unwrap();
+        store.merge_devices(DeviceId(1), DeviceId(2)).unwrap();
+        let minute = at("2026-12-02T10:05:00Z").as_millisecond();
+        let rows = store
+            .presence_rows(HistoryResolution::Minute, minute, minute)
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0].online_ms, 60_000,
+            "50 s + 50 s is capped at the minute"
+        );
+    }
+
+    #[test]
+    fn prunes_each_resolution_by_its_own_cutoff_and_forgets_unused_names() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&batch_of(
+                "2026-10-01T10:05:10Z",
+                &[pc_use("old-program", Some("old.example.com"), 100)],
+                &[DeviceId(1)],
+            ))
+            .unwrap();
+        store
+            .record_history(&batch_of(
+                "2026-12-02T10:05:10Z",
+                &[pc_use("new-program", None, 100)],
+                &[DeviceId(1)],
+            ))
+            .unwrap();
+
+        // Keep one week: minute rows two days, hour rows one week, day rows one week.
+        let deleted = store
+            .prune_history(&cutoffs(at("2026-12-02T12:00:00Z"), 7))
+            .unwrap();
+        assert!(deleted > 0);
+
+        let october = at("2026-10-01T00:00:00Z").as_millisecond();
+        for resolution in [
+            HistoryResolution::Minute,
+            HistoryResolution::Hour,
+            HistoryResolution::Day,
+        ] {
+            let old = store
+                .usage_rows(resolution, october, october + 86_400_000 - 1)
+                .unwrap();
+            assert!(old.is_empty(), "{resolution:?} rows of October are gone");
+        }
+        let programs = store
+            .top_names(NameKind::Program, HistoryResolution::Day, 0, i64::MAX, 10)
+            .unwrap();
+        assert_eq!(programs.len(), 1);
+        assert_eq!(programs[0].name, "new-program");
+        let websites = store
+            .top_names(NameKind::Website, HistoryResolution::Day, 0, i64::MAX, 10)
+            .unwrap();
+        assert!(websites.is_empty());
+        let names: i64 = store
+            .connection()
+            .query_row("SELECT COUNT(*) FROM history_names", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(names, 1, "names nobody uses any more are forgotten");
+    }
+
+    #[test]
+    fn pruning_keeps_hours_for_a_month_even_when_days_are_kept_for_a_year() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&batch_of(
+                "2026-10-15T10:05:10Z",
+                &[pc_use("a", None, 10)],
+                &[],
+            ))
+            .unwrap();
+        store
+            .prune_history(&cutoffs(at("2026-12-02T12:00:00Z"), 365))
+            .unwrap();
+        let day = at("2026-10-15T00:00:00Z").as_millisecond();
+        let hour = at("2026-10-15T10:00:00Z").as_millisecond();
+        assert!(
+            !store
+                .usage_rows(HistoryResolution::Day, day, day)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            store
+                .usage_rows(HistoryResolution::Hour, hour, hour)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn trims_the_oldest_history_first_and_leaves_devices_alone() {
+        let store = store_with_two_phones();
+        // 40 days of day rows with many names, so the file grows.
+        let base = at("2026-10-20T00:00:00Z").as_millisecond();
+        for day in 0..40_i64 {
+            let mut buffer = HistoryBuffer::new();
+            let names: Vec<String> = (0..60).map(|n| format!("program-{day}-{n}")).collect();
+            let uses: Vec<PcUse<'_>> = names.iter().map(|n| pc_use(n, None, 1_000)).collect();
+            let when = Timestamp::from_millisecond(base + day * 86_400_000 + 3_600_000).unwrap();
+            buffer.add_pc(when, Duration::from_secs(5), &uses);
+            store.record_history(&buffer.drain(&TimeZone::UTC)).unwrap();
+        }
+        let full = store.used_bytes().unwrap();
+        let cap = full - full / 4;
+        store.trim_history(cap).unwrap();
+
+        assert!(store.used_bytes().unwrap() <= cap);
+        let last_day = base + 39 * 86_400_000;
+        let newest = store
+            .usage_rows(HistoryResolution::Day, last_day, last_day)
+            .unwrap();
+        assert!(!newest.is_empty(), "the newest day is still there");
+        let oldest = store
+            .usage_rows(HistoryResolution::Day, base, base)
+            .unwrap();
+        assert!(oldest.is_empty(), "the oldest day went first");
+        assert_eq!(store.list_devices().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn trimming_does_nothing_when_the_database_is_small_enough() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&batch_of(
+                "2026-12-02T10:05:10Z",
+                &[pc_use("a", None, 10)],
+                &[],
+            ))
+            .unwrap();
+        store.trim_history(u64::MAX).unwrap();
+        assert!(
+            !store
+                .usage_rows(HistoryResolution::Day, day_start(), day_start())
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn deletes_all_history_but_keeps_devices_and_settings() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&batch_of(
+                "2026-12-02T10:05:10Z",
+                &[pc_use("chrome", Some("example.com"), 1_000)],
+                &[DeviceId(1)],
+            ))
+            .unwrap();
+        store.delete_history().unwrap();
+
+        for resolution in [
+            HistoryResolution::Minute,
+            HistoryResolution::Hour,
+            HistoryResolution::Day,
+        ] {
+            assert!(
+                store
+                    .usage_rows(resolution, 0, i64::MAX)
+                    .unwrap()
+                    .is_empty()
+            );
+            assert!(
+                store
+                    .presence_rows(resolution, 0, i64::MAX)
+                    .unwrap()
+                    .is_empty()
+            );
+            assert!(
+                store
+                    .top_names(NameKind::Program, resolution, 0, i64::MAX, 10)
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        assert_eq!(store.list_devices().unwrap().len(), 2);
+        assert_eq!(store.settings().unwrap().history_days, 30);
+    }
+
+    #[test]
+    fn an_empty_batch_writes_nothing() {
+        let store = store_with_two_phones();
+        store.record_history(&HistoryBatch::default()).unwrap();
+        assert!(
+            store
+                .usage_rows(HistoryResolution::Day, 0, i64::MAX)
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

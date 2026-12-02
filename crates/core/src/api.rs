@@ -107,13 +107,23 @@ pub struct Settings {
     pub discovery_enabled: bool,
     /// Show a notification when a new device joins the network. On by default.
     pub notify_new_devices: bool,
+    /// How many days of history to keep: one of [`HISTORY_DAYS_CHOICES`]. 30 by default.
+    pub history_days: u16,
 }
+
+/// The numbers of days the history can be kept for (ADR-022): a week, a month, three months, a
+/// year.
+pub const HISTORY_DAYS_CHOICES: [u16; 4] = [7, 30, 90, 365];
+
+/// How many days of history are kept until the user chooses otherwise.
+pub const DEFAULT_HISTORY_DAYS: u16 = 30;
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             discovery_enabled: false,
             notify_new_devices: true,
+            history_days: DEFAULT_HISTORY_DAYS,
         }
     }
 }
@@ -131,6 +141,11 @@ pub struct UpdateSettingsRequest {
     #[serde(default)]
     #[ts(optional)]
     pub notify_new_devices: Option<bool>,
+    /// Keep history for this many days: 7, 30, 90 or 365. Older history is deleted right away.
+    /// Absent means unchanged.
+    #[serde(default)]
+    #[ts(optional)]
+    pub history_days: Option<u16>,
 }
 
 /// What a device probably is. A guess, see [`crate::device_kind`].
@@ -350,6 +365,180 @@ pub struct AlertList {
     pub items: Vec<Alert>,
 }
 
+/// How far back a history view looks. Each range ends now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum HistoryRange {
+    /// The last 60 minutes, minute by minute.
+    Hour,
+    /// The last 24 hours, hour by hour.
+    Day,
+    /// The last 7 days, hour by hour.
+    Week,
+    /// The last 30 days, day by day.
+    Month,
+    /// The last 365 days, day by day.
+    Year,
+}
+
+impl HistoryRange {
+    /// The range a name in a query string stands for.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "hour" => Some(Self::Hour),
+            "day" => Some(Self::Day),
+            "week" => Some(Self::Week),
+            "month" => Some(Self::Month),
+            "year" => Some(Self::Year),
+            _ => None,
+        }
+    }
+
+    /// How long a bucket of this range is.
+    pub const fn resolution(self) -> HistoryResolution {
+        match self {
+            Self::Hour => HistoryResolution::Minute,
+            Self::Day | Self::Week => HistoryResolution::Hour,
+            Self::Month | Self::Year => HistoryResolution::Day,
+        }
+    }
+
+    /// How many buckets the range holds.
+    pub const fn buckets(self) -> usize {
+        match self {
+            Self::Hour => 60,
+            Self::Day => 24,
+            Self::Week => 168,
+            Self::Month => 30,
+            Self::Year => 365,
+        }
+    }
+}
+
+/// How long one bucket of history is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum HistoryResolution {
+    /// One minute.
+    Minute,
+    /// One hour, starting on the hour of this PC's time zone.
+    Hour,
+    /// One day, starting at midnight of this PC's time zone.
+    Day,
+}
+
+impl HistoryResolution {
+    /// The name used in the database.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Minute => "minute",
+            Self::Hour => "hour",
+            Self::Day => "day",
+        }
+    }
+}
+
+/// Data used in one bucket of time. Seconds of measuring say how much of the bucket was really
+/// watched, so "nothing measured" is not shown as "nothing used".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UsageBucket {
+    /// When the bucket starts.
+    pub start: Timestamp,
+    /// How many seconds of the bucket SpiderRed was running.
+    pub watched_seconds: u32,
+    /// Bytes this PC downloaded.
+    pub this_pc_received_bytes: u64,
+    /// Bytes this PC uploaded.
+    pub this_pc_sent_bytes: u64,
+    /// How many seconds this PC's traffic could be measured.
+    pub this_pc_measured_seconds: u32,
+    /// Bytes the whole home downloaded, from the router's counters.
+    pub home_received_bytes: u64,
+    /// Bytes the whole home uploaded.
+    pub home_sent_bytes: u64,
+    /// How many seconds the router's counters could be read.
+    pub home_measured_seconds: u32,
+}
+
+/// Answer of `GET /api/v1/history/usage`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UsageHistory {
+    /// The range that was asked for.
+    pub range: HistoryRange,
+    /// How long one bucket is.
+    pub resolution: HistoryResolution,
+    /// Every bucket of the range, oldest first, also the ones with no data.
+    pub items: Vec<UsageBucket>,
+}
+
+/// What one program or website used over a range.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NamedUsage {
+    /// Program or website name.
+    pub name: String,
+    /// Bytes downloaded.
+    pub received_bytes: u64,
+    /// Bytes uploaded.
+    pub sent_bytes: u64,
+}
+
+/// Answer of `GET /api/v1/history/programs` and `GET /api/v1/history/websites`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NamedUsageList {
+    /// The range that was asked for.
+    pub range: HistoryRange,
+    /// The busiest ones, busiest first.
+    pub items: Vec<NamedUsage>,
+    /// Bytes downloaded by everything that is not listed (small ones, and addresses with no name).
+    pub other_received_bytes: u64,
+    /// Bytes uploaded by everything that is not listed.
+    pub other_sent_bytes: u64,
+}
+
+/// How long one device was online in each bucket.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DevicePresence {
+    /// The device's id, as in [`Device::id`].
+    pub device_id: i64,
+    /// Name to show.
+    pub name: String,
+    /// What the device probably is.
+    pub kind: DeviceKind,
+    /// Seconds online over the whole range.
+    pub online_seconds: u32,
+    /// Seconds online in each bucket of [`DevicePresenceList::starts`].
+    pub buckets: Vec<u32>,
+}
+
+/// Answer of `GET /api/v1/history/devices`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DevicePresenceList {
+    /// The range that was asked for.
+    pub range: HistoryRange,
+    /// How long one bucket is.
+    pub resolution: HistoryResolution,
+    /// When each bucket starts, oldest first.
+    pub starts: Vec<Timestamp>,
+    /// How many seconds of each bucket SpiderRed was running.
+    pub watched_seconds: Vec<u32>,
+    /// The devices that were online longest, longest first. The router and this PC are left out.
+    pub items: Vec<DevicePresence>,
+}
+
 /// Error body, RFC 9457 `application/problem+json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -415,6 +604,28 @@ mod tests {
             serde_json::from_str(r#"{"notifyNewDevices":false}"#).expect("valid");
         assert_eq!(request.notify_new_devices, Some(false));
         assert_eq!(request.discovery_enabled, None);
+    }
+
+    #[test]
+    fn settings_keep_history_for_a_month_by_default() {
+        let json = serde_json::to_value(Settings::default()).expect("serializable");
+        assert_eq!(json["historyDays"], 30);
+        let request: UpdateSettingsRequest =
+            serde_json::from_str(r#"{"historyDays":90}"#).expect("valid");
+        assert_eq!(request.history_days, Some(90));
+        assert!(HISTORY_DAYS_CHOICES.contains(&DEFAULT_HISTORY_DAYS));
+    }
+
+    #[test]
+    fn history_ranges_have_names_resolutions_and_sizes() {
+        assert_eq!(HistoryRange::parse("week"), Some(HistoryRange::Week));
+        assert_eq!(HistoryRange::parse("Week"), None);
+        assert_eq!(HistoryRange::parse(""), None);
+        assert_eq!(HistoryRange::Hour.resolution(), HistoryResolution::Minute);
+        assert_eq!(HistoryRange::Week.resolution(), HistoryResolution::Hour);
+        assert_eq!(HistoryRange::Year.buckets(), 365);
+        let json = serde_json::to_value(HistoryRange::Month).expect("serializable");
+        assert_eq!(json, "month");
     }
 
     #[test]

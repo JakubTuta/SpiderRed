@@ -1,0 +1,962 @@
+//! History of network use and of who was online (ADR-022).
+//!
+//! The monitor adds what it measures to a [`HistoryBuffer`], one minute at a time. About once a
+//! minute the buffer is drained into a [`HistoryBatch`]: the same numbers three times, as
+//! minute, hour and day rows, so the database only has to add them to what it holds. Nothing
+//! here reads the clock or the disk: the caller says what time it is.
+//!
+//! Hours and days start on the hour and at midnight of the PC's own time zone, so "today" in the
+//! UI is today for the person at the PC.
+//!
+//! Every row also says how long it was measured, because "nothing was measured" and "nothing was
+//! used" are different things.
+
+use std::collections::{BTreeMap, HashMap};
+use std::time::Duration;
+
+use jiff::tz::TimeZone;
+use jiff::{RoundMode, Timestamp, Unit, ZonedRound};
+
+use crate::api::{HistoryRange, HistoryResolution, UsageBucket};
+use crate::model::DeviceId;
+
+const MINUTE_MS: i64 = 60_000;
+const HOUR_MS: i64 = 60 * MINUTE_MS;
+const DAY_MS: i64 = 24 * HOUR_MS;
+
+/// The buffer holds at most this many minutes. When the database cannot be written for longer,
+/// the oldest minutes are dropped.
+pub const MAX_BUFFERED_MINUTES: usize = 60;
+
+/// The most programs kept per minute. Anything beyond it only counts in the totals.
+pub const MAX_PROGRAMS_PER_MINUTE: usize = 100;
+
+/// The most websites kept per minute. Anything beyond it only counts in the totals.
+pub const MAX_WEBSITES_PER_MINUTE: usize = 200;
+
+/// Minute rows are kept this long.
+pub const KEEP_MINUTES_FOR: Duration = Duration::from_hours(48);
+
+/// Hour rows are kept this many days, or as long as the history is kept if that is shorter.
+pub const KEEP_HOURS_FOR_DAYS: u16 = 31;
+
+/// Where a byte count or a measuring time belongs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Scope {
+    /// SpiderRed itself was running. Carries no bytes, only time.
+    Watch,
+    /// Everything this PC sent and received.
+    Pc,
+    /// The part of this PC's traffic that went to addresses on the internet.
+    Internet,
+    /// The whole home, from the router's counters.
+    Home,
+}
+
+impl Scope {
+    /// The name used in the database.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Watch => "watch",
+            Self::Pc => "pc",
+            Self::Internet => "internet",
+            Self::Home => "home",
+        }
+    }
+
+    /// The scope a database name stands for.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "watch" => Some(Self::Watch),
+            "pc" => Some(Self::Pc),
+            "internet" => Some(Self::Internet),
+            "home" => Some(Self::Home),
+            _ => None,
+        }
+    }
+
+    const ALL: [Self; 4] = [Self::Watch, Self::Pc, Self::Internet, Self::Home];
+
+    const fn index(self) -> usize {
+        match self {
+            Self::Watch => 0,
+            Self::Pc => 1,
+            Self::Internet => 2,
+            Self::Home => 3,
+        }
+    }
+}
+
+/// What a name in the history stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum NameKind {
+    /// A program on this PC.
+    Program,
+    /// A website, by the name a program looked up (ADR-021, ADR-023).
+    Website,
+}
+
+impl NameKind {
+    /// The name used in the database.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Program => "program",
+            Self::Website => "website",
+        }
+    }
+}
+
+/// Bytes and measuring time of one scope in one bucket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Totals {
+    /// Bytes received.
+    pub received: u64,
+    /// Bytes sent.
+    pub sent: u64,
+    /// How long it was measured, in milliseconds.
+    pub measured_ms: u64,
+}
+
+impl Totals {
+    fn is_empty(&self) -> bool {
+        self.received == 0 && self.sent == 0 && self.measured_ms == 0
+    }
+
+    fn add(&mut self, other: Self) {
+        self.received = self.received.saturating_add(other.received);
+        self.sent = self.sent.saturating_add(other.sent);
+        self.measured_ms = self.measured_ms.saturating_add(other.measured_ms);
+    }
+}
+
+/// One row of `usage_history`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsageRow {
+    /// How long the bucket is.
+    pub resolution: HistoryResolution,
+    /// When the bucket starts, in Unix milliseconds.
+    pub bucket_ms: i64,
+    /// What the numbers are about.
+    pub scope: Scope,
+    /// The numbers.
+    pub totals: Totals,
+}
+
+/// One row of `name_history`: what one program or website used in one bucket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NameRow {
+    /// How long the bucket is.
+    pub resolution: HistoryResolution,
+    /// When the bucket starts, in Unix milliseconds.
+    pub bucket_ms: i64,
+    /// Program or website.
+    pub kind: NameKind,
+    /// The name.
+    pub name: String,
+    /// Bytes received.
+    pub received: u64,
+    /// Bytes sent.
+    pub sent: u64,
+}
+
+/// One row of `presence_history`: how long a device was online in one bucket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PresenceRow {
+    /// How long the bucket is.
+    pub resolution: HistoryResolution,
+    /// When the bucket starts, in Unix milliseconds.
+    pub bucket_ms: i64,
+    /// The device.
+    pub device_id: DeviceId,
+    /// How long it was online, in milliseconds.
+    pub online_ms: u64,
+}
+
+/// Everything one flush writes. The rows are to be added to what the database holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HistoryBatch {
+    /// Numbers per scope.
+    pub usage: Vec<UsageRow>,
+    /// Numbers per program and website.
+    pub names: Vec<NameRow>,
+    /// Time online per device.
+    pub presence: Vec<PresenceRow>,
+}
+
+impl HistoryBatch {
+    /// There is nothing to write.
+    pub fn is_empty(&self) -> bool {
+        self.usage.is_empty() && self.names.is_empty() && self.presence.is_empty()
+    }
+}
+
+/// What one program moved, and to whom, since the last reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PcUse<'a> {
+    /// Program name to show.
+    pub program: &'a str,
+    /// The website the other side is known by, if a lookup said so.
+    pub website: Option<&'a str>,
+    /// The other side is an address on the internet.
+    pub internet: bool,
+    /// Bytes received.
+    pub received: u64,
+    /// Bytes sent.
+    pub sent: u64,
+}
+
+#[derive(Default)]
+struct Minute {
+    totals: [Totals; 4],
+    programs: HashMap<String, (u64, u64)>,
+    websites: HashMap<String, (u64, u64)>,
+    online_ms: HashMap<DeviceId, u64>,
+}
+
+/// What was measured since the last flush, kept per minute. Memory only.
+#[derive(Default)]
+pub struct HistoryBuffer {
+    minutes: BTreeMap<i64, Minute>,
+}
+
+impl HistoryBuffer {
+    /// An empty buffer.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Nothing has been added since the last flush.
+    pub fn is_empty(&self) -> bool {
+        self.minutes.is_empty()
+    }
+
+    /// SpiderRed was running for `elapsed` up to `at`.
+    pub fn add_watch(&mut self, at: Timestamp, elapsed: Duration) {
+        let minute = self.minute(at);
+        minute.totals[Scope::Watch.index()].measured_ms += millis(elapsed);
+        self.trim();
+    }
+
+    /// The devices in `online` were online for `elapsed` up to `at`.
+    pub fn add_presence(&mut self, at: Timestamp, elapsed: Duration, online: &[DeviceId]) {
+        let ms = millis(elapsed);
+        let minute = self.minute(at);
+        for device in online {
+            let entry = minute.online_ms.entry(*device).or_default();
+            *entry = entry.saturating_add(ms);
+        }
+        self.trim();
+    }
+
+    /// This PC's traffic was measured for `elapsed` up to `at`, and these programs moved data.
+    pub fn add_pc(&mut self, at: Timestamp, elapsed: Duration, uses: &[PcUse<'_>]) {
+        let ms = millis(elapsed);
+        let minute = self.minute(at);
+        minute.totals[Scope::Pc.index()].measured_ms += ms;
+        minute.totals[Scope::Internet.index()].measured_ms += ms;
+        for usage in uses {
+            let bytes = Totals {
+                received: usage.received,
+                sent: usage.sent,
+                measured_ms: 0,
+            };
+            minute.totals[Scope::Pc.index()].add(bytes);
+            if usage.internet {
+                minute.totals[Scope::Internet.index()].add(bytes);
+            }
+            if usage.received == 0 && usage.sent == 0 {
+                continue;
+            }
+            add_name(
+                &mut minute.programs,
+                usage.program,
+                usage,
+                MAX_PROGRAMS_PER_MINUTE,
+            );
+            if let Some(website) = usage.website {
+                add_name(
+                    &mut minute.websites,
+                    website,
+                    usage,
+                    MAX_WEBSITES_PER_MINUTE,
+                );
+            }
+        }
+        self.trim();
+    }
+
+    /// The router's counters moved by these bytes over `elapsed` up to `at`.
+    pub fn add_home(&mut self, at: Timestamp, elapsed: Duration, received: u64, sent: u64) {
+        let minute = self.minute(at);
+        minute.totals[Scope::Home.index()].add(Totals {
+            received,
+            sent,
+            measured_ms: millis(elapsed),
+        });
+        self.trim();
+    }
+
+    /// Takes everything out, as rows for each resolution. The buffer is empty afterwards.
+    pub fn drain(&mut self, zone: &TimeZone) -> HistoryBatch {
+        const RESOLUTIONS: [HistoryResolution; 3] = [
+            HistoryResolution::Minute,
+            HistoryResolution::Hour,
+            HistoryResolution::Day,
+        ];
+        let minutes = std::mem::take(&mut self.minutes);
+
+        let mut usage: HashMap<(usize, i64, Scope), Totals> = HashMap::new();
+        let mut names: HashMap<(usize, i64, NameKind, String), (u64, u64)> = HashMap::new();
+        let mut presence: HashMap<(usize, i64, DeviceId), u64> = HashMap::new();
+
+        for (minute_ms, minute) in minutes {
+            let at = from_ms(minute_ms);
+            for (rank, resolution) in RESOLUTIONS.into_iter().enumerate() {
+                let bucket = bucket_start(resolution, at, zone).as_millisecond();
+                for scope in Scope::ALL {
+                    let totals = minute.totals[scope.index()];
+                    if !totals.is_empty() {
+                        usage.entry((rank, bucket, scope)).or_default().add(totals);
+                    }
+                }
+                for (kind, map) in [
+                    (NameKind::Program, &minute.programs),
+                    (NameKind::Website, &minute.websites),
+                ] {
+                    for (name, (received, sent)) in map {
+                        let entry = names.entry((rank, bucket, kind, name.clone())).or_default();
+                        entry.0 = entry.0.saturating_add(*received);
+                        entry.1 = entry.1.saturating_add(*sent);
+                    }
+                }
+                for (device, online_ms) in &minute.online_ms {
+                    let entry = presence.entry((rank, bucket, *device)).or_default();
+                    *entry = entry.saturating_add(*online_ms);
+                }
+            }
+        }
+
+        let mut batch = HistoryBatch {
+            usage: usage
+                .into_iter()
+                .map(|((rank, bucket_ms, scope), totals)| UsageRow {
+                    resolution: RESOLUTIONS[rank],
+                    bucket_ms,
+                    scope,
+                    totals,
+                })
+                .collect(),
+            names: names
+                .into_iter()
+                .map(
+                    |((rank, bucket_ms, kind, name), (received, sent))| NameRow {
+                        resolution: RESOLUTIONS[rank],
+                        bucket_ms,
+                        kind,
+                        name,
+                        received,
+                        sent,
+                    },
+                )
+                .collect(),
+            presence: presence
+                .into_iter()
+                .map(|((rank, bucket_ms, device_id), online_ms)| PresenceRow {
+                    resolution: RESOLUTIONS[rank],
+                    bucket_ms,
+                    device_id,
+                    online_ms,
+                })
+                .collect(),
+        };
+        // A fixed order keeps tests and database writes predictable.
+        batch
+            .usage
+            .sort_by_key(|row| (rank_of(row.resolution), row.bucket_ms, row.scope));
+        batch.names.sort_by(|a, b| {
+            (rank_of(a.resolution), a.bucket_ms, a.kind, &a.name).cmp(&(
+                rank_of(b.resolution),
+                b.bucket_ms,
+                b.kind,
+                &b.name,
+            ))
+        });
+        batch
+            .presence
+            .sort_by_key(|row| (rank_of(row.resolution), row.bucket_ms, row.device_id));
+        batch
+    }
+
+    fn minute(&mut self, at: Timestamp) -> &mut Minute {
+        let ms = at.as_millisecond();
+        self.minutes
+            .entry(ms - ms.rem_euclid(MINUTE_MS))
+            .or_default()
+    }
+
+    /// Drops the oldest minutes when the database could not be written for a long time.
+    fn trim(&mut self) {
+        while self.minutes.len() > MAX_BUFFERED_MINUTES {
+            self.minutes.pop_first();
+        }
+    }
+}
+
+fn rank_of(resolution: HistoryResolution) -> u8 {
+    match resolution {
+        HistoryResolution::Minute => 0,
+        HistoryResolution::Hour => 1,
+        HistoryResolution::Day => 2,
+    }
+}
+
+fn add_name(map: &mut HashMap<String, (u64, u64)>, name: &str, usage: &PcUse<'_>, most: usize) {
+    if let Some(entry) = map.get_mut(name) {
+        entry.0 = entry.0.saturating_add(usage.received);
+        entry.1 = entry.1.saturating_add(usage.sent);
+    } else if map.len() < most {
+        map.insert(name.to_owned(), (usage.received, usage.sent));
+    }
+}
+
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+fn from_ms(ms: i64) -> Timestamp {
+    Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH)
+}
+
+/// When the bucket that holds `at` starts. Minutes start on the minute. Hours and days start on
+/// the hour and at midnight of `zone`.
+pub fn bucket_start(resolution: HistoryResolution, at: Timestamp, zone: &TimeZone) -> Timestamp {
+    let floor_utc = |unit_ms: i64| {
+        let ms = at.as_millisecond();
+        from_ms(ms - ms.rem_euclid(unit_ms))
+    };
+    match resolution {
+        HistoryResolution::Minute => floor_utc(MINUTE_MS),
+        HistoryResolution::Hour => at
+            .to_zoned(zone.clone())
+            .round(
+                ZonedRound::new()
+                    .smallest(Unit::Hour)
+                    .mode(RoundMode::Floor),
+            )
+            .map_or_else(|_| floor_utc(HOUR_MS), |local| local.timestamp()),
+        HistoryResolution::Day => at
+            .to_zoned(zone.clone())
+            .start_of_day()
+            .map_or_else(|_| floor_utc(DAY_MS), |local| local.timestamp()),
+    }
+}
+
+/// When each bucket of `range` starts, oldest first. The last one is the bucket that holds
+/// `now`. Buckets never overlap, also across a change to or from summer time.
+pub fn window(range: HistoryRange, now: Timestamp, zone: &TimeZone) -> Vec<Timestamp> {
+    let resolution = range.resolution();
+    let mut current = bucket_start(resolution, now, zone);
+    let mut starts = vec![current];
+    for _ in 1..range.buckets() {
+        let before = from_ms(current.as_millisecond() - 1);
+        current = bucket_start(resolution, before, zone);
+        starts.push(current);
+    }
+    starts.reverse();
+    starts
+}
+
+/// Where rows older than these times are deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cutoffs {
+    /// Minute rows that start before this are deleted (Unix milliseconds).
+    pub minute_before_ms: i64,
+    /// Hour rows that start before this are deleted.
+    pub hour_before_ms: i64,
+    /// Day rows that start before this are deleted.
+    pub day_before_ms: i64,
+}
+
+/// What to delete at `now` when history is kept for `days`.
+pub fn cutoffs(now: Timestamp, days: u16) -> Cutoffs {
+    let now_ms = now.as_millisecond();
+    let keep_hours_days = i64::from(days.min(KEEP_HOURS_FOR_DAYS));
+    Cutoffs {
+        minute_before_ms: now_ms
+            .saturating_sub(i64::try_from(millis(KEEP_MINUTES_FOR)).unwrap_or(0)),
+        hour_before_ms: now_ms.saturating_sub(keep_hours_days * DAY_MS),
+        day_before_ms: now_ms.saturating_sub(i64::from(days) * DAY_MS),
+    }
+}
+
+/// One [`UsageBucket`] for each start in `starts`, filled from `rows`. A start with no row has
+/// zeros everywhere, including the measuring time.
+pub fn usage_buckets(starts: &[Timestamp], rows: &[UsageRow]) -> Vec<UsageBucket> {
+    let index: HashMap<i64, usize> = starts
+        .iter()
+        .enumerate()
+        .map(|(position, start)| (start.as_millisecond(), position))
+        .collect();
+    let mut totals: Vec<[Totals; 4]> = vec![[Totals::default(); 4]; starts.len()];
+    for row in rows {
+        if let Some(position) = index.get(&row.bucket_ms)
+            && let Some(slot) = totals.get_mut(*position)
+        {
+            slot[row.scope.index()].add(row.totals);
+        }
+    }
+    starts
+        .iter()
+        .zip(totals)
+        .map(|(start, scopes)| {
+            let pc = scopes[Scope::Pc.index()];
+            let home = scopes[Scope::Home.index()];
+            UsageBucket {
+                start: *start,
+                watched_seconds: seconds(scopes[Scope::Watch.index()].measured_ms),
+                this_pc_received_bytes: pc.received,
+                this_pc_sent_bytes: pc.sent,
+                this_pc_measured_seconds: seconds(pc.measured_ms),
+                home_received_bytes: home.received,
+                home_sent_bytes: home.sent,
+                home_measured_seconds: seconds(home.measured_ms),
+            }
+        })
+        .collect()
+}
+
+/// Seconds online per device and bucket, for the devices in `rows`. Each list has one number for
+/// each start in `starts`.
+pub fn presence_by_device(
+    starts: &[Timestamp],
+    rows: &[PresenceRow],
+) -> BTreeMap<DeviceId, Vec<u32>> {
+    let index: HashMap<i64, usize> = starts
+        .iter()
+        .enumerate()
+        .map(|(position, start)| (start.as_millisecond(), position))
+        .collect();
+    let mut milliseconds: BTreeMap<DeviceId, Vec<u64>> = BTreeMap::new();
+    for row in rows {
+        let Some(position) = index.get(&row.bucket_ms) else {
+            continue;
+        };
+        let cells = milliseconds
+            .entry(row.device_id)
+            .or_insert_with(|| vec![0; starts.len()]);
+        if let Some(cell) = cells.get_mut(*position) {
+            *cell = cell.saturating_add(row.online_ms);
+        }
+    }
+    milliseconds
+        .into_iter()
+        .map(|(device, cells)| (device, cells.into_iter().map(seconds).collect()))
+        .collect()
+}
+
+/// Whole seconds, rounded to the nearest.
+fn seconds(ms: u64) -> u32 {
+    u32::try_from(ms.saturating_add(500) / 1000).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(text: &str) -> Timestamp {
+        text.parse().unwrap()
+    }
+
+    fn utc() -> TimeZone {
+        TimeZone::UTC
+    }
+
+    /// Central Europe: UTC+1, UTC+2 in summer. Summer time began on 2026-03-29.
+    fn berlin() -> TimeZone {
+        TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap()
+    }
+
+    fn pc_use<'a>(
+        program: &'a str,
+        website: Option<&'a str>,
+        internet: bool,
+        received: u64,
+    ) -> PcUse<'a> {
+        PcUse {
+            program,
+            website,
+            internet,
+            received,
+            sent: received / 10,
+        }
+    }
+
+    const SECOND: Duration = Duration::from_secs(1);
+
+    #[test]
+    fn buckets_start_on_the_minute_the_hour_and_midnight() {
+        let now = at("2026-12-02T10:34:56.789Z");
+        assert_eq!(
+            bucket_start(HistoryResolution::Minute, now, &utc()),
+            at("2026-12-02T10:34:00Z")
+        );
+        assert_eq!(
+            bucket_start(HistoryResolution::Hour, now, &utc()),
+            at("2026-12-02T10:00:00Z")
+        );
+        assert_eq!(
+            bucket_start(HistoryResolution::Day, now, &utc()),
+            at("2026-12-02T00:00:00Z")
+        );
+    }
+
+    #[test]
+    fn hours_and_days_follow_the_local_clock() {
+        let india = TimeZone::fixed(jiff::tz::Offset::from_seconds(19_800).unwrap());
+        // 12:20 UTC is 17:50 in India, so the hour started at 17:00 there: 11:30 UTC.
+        let now = at("2026-12-02T12:20:00Z");
+        assert_eq!(
+            bucket_start(HistoryResolution::Hour, now, &india),
+            at("2026-12-02T11:30:00Z")
+        );
+        // The local day started at 00:00 in India: 18:30 UTC the evening before.
+        assert_eq!(
+            bucket_start(HistoryResolution::Day, now, &india),
+            at("2026-12-01T18:30:00Z")
+        );
+    }
+
+    #[test]
+    fn a_day_with_summer_time_is_23_hours_long_and_buckets_do_not_overlap() {
+        let zone = berlin();
+        let now = at("2026-03-30T10:00:00Z");
+        let starts = window(HistoryRange::Month, now, &zone);
+        assert_eq!(starts.len(), 30);
+        // Midnight of the 28th is 23:00 UTC the evening before. The 29th is 23 hours long, so
+        // midnight of the 30th is only 22 hours after the start of the 29th... that is 22:00 UTC.
+        assert_eq!(
+            starts[27..],
+            [
+                at("2026-03-27T23:00:00Z"),
+                at("2026-03-28T23:00:00Z"),
+                at("2026-03-29T22:00:00Z"),
+            ]
+        );
+        assert!(starts.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn hour_buckets_across_the_jump_are_one_after_the_other() {
+        let zone = berlin();
+        // 01:00 UTC on 2026-03-29 is when clocks jump from 02:00 to 03:00.
+        let starts = window(HistoryRange::Day, at("2026-03-29T12:30:00Z"), &zone);
+        assert_eq!(starts.len(), 24);
+        assert!(starts.windows(2).all(|pair| pair[0] < pair[1]));
+        assert_eq!(starts[23], at("2026-03-29T12:00:00Z"));
+        assert!(starts.contains(&at("2026-03-29T00:00:00Z")));
+        assert!(starts.contains(&at("2026-03-29T01:00:00Z")));
+    }
+
+    #[test]
+    fn the_window_ends_with_the_bucket_that_holds_now() {
+        let now = at("2026-12-02T10:34:56Z");
+        let hour = window(HistoryRange::Hour, now, &utc());
+        assert_eq!(hour.len(), 60);
+        assert_eq!(hour[59], at("2026-12-02T10:34:00Z"));
+        assert_eq!(hour[0], at("2026-12-02T09:35:00Z"));
+
+        let year = window(HistoryRange::Year, now, &utc());
+        assert_eq!(year.len(), 365);
+        assert_eq!(year[364], at("2026-12-02T00:00:00Z"));
+    }
+
+    #[test]
+    fn a_drain_rolls_minutes_into_hours_and_days() {
+        let mut buffer = HistoryBuffer::new();
+        buffer.add_pc(
+            at("2026-12-02T10:05:10Z"),
+            Duration::from_secs(2),
+            &[pc_use("chrome", Some("www.youtube.com"), true, 1_000)],
+        );
+        buffer.add_pc(
+            at("2026-12-02T10:06:10Z"),
+            Duration::from_secs(2),
+            &[pc_use("chrome", Some("www.youtube.com"), true, 500)],
+        );
+        let batch = buffer.drain(&utc());
+        assert!(buffer.is_empty());
+
+        let pc = |resolution, bucket: &str| {
+            batch
+                .usage
+                .iter()
+                .find(|row| {
+                    row.resolution == resolution
+                        && row.scope == Scope::Pc
+                        && row.bucket_ms == at(bucket).as_millisecond()
+                })
+                .map(|row| row.totals)
+        };
+        let first_minute = pc(HistoryResolution::Minute, "2026-12-02T10:05:00Z").unwrap();
+        assert_eq!(first_minute.received, 1_000);
+        assert_eq!(first_minute.measured_ms, 2_000);
+        let hour = pc(HistoryResolution::Hour, "2026-12-02T10:00:00Z").unwrap();
+        assert_eq!((hour.received, hour.sent), (1_500, 150));
+        assert_eq!(hour.measured_ms, 4_000);
+        let day = pc(HistoryResolution::Day, "2026-12-02T00:00:00Z").unwrap();
+        assert_eq!(day.received, 1_500);
+
+        let site_hours: Vec<&NameRow> = batch
+            .names
+            .iter()
+            .filter(|row| row.resolution == HistoryResolution::Hour)
+            .collect();
+        assert_eq!(site_hours.len(), 2, "one program and one website");
+        assert!(site_hours.iter().all(|row| row.received == 1_500));
+    }
+
+    #[test]
+    fn counts_only_internet_traffic_in_the_internet_scope() {
+        let mut buffer = HistoryBuffer::new();
+        buffer.add_pc(
+            at("2026-12-02T10:05:10Z"),
+            SECOND,
+            &[
+                pc_use("chrome", Some("example.com"), true, 1_000),
+                pc_use("chrome", None, true, 200),
+                pc_use("printer-driver", None, false, 50),
+            ],
+        );
+        let batch = buffer.drain(&utc());
+        let scope = |wanted| {
+            batch
+                .usage
+                .iter()
+                .find(|row| row.resolution == HistoryResolution::Minute && row.scope == wanted)
+                .unwrap()
+                .totals
+        };
+        assert_eq!(scope(Scope::Pc).received, 1_250);
+        assert_eq!(scope(Scope::Internet).received, 1_200);
+        let websites: Vec<&NameRow> = batch
+            .names
+            .iter()
+            .filter(|row| {
+                row.kind == NameKind::Website && row.resolution == HistoryResolution::Minute
+            })
+            .collect();
+        assert_eq!(
+            websites.len(),
+            1,
+            "an address with no name has no website row"
+        );
+        assert_eq!(websites[0].name, "example.com");
+    }
+
+    #[test]
+    fn measured_time_is_kept_even_when_nothing_moved() {
+        let mut buffer = HistoryBuffer::new();
+        buffer.add_pc(at("2026-12-02T10:05:10Z"), SECOND, &[]);
+        buffer.add_watch(at("2026-12-02T10:05:10Z"), Duration::from_secs(5));
+        let batch = buffer.drain(&utc());
+        assert!(batch.names.is_empty());
+        let watch = batch
+            .usage
+            .iter()
+            .find(|row| row.scope == Scope::Watch)
+            .unwrap();
+        assert_eq!(watch.totals.measured_ms, 5_000);
+        assert_eq!(watch.totals.received, 0);
+    }
+
+    #[test]
+    fn adds_presence_and_home_traffic() {
+        let mut buffer = HistoryBuffer::new();
+        let phone = DeviceId(2);
+        buffer.add_presence(at("2026-12-02T10:05:10Z"), Duration::from_secs(5), &[phone]);
+        buffer.add_presence(at("2026-12-02T10:05:20Z"), Duration::from_secs(5), &[phone]);
+        buffer.add_home(
+            at("2026-12-02T10:05:20Z"),
+            Duration::from_secs(10),
+            4_000,
+            400,
+        );
+        let batch = buffer.drain(&utc());
+
+        let minute = batch
+            .presence
+            .iter()
+            .find(|row| row.resolution == HistoryResolution::Minute)
+            .unwrap();
+        assert_eq!((minute.device_id, minute.online_ms), (phone, 10_000));
+        let home = batch
+            .usage
+            .iter()
+            .find(|row| row.scope == Scope::Home && row.resolution == HistoryResolution::Hour)
+            .unwrap();
+        assert_eq!((home.totals.received, home.totals.sent), (4_000, 400));
+        assert_eq!(home.totals.measured_ms, 10_000);
+    }
+
+    #[test]
+    fn keeps_at_most_an_hour_of_minutes() {
+        let mut buffer = HistoryBuffer::new();
+        let start = at("2026-12-02T00:00:00Z").as_millisecond();
+        for minute in 0..70 {
+            let when = Timestamp::from_millisecond(start + minute * MINUTE_MS).unwrap();
+            buffer.add_watch(when, SECOND);
+        }
+        let batch = buffer.drain(&utc());
+        let minutes = batch
+            .usage
+            .iter()
+            .filter(|row| row.resolution == HistoryResolution::Minute)
+            .count();
+        assert_eq!(minutes, MAX_BUFFERED_MINUTES);
+        let oldest = batch.usage.first().unwrap().bucket_ms;
+        assert_eq!(
+            oldest,
+            start + 10 * MINUTE_MS,
+            "the oldest ten were dropped"
+        );
+    }
+
+    #[test]
+    fn leaves_names_over_the_limit_out_of_the_rows_but_not_out_of_the_totals() {
+        let mut buffer = HistoryBuffer::new();
+        let names: Vec<String> = (0..MAX_PROGRAMS_PER_MINUTE + 20)
+            .map(|n| format!("program{n}"))
+            .collect();
+        let uses: Vec<PcUse<'_>> = names
+            .iter()
+            .map(|name| pc_use(name, None, true, 100))
+            .collect();
+        buffer.add_pc(at("2026-12-02T10:05:10Z"), SECOND, &uses);
+        let batch = buffer.drain(&utc());
+        let programs = batch
+            .names
+            .iter()
+            .filter(|row| row.resolution == HistoryResolution::Minute)
+            .count();
+        assert_eq!(programs, MAX_PROGRAMS_PER_MINUTE);
+        let pc = batch
+            .usage
+            .iter()
+            .find(|row| row.scope == Scope::Pc && row.resolution == HistoryResolution::Minute)
+            .unwrap();
+        assert_eq!(
+            pc.totals.received,
+            100 * (MAX_PROGRAMS_PER_MINUTE as u64 + 20)
+        );
+    }
+
+    #[test]
+    fn an_empty_buffer_drains_to_an_empty_batch() {
+        let mut buffer = HistoryBuffer::new();
+        assert!(buffer.drain(&utc()).is_empty());
+    }
+
+    #[test]
+    fn cutoffs_keep_minutes_for_two_days_and_hours_for_the_shorter_of_a_month_and_the_choice() {
+        let now = at("2026-12-02T12:00:00Z");
+        let month = cutoffs(now, 30);
+        assert_eq!(
+            month.minute_before_ms,
+            at("2026-11-30T12:00:00Z").as_millisecond()
+        );
+        assert_eq!(
+            month.hour_before_ms,
+            at("2026-11-02T12:00:00Z").as_millisecond()
+        );
+        assert_eq!(month.day_before_ms, month.hour_before_ms);
+
+        let year = cutoffs(now, 365);
+        assert_eq!(
+            year.hour_before_ms,
+            at("2026-11-01T12:00:00Z").as_millisecond()
+        );
+        assert_eq!(
+            year.day_before_ms,
+            at("2025-12-02T12:00:00Z").as_millisecond()
+        );
+
+        let week = cutoffs(now, 7);
+        assert_eq!(
+            week.hour_before_ms,
+            at("2026-11-25T12:00:00Z").as_millisecond()
+        );
+    }
+
+    #[test]
+    fn usage_buckets_fill_gaps_with_zeros_and_ignore_rows_outside_the_window() {
+        let starts = window(HistoryRange::Day, at("2026-12-02T10:30:00Z"), &utc());
+        let row = |bucket: &str, scope, received, measured_ms| UsageRow {
+            resolution: HistoryResolution::Hour,
+            bucket_ms: at(bucket).as_millisecond(),
+            scope,
+            totals: Totals {
+                received,
+                sent: 1,
+                measured_ms,
+            },
+        };
+        let buckets = usage_buckets(
+            &starts,
+            &[
+                row("2026-12-02T10:00:00Z", Scope::Pc, 900, 3_600_000),
+                row("2026-12-02T10:00:00Z", Scope::Watch, 0, 3_000_000),
+                row("2026-12-02T09:00:00Z", Scope::Home, 50, 1_500),
+                row("2020-01-01T00:00:00Z", Scope::Pc, 5, 5),
+            ],
+        );
+        assert_eq!(buckets.len(), 24);
+        let last = &buckets[23];
+        assert_eq!(last.start, at("2026-12-02T10:00:00Z"));
+        assert_eq!(last.this_pc_received_bytes, 900);
+        assert_eq!(last.this_pc_measured_seconds, 3_600);
+        assert_eq!(last.watched_seconds, 3_000);
+        let before = &buckets[22];
+        assert_eq!(before.home_received_bytes, 50);
+        assert_eq!(before.home_measured_seconds, 2, "1.5 s rounds to 2");
+        assert_eq!(buckets[0].this_pc_measured_seconds, 0);
+        assert_eq!(buckets[0].this_pc_received_bytes, 0);
+    }
+
+    #[test]
+    fn presence_is_listed_per_device_in_the_order_of_the_window() {
+        let starts = window(HistoryRange::Day, at("2026-12-02T10:30:00Z"), &utc());
+        let row = |bucket: &str, device, online_ms| PresenceRow {
+            resolution: HistoryResolution::Hour,
+            bucket_ms: at(bucket).as_millisecond(),
+            device_id: DeviceId(device),
+            online_ms,
+        };
+        let by_device = presence_by_device(
+            &starts,
+            &[
+                row("2026-12-02T10:00:00Z", 2, 1_800_000),
+                row("2026-12-02T09:00:00Z", 2, 3_600_000),
+                row("2026-12-02T10:00:00Z", 3, 60_000),
+                row("1999-01-01T00:00:00Z", 4, 60_000),
+            ],
+        );
+        assert_eq!(
+            by_device.len(),
+            2,
+            "a row outside the window adds no device"
+        );
+        let phone = &by_device[&DeviceId(2)];
+        assert_eq!(phone.len(), 24);
+        assert_eq!(phone[22], 3_600);
+        assert_eq!(phone[23], 1_800);
+        assert_eq!(phone[0], 0);
+    }
+
+    #[test]
+    fn scope_names_round_trip() {
+        for scope in Scope::ALL {
+            assert_eq!(Scope::parse(scope.as_str()), Some(scope));
+        }
+        assert_eq!(Scope::parse("other"), None);
+    }
+}

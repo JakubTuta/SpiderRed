@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod error;
+mod history;
 mod store;
 
 pub use error::StoreError;

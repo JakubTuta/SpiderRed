@@ -12,6 +12,7 @@ use spiderred_core::discovery::{DeviceHint, HintSource};
 use spiderred_core::model::{DeviceId, DeviceName, MacAddress};
 
 use crate::error::StoreError;
+use crate::history;
 
 /// `last_seen` values are written at most this often per device and address.
 const LAST_SEEN_WRITE_INTERVAL_MS: i64 = 60_000;
@@ -22,6 +23,7 @@ const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0003_device_details.sql")),
     M::up(include_str!("../migrations/0004_notify_setting.sql")),
     M::up(include_str!("../migrations/0005_device_merge.sql")),
+    M::up(include_str!("../migrations/0006_history.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 
@@ -72,7 +74,7 @@ impl Store {
         Ok(())
     }
 
-    fn connection(&self) -> MutexGuard<'_, Connection> {
+    pub(crate) fn connection(&self) -> MutexGuard<'_, Connection> {
         self.connection
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -270,6 +272,7 @@ impl Store {
                 "DELETE FROM device_services WHERE device_id = ?1",
                 [other.0],
             )?;
+            history::move_presence(&transaction, keep, other)?;
 
             transaction.execute(
                 "UPDATE devices SET user_name = ?2, first_seen_ms = ?3, last_seen_ms = ?4 \
@@ -320,12 +323,14 @@ impl Store {
         let connection = self.connection();
         let settings = connection
             .prepare_cached(
-                "SELECT discovery_enabled, notify_new_devices FROM settings WHERE id = 1",
+                "SELECT discovery_enabled, notify_new_devices, history_days \
+                 FROM settings WHERE id = 1",
             )?
             .query_row([], |row| {
                 Ok(Settings {
                     discovery_enabled: row.get(0)?,
                     notify_new_devices: row.get(1)?,
+                    history_days: row.get(2)?,
                 })
             })?;
         Ok(settings)
@@ -337,15 +342,21 @@ impl Store {
         let settings = connection
             .prepare_cached(
                 "UPDATE settings SET discovery_enabled = COALESCE(?1, discovery_enabled), \
-                 notify_new_devices = COALESCE(?2, notify_new_devices) \
-                 WHERE id = 1 RETURNING discovery_enabled, notify_new_devices",
+                 notify_new_devices = COALESCE(?2, notify_new_devices), \
+                 history_days = COALESCE(?3, history_days) \
+                 WHERE id = 1 RETURNING discovery_enabled, notify_new_devices, history_days",
             )?
             .query_row(
-                params![change.discovery_enabled, change.notify_new_devices],
+                params![
+                    change.discovery_enabled,
+                    change.notify_new_devices,
+                    change.history_days
+                ],
                 |row| {
                     Ok(Settings {
                         discovery_enabled: row.get(0)?,
                         notify_new_devices: row.get(1)?,
+                        history_days: row.get(2)?,
                     })
                 },
             )?;
@@ -671,6 +682,32 @@ mod tests {
         assert!(!saved.notify_new_devices);
         assert!(!saved.discovery_enabled, "the other setting is untouched");
         assert!(!store.settings().unwrap().notify_new_devices);
+    }
+
+    #[test]
+    fn keeps_history_for_a_month_until_told_otherwise() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.settings().unwrap().history_days, 30);
+
+        let year = UpdateSettingsRequest {
+            history_days: Some(365),
+            ..UpdateSettingsRequest::default()
+        };
+        let saved = store.update_settings(&year).unwrap();
+        assert_eq!(saved.history_days, 365);
+        assert!(saved.notify_new_devices, "the other settings are untouched");
+        assert_eq!(store.settings().unwrap().history_days, 365);
+    }
+
+    #[test]
+    fn the_database_refuses_a_number_of_days_that_is_not_a_choice() {
+        let store = Store::open_in_memory().unwrap();
+        let odd = UpdateSettingsRequest {
+            history_days: Some(45),
+            ..UpdateSettingsRequest::default()
+        };
+        assert!(store.update_settings(&odd).is_err());
+        assert_eq!(store.settings().unwrap().history_days, 30);
     }
 
     #[test]

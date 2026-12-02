@@ -284,3 +284,31 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - Per-program use needs the service. In the fallback mode the page shows connections without speeds.
 - Another program may hold the provider with its own session. Providers can be enabled in several sessions at once, so SpiderRed does not interfere with it.
 - A crash leaves the session running until the next start or until `logman stop SpiderRed -ets`. This is in the troubleshooting notes.
+
+---
+
+## ADR-022: History: rollups, retention and a size cap
+
+**Status:** Accepted (2026-12-02). Closes the open decision "retention defaults" of the roadmap.
+
+**Context.** Until M3 SpiderRed only shows "now". Per-program speeds last six seconds, the router's speed lasts one reading, and who is online lives in memory. People want to see yesterday and last week. History must stay small, must not slow the app, and must be easy to delete (ground rules 4 and 5).
+
+**Decision.**
+
+- **What is kept.** Per bucket of time: (a) bytes for this PC, for the part of it that went to the internet, and for the whole home (router counters); (b) bytes per program and per website name (ADR-023); (c) how long each device was online; (d) how long SpiderRed itself ran, so that "not measured" is never shown as "nothing used". Not kept: addresses, ports, packet contents, individual connections.
+- **Write-through rollups.** The monitor adds what it measures to an in-memory buffer, one minute at a time. Once a minute the buffer is written in one transaction as minute, hour and day rows, each added to what is there. There is no separate rollup job, so the three resolutions always agree.
+- **Buckets.** Minutes start on the minute. Hours start on the hour and days at midnight of the PC's time zone (`jiff`, system zone, UTC when unknown), so "today" is today for the person at the PC. A day with a clock change is 23 or 25 hours long.
+- **Retention.** Minute rows are kept 48 hours. Hour rows are kept 31 days, or as long as history is kept if that is shorter. Day rows are kept as long as the user chooses: 1 week, 1 month (the default), 3 months or 1 year. A shorter choice deletes older history at once. Upkeep runs at start, every hour, and when the choice changes.
+- **Size cap.** History may grow the database to 100 MB of used pages. Above that the oldest day of history is deleted, repeatedly, until it fits. Devices and settings are never trimmed. A year of history is estimated at about 60 MB, so the cap is a guard and not a limit people reach.
+- **Names.** Program and website names are stored once in a table and referenced by number. Per minute at most 100 programs and 200 websites are kept by name, the rest counts only in the totals. "Everything else" in the UI is the total minus the listed names.
+- **Honest gaps.** Every row carries how long it was measured. A bucket with no measuring time is shown as "not measured".
+- **Time gaps.** Time added per reading is capped at twice the reading interval, so a PC that slept for a night does not count as online or watched.
+- **Fail open.** If a write fails, the buffer keeps up to an hour of minutes and tries again. Nothing else is affected. Upkeep errors are logged and tried again the next hour.
+- **Delete.** `DELETE /api/v1/history` removes all history and compacts the file. Settings offers it with a confirmation.
+- **Privacy.** History shows when people at home were online. The History page says so, and the README tells people to let the others at home know. Website names are kept on disk (see ADR-023, which amends ADR-021).
+
+**Consequences.**
+
+- The database grows with use: about 1.5 MB a month for a typical home, more with many programs. The cap and retention keep it bounded.
+- Hour and day buckets depend on the time zone. If the user changes the zone, old buckets keep their old boundaries. That is accepted.
+- Rows are added together, so a bug that writes a batch twice would double numbers. Every batch is written once, inside one transaction, and the buffer is emptied only when the write succeeded.

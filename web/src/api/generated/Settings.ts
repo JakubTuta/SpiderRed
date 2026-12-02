@@ -12,4 +12,8 @@ discoveryEnabled: boolean,
 /**
  * Show a notification when a new device joins the network. On by default.
  */
-notifyNewDevices: boolean, };
+notifyNewDevices: boolean, 
+/**
+ * How many days of history to keep: one of [`HISTORY_DAYS_CHOICES`]. 30 by default.
+ */
+historyDays: number, };

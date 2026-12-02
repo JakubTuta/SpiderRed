@@ -11,4 +11,9 @@ discoveryEnabled?: boolean,
 /**
  * Turn the new-device notification on or off. Absent means unchanged.
  */
-notifyNewDevices?: boolean, };
+notifyNewDevices?: boolean, 
+/**
+ * Keep history for this many days: 7, 30, 90 or 365. Older history is deleted right away.
+ * Absent means unchanged.
+ */
+historyDays?: number, };
