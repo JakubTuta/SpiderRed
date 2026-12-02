@@ -69,6 +69,17 @@ impl ApiError {
         )
     }
 
+    /// The DNS sensor needs the background helper, and this backend is not it (ADR-027).
+    pub(crate) fn needs_service() -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:spiderred:problem:needs-service",
+            "The background helper is needed",
+            "The home name server only works while the SpiderRed background helper runs. \
+             Install SpiderRed with its installer to use it.",
+        )
+    }
+
     /// A setting was given a value that is not one of its choices.
     pub(crate) fn invalid_setting(detail: &str) -> Self {
         Self::new(

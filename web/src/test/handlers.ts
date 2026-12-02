@@ -140,7 +140,13 @@ export function initialTraffic(): TrafficList {
 }
 
 export function initialSettings(): Settings {
-  return { discoveryEnabled: false, notifyNewDevices: true, historyDays: 30, weeklyDigest: false }
+  return {
+    discoveryEnabled: false,
+    notifyNewDevices: true,
+    historyDays: 30,
+    weeklyDigest: false,
+    dnsSensor: false,
+  }
 }
 
 /** A week in which SpiderRed has not watched yet, with nothing to say. */

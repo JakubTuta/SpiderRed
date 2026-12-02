@@ -160,7 +160,8 @@ async fn returns_search_off_when_never_changed() {
             "discoveryEnabled": false,
             "notifyNewDevices": true,
             "historyDays": 30,
-            "weeklyDigest": false
+            "weeklyDigest": false,
+            "dnsSensor": false
         })
     );
 }
@@ -181,7 +182,8 @@ async fn saves_settings_when_patched() {
             "discoveryEnabled": true,
             "notifyNewDevices": true,
             "historyDays": 30,
-            "weeklyDigest": false
+            "weeklyDigest": false,
+            "dnsSensor": false
         })
     );
     let (_, body) = get_json(&h.router, "/api/v1/settings").await;

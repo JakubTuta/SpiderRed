@@ -26,6 +26,7 @@ const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0006_history.sql")),
     M::up(include_str!("../migrations/0007_program_files.sql")),
     M::up(include_str!("../migrations/0008_weekly_digest.sql")),
+    M::up(include_str!("../migrations/0009_dns_sensor.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 
@@ -325,8 +326,8 @@ impl Store {
         let connection = self.connection();
         let settings = connection
             .prepare_cached(
-                "SELECT discovery_enabled, notify_new_devices, history_days, weekly_digest \
-                 FROM settings WHERE id = 1",
+                "SELECT discovery_enabled, notify_new_devices, history_days, weekly_digest, \
+                 dns_sensor FROM settings WHERE id = 1",
             )?
             .query_row([], read_settings)?;
         Ok(settings)
@@ -340,16 +341,18 @@ impl Store {
                 "UPDATE settings SET discovery_enabled = COALESCE(?1, discovery_enabled), \
                  notify_new_devices = COALESCE(?2, notify_new_devices), \
                  history_days = COALESCE(?3, history_days), \
-                 weekly_digest = COALESCE(?4, weekly_digest) \
+                 weekly_digest = COALESCE(?4, weekly_digest), \
+                 dns_sensor = COALESCE(?5, dns_sensor) \
                  WHERE id = 1 RETURNING discovery_enabled, notify_new_devices, history_days, \
-                 weekly_digest",
+                 weekly_digest, dns_sensor",
             )?
             .query_row(
                 params![
                     change.discovery_enabled,
                     change.notify_new_devices,
                     change.history_days,
-                    change.weekly_digest
+                    change.weekly_digest,
+                    change.dns_sensor
                 ],
                 read_settings,
             )?;
@@ -382,6 +385,7 @@ fn read_settings(row: &rusqlite::Row<'_>) -> rusqlite::Result<Settings> {
         notify_new_devices: row.get(1)?,
         history_days: row.get(2)?,
         weekly_digest: row.get(3)?,
+        dns_sensor: row.get(4)?,
     })
 }
 
@@ -740,6 +744,27 @@ mod tests {
             ..UpdateSettingsRequest::default()
         };
         assert!(store.update_settings(&other).unwrap().weekly_digest);
+    }
+
+    #[test]
+    fn the_dns_sensor_starts_off_and_changes_independently() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(!store.settings().unwrap().dns_sensor);
+
+        let on = UpdateSettingsRequest {
+            dns_sensor: Some(true),
+            ..UpdateSettingsRequest::default()
+        };
+        let saved = store.update_settings(&on).unwrap();
+        assert!(saved.dns_sensor);
+        assert!(!saved.weekly_digest, "the other settings are untouched");
+        assert!(store.settings().unwrap().dns_sensor);
+
+        let other = UpdateSettingsRequest {
+            history_days: Some(7),
+            ..UpdateSettingsRequest::default()
+        };
+        assert!(store.update_settings(&other).unwrap().dns_sensor);
     }
 
     #[test]

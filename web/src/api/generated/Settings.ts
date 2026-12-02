@@ -21,4 +21,10 @@ historyDays: number,
  * Show a short summary of the week as a notification, once a week (ADR-026). Off by
  * default.
  */
-weeklyDigest: boolean, };
+weeklyDigest: boolean, 
+/**
+ * This PC is the home's name server: devices send their name lookups through it and
+ * SpiderRed counts them (ADR-027). Off by default, and only possible while the background
+ * helper runs.
+ */
+dnsSensor: boolean, };

@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use jiff::tz::TimeZone;
-use spiderred_core::api::{BackendMode, Settings};
+use spiderred_core::api::{BackendMode, DnsSensorStatus, Settings};
 use spiderred_core::live::{LiveState, Resource};
 use spiderred_store::Store;
 use tokio::sync::{Notify, broadcast, watch};
@@ -38,4 +38,6 @@ pub(crate) struct AppState {
     pub alerts: AlertLog,
     /// Where this backend runs, as reported by `GET /api/v1/health`.
     pub mode: BackendMode,
+    /// How the DNS sensor is doing (ADR-027).
+    pub dns_status: watch::Receiver<DnsSensorStatus>,
 }

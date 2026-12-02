@@ -20,6 +20,7 @@ use crate::announcer::Announcer;
 use crate::auth::{ApiToken, require_token};
 use crate::config::{ServerConfig, ServerError};
 use crate::digest::DigestSender;
+use crate::dns_sensor::DnsSensor;
 use crate::history_keeper::HistoryKeeper;
 use crate::home_traffic::HomeTrafficPoller;
 use crate::monitor::Monitor;
@@ -44,6 +45,7 @@ pub struct App {
     traffic: HomeTrafficPoller,
     keeper: HistoryKeeper,
     digest: DigestSender,
+    dns: DnsSensor,
     alerts: broadcast::Sender<NewDeviceAlert>,
     shutdown: CancellationToken,
 }
@@ -70,6 +72,13 @@ impl App {
         let (discovery_tx, discovery_rx) = mpsc::channel(UPDATE_BACKLOG);
 
         let alert_log = AlertLog::default();
+        let (dns, dns_status) = DnsSensor::new(
+            Arc::clone(&source),
+            settings.subscribe(),
+            events.clone(),
+            alert_log.clone(),
+            &config,
+        );
         let state = AppState {
             live: live_rx.clone(),
             events: events.clone(),
@@ -83,6 +92,7 @@ impl App {
             shutdown: shutdown.clone(),
             alerts: alert_log.clone(),
             mode: config.mode,
+            dns_status,
         };
         let router = build_router(
             state,
@@ -142,6 +152,7 @@ impl App {
             traffic,
             keeper,
             digest,
+            dns,
             alerts,
             shutdown,
         })
@@ -197,6 +208,12 @@ impl App {
         self.digest.send_once().await;
     }
 
+    /// Looks at the DNS sensor's switch and the network once, and opens or closes its ports to
+    /// match. For tests: the real server does this in the background.
+    pub async fn dns_sensor_now(&mut self) {
+        self.dns.reconcile(&self.shutdown).await;
+    }
+
     /// Serves until the shutdown token is cancelled, then stops the monitor and the sweeper.
     pub async fn serve(self, listener: TcpListener) -> Result<(), ServerError> {
         let Self {
@@ -206,6 +223,7 @@ impl App {
             traffic,
             keeper,
             digest,
+            dns,
             alerts: _,
             shutdown,
         } = self;
@@ -214,6 +232,7 @@ impl App {
         let traffic_task = tokio::spawn(traffic.run(shutdown.clone()));
         let keeper_task = tokio::spawn(keeper.run(shutdown.clone()));
         let digest_task = tokio::spawn(digest.run(shutdown.clone()));
+        let dns_task = tokio::spawn(dns.run(shutdown.clone()));
 
         let result = axum::serve(listener, router)
             .with_graceful_shutdown(shutdown.clone().cancelled_owned())
@@ -226,6 +245,7 @@ impl App {
         let _ = traffic_task.await;
         let _ = keeper_task.await;
         let _ = digest_task.await;
+        let _ = dns_task.await;
         result.map_err(ServerError::from)
     }
 }

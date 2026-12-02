@@ -10,9 +10,9 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use futures_util::{Stream, StreamExt};
 use spiderred_core::api::{
-    AlertList, ConnectionList, Device, DeviceList, HISTORY_DAYS_CHOICES, Health,
-    MergeDeviceRequest, NetworkSummary, Settings, TrafficList, UpdateDeviceRequest,
-    UpdateSettingsRequest,
+    AlertList, BackendMode, ConnectionList, Device, DeviceList, DnsSensorStatus,
+    HISTORY_DAYS_CHOICES, Health, MergeDeviceRequest, NetworkSummary, Settings, TrafficList,
+    UpdateDeviceRequest, UpdateSettingsRequest,
 };
 use spiderred_core::devices::display_name;
 use spiderred_core::history::week_start;
@@ -41,6 +41,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/traffic", get(traffic))
         .route("/api/v1/alerts", get(alerts))
         .route("/api/v1/settings", get(settings).patch(update_settings))
+        .route("/api/v1/lookups", get(lookups))
         .route("/api/v1/events", get(events))
         .merge(history_routes::router())
         .merge(insight_routes::router())
@@ -132,6 +133,12 @@ async fn settings(State(state): State<AppState>) -> Json<Settings> {
     Json(*state.settings.borrow())
 }
 
+/// How the DNS sensor is doing (ADR-027).
+async fn lookups(State(state): State<AppState>) -> Json<DnsSensorStatus> {
+    let status = state.dns_status.borrow().clone();
+    Json(status)
+}
+
 /// Saves the settings that are present in the body. The sweeper notices the change right away.
 async fn update_settings(
     State(state): State<AppState>,
@@ -143,6 +150,10 @@ async fn update_settings(
         return Err(ApiError::invalid_setting(
             "SpiderRed can keep history for 7, 30, 90 or 365 days.",
         ));
+    }
+    // The home name server needs the background helper (ADR-027). Turning it off is always fine.
+    if request.dns_sensor == Some(true) && state.mode != BackendMode::Service {
+        return Err(ApiError::needs_service());
     }
     // Turning the weekly summary on starts it with the next week, not with a notification
     // right now (ADR-026). The week is marked before the setting is saved, so the sender never

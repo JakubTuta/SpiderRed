@@ -1,0 +1,640 @@
+//! The DNS sensor (ADR-027): the switch, the ports, the relay and the status, with a fake
+//! operating system and a fake name server on loopback.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test helpers may panic on failure"
+)]
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, Response, StatusCode, header};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use spiderred_core::api::{AdapterKind, BackendMode};
+use spiderred_core::dns_sensor::SELF_TEST_NAME;
+use spiderred_core::fake::FakeNetSource;
+use spiderred_core::lan::dns::{QueryType, build_query, first_question, parse_header, set_id};
+use spiderred_core::model::MacAddress;
+use spiderred_core::net_source::{HostFacts, RawNetwork};
+use spiderred_server::{ApiToken, App, ServerConfig};
+use spiderred_store::Store;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
+use tower::ServiceExt;
+
+const ADDR: &str = "127.0.0.1:47821";
+const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const PC: MacAddress = MacAddress::new([0x74, 0x56, 0x3c, 0xe5, 0xcb, 0xbe]);
+
+fn ip(text: &str) -> IpAddr {
+    text.parse().unwrap()
+}
+
+fn network() -> RawNetwork {
+    RawNetwork {
+        interface_index: 16,
+        adapter_name: "Ethernet".into(),
+        adapter_description: "Test adapter".into(),
+        kind: AdapterKind::Ethernet,
+        mac: PC,
+        local_ips: vec![ip("192.168.1.57")],
+        ipv4_prefix_len: Some(24),
+        gateways: vec![ip("192.168.1.1")],
+        dns_servers: vec![ip("192.168.1.1")],
+    }
+}
+
+/// A name server on loopback, over UDP and TCP on one port. It answers every lookup with an
+/// address, and the self-test name with "no such name".
+struct Upstream {
+    port: u16,
+    /// The lookups it received, as they were on the wire.
+    received: Arc<Mutex<Vec<Vec<u8>>>>,
+    /// The answers it sent, as they were on the wire.
+    sent: Arc<Mutex<Vec<Vec<u8>>>>,
+    silent: Arc<AtomicBool>,
+}
+
+impl Upstream {
+    async fn start() -> Self {
+        let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = udp.local_addr().unwrap().port();
+        let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+            .await
+            .unwrap();
+        let upstream = Self {
+            port,
+            received: Arc::default(),
+            sent: Arc::default(),
+            silent: Arc::default(),
+        };
+        let (received, sent, silent) = (
+            Arc::clone(&upstream.received),
+            Arc::clone(&upstream.sent),
+            Arc::clone(&upstream.silent),
+        );
+        tokio::spawn(async move {
+            let mut buffer = vec![0_u8; 4096];
+            loop {
+                let Ok((length, from)) = udp.recv_from(&mut buffer).await else {
+                    continue;
+                };
+                let query = buffer[..length].to_vec();
+                received.lock().unwrap().push(query.clone());
+                if silent.load(Ordering::Relaxed) {
+                    continue;
+                }
+                let reply = answer_for(&query);
+                sent.lock().unwrap().push(reply.clone());
+                let _ = udp.send_to(&reply, from).await;
+            }
+        });
+        let (received, sent) = (Arc::clone(&upstream.received), Arc::clone(&upstream.sent));
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = tcp.accept().await else {
+                    continue;
+                };
+                let (received, sent) = (Arc::clone(&received), Arc::clone(&sent));
+                tokio::spawn(async move {
+                    let mut length = [0_u8; 2];
+                    if stream.read_exact(&mut length).await.is_err() {
+                        return;
+                    }
+                    let mut query = vec![0_u8; usize::from(u16::from_be_bytes(length))];
+                    if stream.read_exact(&mut query).await.is_err() {
+                        return;
+                    }
+                    received.lock().unwrap().push(query.clone());
+                    let reply = answer_for(&query);
+                    sent.lock().unwrap().push(reply.clone());
+                    let mut frame = u16::try_from(reply.len()).unwrap().to_be_bytes().to_vec();
+                    frame.extend_from_slice(&reply);
+                    let _ = stream.write_all(&frame).await;
+                });
+            }
+        });
+        upstream
+    }
+
+    fn received(&self) -> Vec<Vec<u8>> {
+        self.received.lock().unwrap().clone()
+    }
+
+    fn sent(&self) -> Vec<Vec<u8>> {
+        self.sent.lock().unwrap().clone()
+    }
+}
+
+/// The answer a name server gives: one address, or "no such name" for the self-test name.
+fn answer_for(query: &[u8]) -> Vec<u8> {
+    let question = first_question(query).unwrap();
+    let no_such_name = question
+        .windows(SELF_TEST_NAME.len())
+        .any(|window| window == SELF_TEST_NAME.as_bytes());
+    let mut reply = query[..2].to_vec();
+    reply.extend_from_slice(&[0x81, if no_such_name { 0x83 } else { 0x80 }]);
+    reply.extend_from_slice(&[0, 1, 0, u8::from(!no_such_name), 0, 0, 0, 0]);
+    reply.extend_from_slice(question);
+    if !no_such_name {
+        reply.extend_from_slice(&[0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 93, 184, 216, 34]);
+    }
+    reply
+}
+
+struct Harness {
+    app: App,
+    router: Router,
+    source: Arc<FakeNetSource>,
+    upstream: Upstream,
+}
+
+fn config(mode: BackendMode, upstream: &Upstream) -> ServerConfig {
+    ServerConfig {
+        mode,
+        dns_upstream_host: Some(Ipv4Addr::LOCALHOST),
+        dns_upstream_port: upstream.port,
+        dns_upstream_timeout: Duration::from_millis(300),
+        ..ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap())
+    }
+}
+
+async fn harness_in(mode: BackendMode) -> Harness {
+    let source = Arc::new(FakeNetSource::new());
+    source.set_network(Some(network()));
+    let upstream = Upstream::start().await;
+    let app = App::new(
+        ADDR.parse().unwrap(),
+        config(mode, &upstream),
+        Arc::clone(&source) as _,
+        Arc::new(Store::open_in_memory().unwrap()),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    let router = app.router();
+    Harness {
+        app,
+        router,
+        source,
+        upstream,
+    }
+}
+
+async fn harness() -> Harness {
+    harness_in(BackendMode::Service).await
+}
+
+fn request(method: &str, path: &str) -> axum::http::request::Builder {
+    Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::HOST, ADDR)
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+}
+
+async fn send(router: &Router, request: Request<Body>) -> Response<Body> {
+    router.clone().oneshot(request).await.unwrap()
+}
+
+async fn json_of(response: Response<Body>) -> Value {
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+async fn get_json(router: &Router, path: &str) -> (StatusCode, Value) {
+    let response = send(router, request("GET", path).body(Body::empty()).unwrap()).await;
+    (response.status(), json_of(response).await)
+}
+
+async fn set_sensor(router: &Router, on: bool) -> Response<Body> {
+    send(
+        router,
+        request("PATCH", "/api/v1/settings")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({ "dnsSensor": on }).to_string()))
+            .unwrap(),
+    )
+    .await
+}
+
+async fn status(router: &Router) -> Value {
+    get_json(router, "/api/v1/lookups").await.1
+}
+
+/// Switches the sensor on and lets it look at the network once.
+async fn turn_on(h: &mut Harness) {
+    assert_eq!(set_sensor(&h.router, true).await.status(), StatusCode::OK);
+    h.app.dns_sensor_now().await;
+}
+
+/// A lookup for `name`, as a device sends it.
+fn lookup(id: u16, name: &str) -> Vec<u8> {
+    let mut packet = build_query(id, name, QueryType::A, false).unwrap();
+    packet[2] |= 0x01; // recursion desired
+    packet
+}
+
+/// Sends `query` over UDP to the sensor and waits for the answer.
+async fn ask(target: SocketAddr, query: &[u8]) -> Option<Vec<u8>> {
+    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    socket.send_to(query, target).await.unwrap();
+    let mut buffer = vec![0_u8; 4096];
+    match timeout(Duration::from_secs(3), socket.recv_from(&mut buffer)).await {
+        Ok(Ok((length, _))) => Some(buffer[..length].to_vec()),
+        _ => None,
+    }
+}
+
+fn sensor_port(h: &Harness) -> SocketAddr {
+    *h.source.dns_listener_addrs().last().unwrap()
+}
+
+#[tokio::test]
+async fn is_off_and_closed_until_it_is_switched_on() {
+    let mut h = harness().await;
+    h.app.dns_sensor_now().await;
+    let status = status(&h.router).await;
+    assert_eq!(status["state"], "off");
+    assert!(h.source.dns_listener_requests().is_empty());
+    assert!(
+        !h.source.firewall_calls().contains(&true),
+        "no rule is ever opened while it is off"
+    );
+}
+
+#[tokio::test]
+async fn refuses_to_turn_on_without_the_background_helper() {
+    let h = harness_in(BackendMode::InProcess).await;
+    let response = set_sensor(&h.router, true).await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let body = json_of(response).await;
+    assert_eq!(body["type"], "urn:spiderred:problem:needs-service");
+
+    let (_, settings) = get_json(&h.router, "/api/v1/settings").await;
+    assert_eq!(settings["dnsSensor"], false, "nothing was saved");
+    // Turning it off is always allowed.
+    assert_eq!(set_sensor(&h.router, false).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn opens_the_firewall_and_the_ports_when_turned_on() {
+    let mut h = harness().await;
+    turn_on(&mut h).await;
+
+    assert_eq!(
+        h.source.dns_listener_requests(),
+        vec![Ipv4Addr::new(192, 168, 1, 57)]
+    );
+    assert!(h.source.firewall_calls().ends_with(&[true]));
+
+    let status = status(&h.router).await;
+    assert_eq!(status["state"], "running");
+    assert_eq!(status["answering"], true, "the self-test got an answer");
+    assert_eq!(status["address"], "192.168.1.57");
+    assert_eq!(status["backup"], "192.168.1.1");
+    assert_eq!(status["upstreams"], json!(["192.168.1.1"]));
+    assert!(status["problem"].is_null());
+    assert!(status["checkedAt"].as_str().unwrap().ends_with('Z'));
+}
+
+#[tokio::test]
+async fn passes_a_lookup_on_and_the_answer_back_unchanged_except_for_the_id() {
+    let mut h = harness().await;
+    turn_on(&mut h).await;
+    let before = h.upstream.sent().len();
+
+    let answer = ask(sensor_port(&h), &lookup(0x1111, "www.example.com"))
+        .await
+        .expect("an answer");
+
+    let header = parse_header(&answer).unwrap();
+    assert_eq!(header.id, 0x1111, "the device gets its own id back");
+    assert!(header.is_response);
+    assert_eq!(header.rcode, 0);
+
+    let received = h.upstream.received();
+    let asked = received.last().unwrap();
+    assert_ne!(
+        parse_header(asked).unwrap().id,
+        0x1111,
+        "the name server saw a new id"
+    );
+    assert_eq!(
+        &asked[2..],
+        &lookup(0, "www.example.com")[2..],
+        "the question is untouched"
+    );
+
+    let sent = h.upstream.sent();
+    assert_eq!(sent.len(), before + 1);
+    let mut original = sent.last().unwrap().clone();
+    set_id(&mut original, 0x1111);
+    assert_eq!(
+        answer, original,
+        "the answer is byte for byte the name server's"
+    );
+}
+
+#[tokio::test]
+async fn passes_a_lookup_on_over_tcp_too() {
+    let mut h = harness().await;
+    turn_on(&mut h).await;
+    let port = sensor_port(&h);
+
+    let mut stream = TcpStream::connect(port).await.unwrap();
+    let query = lookup(0x2222, "tcp.example.com");
+    let mut frame = u16::try_from(query.len()).unwrap().to_be_bytes().to_vec();
+    frame.extend_from_slice(&query);
+    stream.write_all(&frame).await.unwrap();
+
+    let mut length = [0_u8; 2];
+    timeout(Duration::from_secs(3), stream.read_exact(&mut length))
+        .await
+        .expect("an answer in time")
+        .unwrap();
+    let mut answer = vec![0_u8; usize::from(u16::from_be_bytes(length))];
+    stream.read_exact(&mut answer).await.unwrap();
+
+    let header = parse_header(&answer).unwrap();
+    assert_eq!(header.id, 0x2222);
+    assert_eq!(header.rcode, 0);
+    assert_eq!(&answer, h.upstream.sent().last().unwrap());
+
+    // The same connection takes a second lookup.
+    let query = lookup(0x3333, "again.example.com");
+    let mut frame = u16::try_from(query.len()).unwrap().to_be_bytes().to_vec();
+    frame.extend_from_slice(&query);
+    stream.write_all(&frame).await.unwrap();
+    stream.read_exact(&mut length).await.unwrap();
+    let mut answer = vec![0_u8; usize::from(u16::from_be_bytes(length))];
+    stream.read_exact(&mut answer).await.unwrap();
+    assert_eq!(parse_header(&answer).unwrap().id, 0x3333);
+}
+
+#[tokio::test]
+async fn answers_server_failure_when_no_name_server_answers() {
+    let mut h = harness().await;
+    turn_on(&mut h).await;
+    h.upstream.silent.store(true, Ordering::Relaxed);
+
+    let started = std::time::Instant::now();
+    let answer = ask(sensor_port(&h), &lookup(0x4444, "silent.example.com"))
+        .await
+        .expect("an answer, not silence");
+
+    let header = parse_header(&answer).unwrap();
+    assert_eq!(header.id, 0x4444);
+    assert!(header.is_response);
+    assert_eq!(header.rcode, 2, "server failure");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "the device is not kept waiting"
+    );
+}
+
+#[tokio::test]
+async fn ignores_what_is_not_a_lookup() {
+    let mut h = harness().await;
+    turn_on(&mut h).await;
+    let before = h.upstream.received().len();
+
+    let mut answer_packet = lookup(5, "example.com");
+    answer_packet[2] |= 0x80; // an answer, not a question
+    assert!(ask(sensor_port(&h), &answer_packet).await.is_none());
+    assert!(ask(sensor_port(&h), &[1, 2, 3]).await.is_none());
+    assert_eq!(h.upstream.received().len(), before, "nothing was passed on");
+}
+
+#[tokio::test]
+async fn counts_lookups_but_not_its_own_self_test() {
+    let mut h = harness().await;
+    turn_on(&mut h).await;
+    assert_eq!(status(&h.router).await["lookupsLastHour"], 0);
+
+    for id in 0..3 {
+        ask(sensor_port(&h), &lookup(id, "counted.example.com"))
+            .await
+            .unwrap();
+    }
+    h.app.dns_sensor_now().await;
+    let status = status(&h.router).await;
+    assert_eq!(status["lookupsLastHour"], 3);
+    assert!(
+        status["lastLookupAt"].is_null(),
+        "this PC asking is not another device"
+    );
+}
+
+#[tokio::test]
+async fn closes_the_ports_and_the_firewall_when_turned_off() {
+    let mut h = harness().await;
+    turn_on(&mut h).await;
+    let port = sensor_port(&h);
+    assert!(ask(port, &lookup(1, "example.com")).await.is_some());
+
+    assert_eq!(set_sensor(&h.router, false).await.status(), StatusCode::OK);
+    h.app.dns_sensor_now().await;
+
+    assert_eq!(status(&h.router).await["state"], "off");
+    assert_eq!(h.source.firewall_calls().last(), Some(&false));
+    assert!(
+        ask(port, &lookup(2, "example.com")).await.is_none(),
+        "closed"
+    );
+}
+
+#[tokio::test]
+async fn says_so_when_another_program_holds_the_port() {
+    let mut h = harness().await;
+    h.source.set_dns_listener_error(Some(10048));
+    turn_on(&mut h).await;
+
+    let status = status(&h.router).await;
+    assert_eq!(status["state"], "stopped");
+    assert_eq!(status["problem"], "portInUse");
+    assert_eq!(
+        h.source.firewall_calls().last(),
+        Some(&false),
+        "nothing is left open"
+    );
+}
+
+#[tokio::test]
+async fn says_so_when_the_firewall_refuses() {
+    let mut h = harness().await;
+    h.source.set_dns_firewall_failing(true);
+    turn_on(&mut h).await;
+
+    let status = status(&h.router).await;
+    assert_eq!(status["state"], "stopped");
+    assert_eq!(status["problem"], "firewall");
+    assert!(h.source.dns_listener_requests().is_empty());
+}
+
+#[tokio::test]
+async fn says_so_when_there_is_no_home_network() {
+    let mut h = harness().await;
+    h.source.set_network(None);
+    turn_on(&mut h).await;
+
+    let status = status(&h.router).await;
+    assert_eq!(status["state"], "stopped");
+    assert_eq!(status["problem"], "noNetwork");
+    assert!(h.source.dns_listener_requests().is_empty());
+}
+
+#[tokio::test]
+async fn says_so_when_there_is_no_name_server_to_pass_lookups_on_to() {
+    let mut h = harness().await;
+    let mut net = network();
+    net.dns_servers.clear();
+    net.gateways.clear();
+    h.source.set_network(Some(net));
+    turn_on(&mut h).await;
+
+    let status = status(&h.router).await;
+    assert_eq!(status["problem"], "noUpstream");
+}
+
+#[tokio::test]
+async fn opens_the_ports_again_when_the_address_changes() {
+    let mut h = harness().await;
+    turn_on(&mut h).await;
+    let mut moved = network();
+    moved.local_ips = vec![ip("192.168.1.99")];
+    h.source.set_network(Some(moved));
+    h.app.dns_sensor_now().await;
+
+    assert_eq!(
+        h.source.dns_listener_requests(),
+        vec![
+            Ipv4Addr::new(192, 168, 1, 57),
+            Ipv4Addr::new(192, 168, 1, 99)
+        ]
+    );
+    let status = status(&h.router).await;
+    assert_eq!(status["state"], "running");
+    assert_eq!(status["address"], "192.168.1.99");
+}
+
+#[tokio::test]
+async fn reports_a_name_server_that_does_not_answer() {
+    let mut h = harness().await;
+    h.upstream.silent.store(true, Ordering::Relaxed);
+    turn_on(&mut h).await;
+
+    let status = status(&h.router).await;
+    assert_eq!(status["answering"], true, "the sensor itself answers");
+    assert_eq!(status["problem"], "upstreamFailing");
+}
+
+#[tokio::test]
+async fn reports_what_windows_says_about_this_pc() {
+    let mut h = harness().await;
+    h.source.set_host_facts(HostFacts {
+        has_battery: Some(true),
+        sleep_after: Some(Duration::from_mins(30)),
+        network_is_public: Some(false),
+        address_from_router: Some(true),
+    });
+    let mut net = network();
+    net.dns_servers = vec![ip("192.168.1.57"), ip("192.168.1.1")];
+    h.source.set_network(Some(net));
+    turn_on(&mut h).await;
+
+    let checks = status(&h.router).await["checks"].clone();
+    assert_eq!(checks["hasBattery"], true);
+    assert_eq!(checks["sleepsAfterMinutes"], 30);
+    assert_eq!(checks["networkIsPublic"], false);
+    assert_eq!(checks["addressFromRouter"], true);
+    assert_eq!(checks["pcUsesItself"], true);
+    assert_eq!(checks["backupNameServer"], true);
+    assert_eq!(checks["ipv6NameServer"], false);
+}
+
+#[tokio::test]
+async fn tells_the_desktop_when_it_stops_working() {
+    let mut h = harness().await;
+    turn_on(&mut h).await;
+    let (_, before) = get_json(&h.router, "/api/v1/alerts").await;
+    assert!(before["items"].as_array().unwrap().is_empty());
+
+    h.source.set_network(None);
+    h.app.dns_sensor_now().await;
+
+    let (_, after) = get_json(&h.router, "/api/v1/alerts").await;
+    let items = after["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["title"], "Name lookups stopped");
+    assert!(items[0]["body"].as_str().unwrap().contains("backup"));
+
+    // The same outage is not announced twice.
+    h.app.dns_sensor_now().await;
+    let (_, again) = get_json(&h.router, "/api/v1/alerts").await;
+    assert_eq!(again["items"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn announces_changes_with_an_event() {
+    let mut h = harness().await;
+    let response = send(
+        &h.router,
+        request("GET", "/api/v1/events")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    let mut body = response.into_body();
+
+    turn_on(&mut h).await;
+
+    let mut text = String::new();
+    while !text.contains("lookups.changed") {
+        let frame = timeout(Duration::from_secs(2), body.frame())
+            .await
+            .expect("an event within 2 seconds")
+            .expect("stream still open")
+            .expect("readable frame");
+        if let Ok(data) = frame.into_data() {
+            text.push_str(&String::from_utf8_lossy(&data));
+        }
+    }
+}
+
+#[tokio::test]
+async fn needs_the_service_even_when_the_setting_was_saved_before() {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    store
+        .update_settings(&spiderred_core::api::UpdateSettingsRequest {
+            dns_sensor: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    let source = Arc::new(FakeNetSource::new());
+    source.set_network(Some(network()));
+    let upstream = Upstream::start().await;
+    let mut app = App::new(
+        ADDR.parse().unwrap(),
+        config(BackendMode::InProcess, &upstream),
+        Arc::clone(&source) as _,
+        store,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    app.dns_sensor_now().await;
+
+    let status = status(&app.router()).await;
+    assert_eq!(status["state"], "needsService");
+    assert!(source.dns_listener_requests().is_empty());
+    assert!(source.firewall_calls().is_empty(), "no rule is touched");
+}

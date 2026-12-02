@@ -32,6 +32,7 @@ struct State {
     tcp_responder: Option<TcpResponder>,
     tcp_sent: Vec<(SocketAddrV4, Vec<u8>)>,
     dns_listener_requests: Vec<Ipv4Addr>,
+    dns_listener_addrs: Vec<std::net::SocketAddr>,
     dns_listener_error: Option<u32>,
     firewall_calls: Vec<bool>,
     firewall_failing: bool,
@@ -135,6 +136,12 @@ impl FakeNetSource {
     /// opens the two ports on `127.0.0.1` with a free port instead.
     pub fn dns_listener_requests(&self) -> Vec<Ipv4Addr> {
         self.state().dns_listener_requests.clone()
+    }
+
+    /// Where the fake opened the UDP port of each [`NetSource::open_dns_listener`] call, oldest
+    /// first. Tests send their lookups there.
+    pub fn dns_listener_addrs(&self) -> Vec<std::net::SocketAddr> {
+        self.state().dns_listener_addrs.clone()
     }
 
     /// Makes [`NetSource::set_dns_firewall`] fail (or work again).
@@ -264,6 +271,8 @@ impl NetSource for FakeNetSource {
             let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| fake_io(&error))?;
             let port = udp.local_addr().map_err(|error| fake_io(&error))?.port();
             if let Ok(tcp) = TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
+                let local = udp.local_addr().map_err(|error| fake_io(&error))?;
+                self.state().dns_listener_addrs.push(local);
                 return Ok(DnsListener { udp, tcp });
             }
         }

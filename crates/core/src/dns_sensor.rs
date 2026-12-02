@@ -9,9 +9,10 @@ use std::sync::LazyLock;
 
 use jiff::Timestamp;
 
+use crate::api::DnsSensorChecks;
 use crate::discovery::in_own_subnet;
 use crate::model::{IpScope, ip_scope};
-use crate::net_source::RawNetwork;
+use crate::net_source::{HostFacts, RawNetwork};
 
 /// A reserved name (RFC 6761) that never reaches a real website. SpiderRed asks its own listener
 /// for it to see whether the sensor answers. It is never counted.
@@ -60,9 +61,53 @@ pub fn upstreams(net: &RawNetwork) -> Vec<Ipv4Addr> {
     chosen
 }
 
+/// The address the sensor listens on: this PC's first private IPv4 address. `None` when this PC
+/// has none (offline, or only a link-local address).
+pub fn listen_address(net: &RawNetwork) -> Option<Ipv4Addr> {
+    own_ipv4(net).into_iter().find(Ipv4Addr::is_private)
+}
+
+/// The address to set as the backup name server: the router. `None` without an IPv4 router.
+pub fn backup_address(net: &RawNetwork) -> Option<Ipv4Addr> {
+    let own = own_ipv4(net);
+    v4_only(&net.gateways).find(|ip| !own.contains(ip))
+}
+
+/// What the health page warns about, from this PC's network and what Windows says about the PC.
+pub fn checks(net: Option<&RawNetwork>, facts: &HostFacts) -> DnsSensorChecks {
+    let (mut pc_uses_itself, mut backup_name_server, mut ipv6_name_server) = (None, None, None);
+    if let Some(net) = net {
+        let own = own_ipv4(net);
+        let others: Vec<Ipv4Addr> = v4_only(&net.dns_servers)
+            .filter(|ip| !own.contains(ip))
+            .collect();
+        let uses_itself = v4_only(&net.dns_servers).any(|ip| own.contains(&ip));
+        pc_uses_itself = Some(uses_itself);
+        backup_name_server = uses_itself.then_some(!others.is_empty());
+        ipv6_name_server = Some(
+            net.dns_servers
+                .iter()
+                .any(|ip| matches!(ip.to_canonical(), IpAddr::V6(_))),
+        );
+    }
+    DnsSensorChecks {
+        pc_uses_itself,
+        backup_name_server,
+        address_from_router: facts.address_from_router,
+        network_is_public: facts.network_is_public,
+        has_battery: facts.has_battery,
+        // Any idle time shorter than a minute still counts as one minute: 0 means never.
+        sleeps_after_minutes: facts
+            .sleep_after
+            .map(|after| u32::try_from(after.as_secs().div_ceil(60)).unwrap_or(u32::MAX)),
+        ipv6_name_server,
+    }
+}
+
 /// Whether a lookup from `source` is answered.
 ///
-/// Only this PC and the other devices of its own private subnet may ask, so the PC never
+/// Only this PC (by any of its addresses, also loopback) and the other devices of its own
+/// private subnet may ask, so the PC never
 /// becomes an open resolver for the internet. A name server this PC passes lookups to is
 /// refused too: if it asks back, the router was told to use this PC and this PC was told to use
 /// the router, and the lookup would go round forever.
@@ -73,7 +118,7 @@ pub fn may_ask(source: IpAddr, net: &RawNetwork, upstreams: &[Ipv4Addr]) -> bool
     if upstreams.contains(&source) {
         return false;
     }
-    own_ipv4(net).contains(&source) || in_own_subnet(source, net)
+    source.is_loopback() || own_ipv4(net).contains(&source) || in_own_subnet(source, net)
 }
 
 /// The name of a lookup in the form that is counted: lower case, without the closing dot.
@@ -376,6 +421,103 @@ mod tests {
         assert!(!may_ask(ip("192.168.2.23"), &net, &up), "another subnet");
         assert!(!may_ask(ip("8.8.8.8"), &net, &up), "the internet");
         assert!(!may_ask(ip("fe80::2"), &net, &up), "IPv6 is not answered");
+    }
+
+    #[test]
+    fn answers_this_pc_when_it_asks_through_loopback() {
+        let net = net(&["192.168.1.1"]);
+        assert!(may_ask(ip("127.0.0.1"), &net, &upstreams(&net)));
+    }
+
+    #[test]
+    fn listens_on_the_first_private_address() {
+        assert_eq!(
+            listen_address(&net(&[])),
+            Some(Ipv4Addr::new(192, 168, 1, 57))
+        );
+        let mut offline = net(&[]);
+        offline.local_ips = vec![ip("169.254.3.4"), ip("fe80::1")];
+        assert_eq!(
+            listen_address(&offline),
+            None,
+            "link-local is no home address"
+        );
+        offline.local_ips = vec![ip("8.8.4.4")];
+        assert_eq!(
+            listen_address(&offline),
+            None,
+            "a public address is not one either"
+        );
+    }
+
+    #[test]
+    fn suggests_the_router_as_the_backup() {
+        assert_eq!(
+            backup_address(&net(&[])),
+            Some(Ipv4Addr::new(192, 168, 1, 1))
+        );
+        let mut no_router = net(&[]);
+        no_router.gateways.clear();
+        assert_eq!(backup_address(&no_router), None);
+    }
+
+    #[test]
+    fn says_what_the_name_server_list_shows() {
+        let facts = HostFacts::default();
+        let both = checks(Some(&net(&["192.168.1.57", "192.168.1.1"])), &facts);
+        assert_eq!(both.pc_uses_itself, Some(true));
+        assert_eq!(both.backup_name_server, Some(true));
+        assert_eq!(both.ipv6_name_server, Some(false));
+
+        let alone = checks(Some(&net(&["192.168.1.57"])), &facts);
+        assert_eq!(
+            alone.backup_name_server,
+            Some(false),
+            "no backup behind this PC"
+        );
+
+        let other = checks(Some(&net(&["192.168.1.1", "fd00::1"])), &facts);
+        assert_eq!(other.pc_uses_itself, Some(false));
+        assert_eq!(
+            other.backup_name_server, None,
+            "cannot tell what devices are given"
+        );
+        assert_eq!(other.ipv6_name_server, Some(true));
+
+        let offline = checks(None, &facts);
+        assert_eq!(offline, DnsSensorChecks::default());
+    }
+
+    #[test]
+    fn passes_on_what_windows_says_about_this_pc() {
+        let facts = HostFacts {
+            has_battery: Some(true),
+            sleep_after: Some(std::time::Duration::from_mins(20)),
+            network_is_public: Some(false),
+            address_from_router: Some(true),
+        };
+        let checks = checks(None, &facts);
+        assert_eq!(checks.has_battery, Some(true));
+        assert_eq!(checks.sleeps_after_minutes, Some(20));
+        assert_eq!(checks.network_is_public, Some(false));
+        assert_eq!(checks.address_from_router, Some(true));
+    }
+
+    #[test]
+    fn rounds_a_short_sleep_timer_up_and_keeps_never_as_zero() {
+        let minutes = |secs| {
+            checks(
+                None,
+                &HostFacts {
+                    sleep_after: Some(std::time::Duration::from_secs(secs)),
+                    ..HostFacts::default()
+                },
+            )
+            .sleeps_after_minutes
+        };
+        assert_eq!(minutes(0), Some(0), "never");
+        assert_eq!(minutes(30), Some(1));
+        assert_eq!(minutes(61), Some(2));
     }
 
     #[test]

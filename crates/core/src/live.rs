@@ -31,6 +31,9 @@ pub enum Resource {
     /// `GET /api/v1/history/*`. Not part of [`LiveState`]: sent when history is written, trimmed
     /// or deleted.
     History,
+    /// `GET /api/v1/lookups`. Not part of [`LiveState`]: sent when the DNS sensor changes state
+    /// or a device asks through it for the first time.
+    Lookups,
 }
 
 impl Resource {
@@ -42,6 +45,7 @@ impl Resource {
             Self::Connections => "connections.changed",
             Self::Traffic => "traffic.changed",
             Self::History => "history.changed",
+            Self::Lookups => "lookups.changed",
         }
     }
 }
@@ -125,5 +129,6 @@ mod tests {
     fn event_names_follow_convention() {
         assert_eq!(Resource::Devices.event_name(), "devices.changed");
         assert_eq!(Resource::History.event_name(), "history.changed");
+        assert_eq!(Resource::Lookups.event_name(), "lookups.changed");
     }
 }

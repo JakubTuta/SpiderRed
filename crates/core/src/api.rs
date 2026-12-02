@@ -103,6 +103,10 @@ pub struct NetworkSummary {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "a flat list of independent switches, each its own JSON field"
+)]
 pub struct Settings {
     /// "Search my network" is on: SpiderRed asks every address on the home network who is
     /// there (ADR-015). Off by default.
@@ -114,6 +118,10 @@ pub struct Settings {
     /// Show a short summary of the week as a notification, once a week (ADR-026). Off by
     /// default.
     pub weekly_digest: bool,
+    /// This PC is the home's name server: devices send their name lookups through it and
+    /// SpiderRed counts them (ADR-027). Off by default, and only possible while the background
+    /// helper runs.
+    pub dns_sensor: bool,
 }
 
 /// The numbers of days the history can be kept for (ADR-022): a week, a month, three months, a
@@ -130,6 +138,7 @@ impl Default for Settings {
             notify_new_devices: true,
             history_days: DEFAULT_HISTORY_DAYS,
             weekly_digest: false,
+            dns_sensor: false,
         }
     }
 }
@@ -156,6 +165,11 @@ pub struct UpdateSettingsRequest {
     #[serde(default)]
     #[ts(optional)]
     pub weekly_digest: Option<bool>,
+    /// Turn the DNS sensor on or off. Turning it on needs the background helper (422
+    /// otherwise). Absent means unchanged.
+    #[serde(default)]
+    #[ts(optional)]
+    pub dns_sensor: Option<bool>,
 }
 
 /// What a device probably is. A guess, see [`crate::device_kind`].
@@ -819,6 +833,109 @@ pub struct Problem {
     pub detail: String,
 }
 
+/// What the DNS sensor is doing (ADR-027).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum DnsSensorState {
+    /// Switched off.
+    Off,
+    /// Switched on, but this backend is not the background helper, so it cannot listen.
+    NeedsService,
+    /// Opening the ports. The first check has not finished.
+    Starting,
+    /// Listening and passing lookups on.
+    Running,
+    /// Switched on but not listening. [`DnsSensorStatus::problem`] says why.
+    Stopped,
+}
+
+/// Why the DNS sensor does not run, or does not work well.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum DnsSensorProblem {
+    /// Another program holds port 53 on this PC.
+    PortInUse,
+    /// This PC has no home network address to listen on.
+    NoNetwork,
+    /// The firewall rules could not be added.
+    Firewall,
+    /// The ports could not be opened for another reason.
+    CannotListen,
+    /// This PC has no name server to pass lookups to.
+    NoUpstream,
+    /// None of the name servers this PC passes lookups to answers.
+    UpstreamFailing,
+}
+
+/// Facts the health page warns about. Every one is `None` when SpiderRed cannot tell.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DnsSensorChecks {
+    /// This PC already uses itself as a name server, which usually means the router hands it
+    /// out.
+    pub pc_uses_itself: Option<bool>,
+    /// Besides itself, this PC's list names another name server, so devices have a backup.
+    /// `None` unless [`Self::pc_uses_itself`] is true.
+    pub backup_name_server: Option<bool>,
+    /// This PC's address comes from the router, so it can change.
+    pub address_from_router: Option<bool>,
+    /// Windows treats the network as public, where the firewall keeps lookups out.
+    pub network_is_public: Option<bool>,
+    /// This PC runs on a battery.
+    pub has_battery: Option<bool>,
+    /// Minutes of idle time on mains power before this PC sleeps. 0 means never.
+    pub sleeps_after_minutes: Option<u32>,
+    /// This PC has an IPv6 name server. Devices may ask that one and skip this PC.
+    pub ipv6_name_server: Option<bool>,
+}
+
+/// Answer of `GET /api/v1/lookups`: how the DNS sensor is doing (ADR-027).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DnsSensorStatus {
+    /// What it is doing.
+    pub state: DnsSensorState,
+    /// Why it does not run or does not work well.
+    pub problem: Option<DnsSensorProblem>,
+    /// The address devices must use as their name server: this PC's address.
+    pub address: Option<String>,
+    /// The address to set as the backup name server: the router.
+    pub backup: Option<String>,
+    /// The name servers lookups are passed on to, in the order they are tried.
+    pub upstreams: Vec<String>,
+    /// The last self-test got an answer: `true` yes, `false` no, `None` not tested yet.
+    pub answering: Option<bool>,
+    /// When the last self-test ran.
+    pub checked_at: Option<Timestamp>,
+    /// Lookups passed on in the last hour, from all devices.
+    pub lookups_last_hour: u64,
+    /// When a device other than this PC last asked.
+    pub last_lookup_at: Option<Timestamp>,
+    /// Warnings.
+    pub checks: DnsSensorChecks,
+}
+
+impl Default for DnsSensorStatus {
+    fn default() -> Self {
+        Self {
+            state: DnsSensorState::Off,
+            problem: None,
+            address: None,
+            backup: None,
+            upstreams: Vec::new(),
+            answering: None,
+            checked_at: None,
+            lookups_last_hour: 0,
+            last_lookup_at: None,
+            checks: DnsSensorChecks::default(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -883,6 +1000,7 @@ mod tests {
     fn settings_do_not_send_a_weekly_summary_until_asked() {
         let json = serde_json::to_value(Settings::default()).expect("serializable");
         assert_eq!(json["weeklyDigest"], false);
+        assert_eq!(json["dnsSensor"], false);
         let request: UpdateSettingsRequest =
             serde_json::from_str(r#"{"weeklyDigest":true}"#).expect("valid");
         assert_eq!(request.weekly_digest, Some(true));

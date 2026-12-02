@@ -1,4 +1,4 @@
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use jiff::tz::TimeZone;
@@ -44,6 +44,17 @@ pub struct ServerConfig {
     pub history_max_bytes: u64,
     /// How often the weekly summary checks whether it is time to send it.
     pub digest_check_interval: Duration,
+    /// How often the DNS sensor looks at the network and the switch, and opens or closes its
+    /// ports when they changed (ADR-027).
+    pub dns_check_interval: Duration,
+    /// How often the DNS sensor asks its own ports a question to see that they answer.
+    pub dns_self_test_interval: Duration,
+    /// How long one name server gets to answer a lookup before the next one is tried.
+    pub dns_upstream_timeout: Duration,
+    /// The port of the name servers lookups are passed on to: 53. Tests move it.
+    pub dns_upstream_port: u16,
+    /// Pass lookups on to this address instead of the name servers of the PC. For tests.
+    pub dns_upstream_host: Option<Ipv4Addr>,
     /// The time zone whose midnight starts a day of history.
     pub time_zone: TimeZone,
     /// The time history is booked at.
@@ -69,6 +80,11 @@ impl ServerConfig {
             history_maintenance_interval: Duration::from_hours(1),
             history_max_bytes: HISTORY_MAX_BYTES,
             digest_check_interval: Duration::from_mins(10),
+            dns_check_interval: Duration::from_secs(15),
+            dns_self_test_interval: Duration::from_mins(5),
+            dns_upstream_timeout: Duration::from_millis(1500),
+            dns_upstream_port: 53,
+            dns_upstream_host: None,
             time_zone: TimeZone::try_system().unwrap_or(TimeZone::UTC),
             clock: Clock::system(),
         }

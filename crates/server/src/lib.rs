@@ -12,6 +12,7 @@ mod auth;
 mod clock;
 mod config;
 mod digest;
+mod dns_sensor;
 mod endpoint;
 mod error;
 mod history_keeper;

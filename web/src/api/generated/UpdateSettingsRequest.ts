@@ -20,4 +20,9 @@ historyDays?: number,
 /**
  * Turn the weekly summary notification on or off. Absent means unchanged.
  */
-weeklyDigest?: boolean, };
+weeklyDigest?: boolean, 
+/**
+ * Turn the DNS sensor on or off. Turning it on needs the background helper (422
+ * otherwise). Absent means unchanged.
+ */
+dnsSensor?: boolean, };
