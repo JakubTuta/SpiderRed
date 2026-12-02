@@ -88,7 +88,15 @@ The installed app talks to a Windows Service called `SpiderRed` (ADR-020). Debug
 
 The installer runs these. To try the service without the installer, build it (`cargo build --release -p spiderred-service`) and run `install` from an elevated shell: Windows then runs that exact file, so run `uninstall` before you move or rebuild it. Its log is `%ProgramData%\SpiderRed\logs\service.log` (set `RUST_LOG=debug` in the machine environment for more).
 
-Per-program data (ETW, later in M2) needs the rights of the service. To work on it without installing, run `bun run dev:server` from an **elevated** shell.
+Per-program data (ETW, ADR-021) needs the rights of the service. To work on it without installing, run `bun run dev:server` from an **elevated** shell. Name lookups (DNS-Client) work without elevation, bytes per program (Kernel-Network) do not.
+
+Two tests need the real Windows event system and are skipped by default. Run them from an **elevated** shell with internet access:
+
+```powershell
+cargo test -p spiderred-winnet --test etw -- --ignored
+```
+
+`counts_the_bytes_this_test_moves` needs elevation; `sees_the_name_lookups_this_test_makes` works without it.
 
 ## Building the installer
 
@@ -113,6 +121,7 @@ The CLI may write `from "cn"`; change it to `from "@/lib/utils"` (see CLAUDE.md,
 - **Tauri build fails with "frontendDist doesn't exist":** run `bun run --cwd web build` once. Tauri's compile-time context needs `web/dist`.
 - **Every request answers 401:** the token changed because the backend restarted, or the page does not go through the Vite proxy. Open the UI at `http://localhost:5173`, not at the backend's own port.
 - **The installed app shows no program details, or the service is not running:** run `sc query SpiderRed` and read `%ProgramData%\SpiderRed\logs\service.log`. If the service is missing, run the installer again. If it fails to start, the log says why (a locked database, a bad folder permission). The app still works without it: `GET /api/v1/health` says `inProcess` then.
+- **A trace session named `SpiderRed` is stuck** (`logman query -ets` lists it after the backend stopped, or the backend says it cannot start it): stop it with `logman stop SpiderRed -ets`. The backend also stops a stale one by itself when it starts.
 - **Port 47821 in use:** another `spiderred-service` is running. Pass `--port` or stop it.
 - **Devices list is short:** the neighbor table only holds devices this PC talked to recently. Turn on Settings, "Search my network", to sweep the subnet (ADR-015). A search takes about two minutes because Windows waits about 3 seconds for each address that does not answer. After the sweep the namer asks mDNS (multicast), NetBIOS (UDP 137) and the router's DNS (reverse lookups). A device that never shows a name probably does not answer those; check with Wireshark (`udp.port in {53 137 1900 5353} or http`). Every destination must be inside your own subnet or one of the two multicast groups. Whole-home use needs the router's UPnP to be on; if the Overview says the router does not share it, check the router settings for "UPnP" and look for a `POST` to the router in Wireshark.
 - **Connections list is missing some programs:** protected programs show as "Protected program (needs admin)". Expected.

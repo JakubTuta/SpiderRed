@@ -77,10 +77,10 @@ Repo, CI, standards, and the thinnest end-to-end slice: Tauri window → React U
 Order is forced by ADR-010: the token comes before anything runs elevated, the service before ETW.
 
 - [x] Local API token (ADR-019): every request carries `Authorization: Bearer`, fetch-based live updates
-- [ ] Backend as a Windows Service (ADR-020): LocalSystem, per-machine installer, desktop connects to it and falls back to an in-process backend
-- [ ] ETW Kernel-Network (ADR-021): bytes per program. `ferrisetw` evaluated and rejected, raw `windows` crate
-- [ ] ETW DNS-Client: domains per program
-- [ ] DNS → IP correlation so connections show names, not addresses
+- [ ] Backend as a Windows Service (ADR-020): LocalSystem, per-machine installer, desktop connects to it and falls back to an in-process backend. Built; the installer is not yet tried end to end
+- [ ] ETW Kernel-Network (ADR-021): bytes per program. `ferrisetw` evaluated and rejected, raw `windows` crate. Built and tested; not yet run elevated against real traffic
+- [x] ETW DNS-Client: domains per program
+- [x] DNS → IP correlation so connections show names, not addresses
 
 ### M3: History (4–6 weeks)
 

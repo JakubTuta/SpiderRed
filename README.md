@@ -20,7 +20,7 @@ It answers in everyday language, not in technical terms.
 
 - **Your network** at a glance: how this PC is connected, your router, and how many devices are around.
 - **Devices**: a list of everything it finds. Many devices tell SpiderRed their own name, like "Living Room TV". You can also give each one a name you recognise. Names are remembered.
-- **Activity**: which programs on this PC are talking to the internet or to other devices right now.
+- **Activity**: which programs on this PC are talking to the internet or to other devices right now, how fast each one is going, and which websites they are talking to.
 - **Settings**: choices about how SpiderRed works: **Search my network** and **Tell me about new devices**.
 - **A message when a new device joins.** Windows shows a small notification, even when the SpiderRed window is closed. You can switch this off in **Settings**.
 
@@ -97,6 +97,12 @@ It mostly reads information Windows already has. If you turn on **Search my netw
 
 **Does installing need administrator permission?**
 Yes, once. SpiderRed installs a small background helper, called "SpiderRed" in the Windows list of services. Installing a helper needs administrator permission. After that, you do not need it to use the app.
+
+**How does SpiderRed know the website names?**
+When a program wants to open a website, it first asks the internet "where is this name?". SpiderRed sees those questions (only the name and the answer, nothing else) and remembers which address belongs to which name. When the program then connects to that address, SpiderRed shows the name. It is a guess. Several websites can share one address, and some programs ask in a way SpiderRed cannot see, so a name can be wrong or missing. Then it just says "Internet". SpiderRed keeps the names for an hour and only in memory.
+
+**Why does Activity say the background helper has to be running?**
+How fast each program goes is only visible to the background helper. If you see this message, the helper is not running, so SpiderRed shows only the connections. Run the installer again to set it up.
 
 **What is the background helper?**
 It starts with Windows and keeps watching your network even when the SpiderRed window is closed. Some details, like how much data each program uses, are only visible to a helper that has extra rights, so the helper is the part that sees them. The window asks the helper for what it shows. The helper only looks: it does not change your network. If it cannot start, SpiderRed still opens and works, but it cannot show those details.
