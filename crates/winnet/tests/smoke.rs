@@ -55,3 +55,31 @@ fn probes_the_router_without_error() {
         source.arp_probe(gateway).expect("ARP probe works");
     }
 }
+
+#[test]
+fn asks_the_network_for_mdns_services_without_error() {
+    use spiderred_core::lan::dns::{QueryType, build_query};
+    use spiderred_core::lan::mdns::{GROUP, PORT, SERVICE_LIST_NAME};
+    use spiderred_core::net_source::UdpQuery;
+
+    let source = WinNetSource::new();
+    let Some(network) = source.network().expect("adapters readable") else {
+        return;
+    };
+    let local = network.local_ips.iter().find_map(|ip| match ip {
+        std::net::IpAddr::V4(v4) => Some(*v4),
+        std::net::IpAddr::V6(_) => None,
+    });
+    let Some(local) = local else {
+        return;
+    };
+    let query = UdpQuery {
+        local,
+        target: std::net::SocketAddrV4::new(GROUP, PORT),
+        payload: build_query(1, SERVICE_LIST_NAME, QueryType::Ptr, true).expect("valid name"),
+        listen: std::time::Duration::from_millis(300),
+        max_replies: 16,
+    };
+    // Who answers depends on the network: only the exchange itself must work.
+    source.udp_exchange(&query).expect("mDNS exchange works");
+}

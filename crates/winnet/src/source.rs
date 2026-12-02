@@ -5,11 +5,12 @@ use std::net::Ipv4Addr;
 
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    NetSource, NetSourceError, ProcessLabel, RawConnection, RawNeighbor, RawNetwork,
+    NetSource, NetSourceError, ProcessLabel, RawConnection, RawNeighbor, RawNetwork, UdpQuery,
+    UdpReply,
 };
 
 use crate::ffi::{adapters, arp, neighbors, process, tcp};
-use crate::primary;
+use crate::{lan, primary};
 
 /// Reads network state from the Windows IP Helper API. Stateless and cheap to create.
 #[derive(Debug, Default, Clone, Copy)]
@@ -47,5 +48,9 @@ impl NetSource for WinNetSource {
 
     fn arp_probe(&self, target: Ipv4Addr) -> Result<Option<MacAddress>, NetSourceError> {
         arp::probe(target)
+    }
+
+    fn udp_exchange(&self, query: &UdpQuery) -> Result<Vec<UdpReply>, NetSourceError> {
+        lan::udp_exchange(query)
     }
 }

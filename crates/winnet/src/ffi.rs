@@ -5,6 +5,7 @@ pub(crate) mod arp;
 pub(crate) mod neighbors;
 pub(crate) mod process;
 pub(crate) mod sockaddr;
+pub(crate) mod socket;
 pub(crate) mod tcp;
 
 use spiderred_core::net_source::NetSourceError;

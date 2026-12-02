@@ -12,6 +12,7 @@
     reason = "the single FFI boundary of the project (ADR-012)"
 )]
 mod ffi;
+mod lan;
 mod primary;
 mod source;
 
