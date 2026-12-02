@@ -66,7 +66,7 @@ Repo, CI, standards, and the thinnest end-to-end slice: Tauri window → React U
 ### M1: Discover (3–5 weeks)
 
 - [x] SendARP sweep of the local subnet (opt-in, rate-limited)
-- [ ] mDNS, SSDP, NetBIOS name discovery over UDP sockets
+- [x] mDNS, SSDP, NetBIOS name discovery over UDP sockets (SSDP descriptions also use LAN HTTP, ADR-017)
 - [ ] Reverse DNS, IEEE OUI vendor lookup (bundled, license-checked), device type heuristics
 - [ ] UPnP IGD: whole-home WAN counters
 - [ ] Presence (online/offline) and a tray toast for a new device

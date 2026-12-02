@@ -103,7 +103,7 @@ It is still running in the system tray, next to the clock. Click the **^** arrow
 Until you turn on **Search my network**, SpiderRed only lists devices your PC has talked to recently. Open **Settings** and turn it on to find all of them.
 
 **What does Search my network do?**
-It asks each address on your home network, one by one, whether a device is there. A device that is awake answers with its hardware address. A search takes a minute or two and repeats every 5 minutes while the switch is on. Then it also asks the devices it found what they are called. The messages are tiny, they stay inside your home, and nothing goes to the internet. It is off until you turn it on.
+It asks each address on your home network, one by one, whether a device is there. A device that is awake answers with its hardware address. A search takes a minute or two and repeats every 5 minutes while the switch is on. Then it also asks the devices it found what they are called, and TVs, speakers and printers for their "business card": a small page that says what they are. The messages are tiny, they stay inside your home, and nothing goes to the internet. It is off until you turn it on.
 
 **Where do the device names come from?**
 The devices tell SpiderRed themselves when it asks, the same way they introduce themselves to a phone app or a printer list. If a device does not answer, it stays "Unnamed device" until you name it. A name you type always wins.
