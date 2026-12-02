@@ -14,6 +14,7 @@
     "dev:web": "bun run --cwd web dev",
     "gen:types": "cargo test -p spiderred-core --locked export_bindings",
     "data:oui": "bun scripts/update-oui.ts",
+    "soak": "bun scripts/soak.ts",
     "fmt": "cargo fmt --all && bun run --cwd web format",
     "check": "bun run check:rust && bun run check:web",
     "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && bun scripts/check-types.ts",
