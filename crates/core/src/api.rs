@@ -539,6 +539,78 @@ pub struct DevicePresenceList {
     pub items: Vec<DevicePresence>,
 }
 
+/// What kind of program or website something is. A guess from the directory, see
+/// [`crate::directory`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ServiceCategory {
+    /// A web browser.
+    Browser,
+    /// A part of Windows.
+    Windows,
+    /// Downloads updates.
+    Updates,
+    /// Protects the PC.
+    Security,
+    /// Keeps files online.
+    CloudStorage,
+    /// Chat, calls and meetings.
+    Chat,
+    /// Music, films and video.
+    Streaming,
+    /// Games and game stores.
+    Games,
+    /// Office and productivity programs.
+    Office,
+    /// Social networks.
+    Social,
+    /// Online shops.
+    Shopping,
+    /// Search and web portals.
+    Search,
+    /// Shows ads or counts visitors.
+    Ads,
+    /// A delivery network (CDN).
+    Cdn,
+    /// Computers that companies rent out.
+    Cloud,
+    /// Services of device makers.
+    Devices,
+    /// Tools for people who write software.
+    Developer,
+    /// Anything else.
+    Other,
+}
+
+/// Where the words in [`About`] come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum AboutSource {
+    /// SpiderRed's own directory of common programs and websites.
+    Directory,
+    /// What the program's file says about itself. SpiderRed has not checked it.
+    ProgramFile,
+}
+
+/// A plain-language explanation of a program or a website.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct About {
+    /// A name people know, for example "Microsoft Edge Update".
+    pub title: String,
+    /// What kind of thing it is. `None` when it only describes itself.
+    pub category: Option<ServiceCategory>,
+    /// One or two short sentences. `None` when the description is all there is.
+    pub explanation: Option<String>,
+    /// Who makes it, if known.
+    pub made_by: Option<String>,
+    /// Where these words come from.
+    pub source: AboutSource,
+}
+
 /// Error body, RFC 9457 `application/problem+json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

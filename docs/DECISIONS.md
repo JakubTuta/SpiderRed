@@ -355,3 +355,27 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 - One more dependency tree to keep up to date. `cargo deny` does not cover the web side, so the lockfile is the record.
 - Charts have no size in the test environment (jsdom), so tests check the text summaries and the labels, not the drawing.
+
+---
+
+## ADR-025: A directory of common programs and websites
+
+**Status:** Accepted (2026-12-02). Amends ADR-022: what is kept now also includes what a program says about itself (see "Program files").
+
+**Context.** SpiderRed names a program by its file name ("msedge", "MicrosoftEdgeUpdate", "svchost") and a website by the name a program looked up ("rr3---sn-abc.googlevideo.com"). That tells most people nothing. M4 adds plain explanations. Ground rule 6 forbids downloading a list while the app runs, and ADR-018 says what to check before bundling data.
+
+**Decision.**
+
+- **Data.** Three hand-written TSV files in `crates/core/data/`: `services.tsv` (id, category, maker, title, explanation), `programs.tsv` (file name to service) and `websites.tsv` (ending of a website name to service). The text is our own, under MIT OR Apache-2.0, built in with `include_str!`, edited by hand in commits and never downloaded. No third-party list is used.
+- **Programs.** Found by exact lower-case file name. A file name that many programs share ("setup", "update", "launcher", ...) is never listed, and a test enforces it. The three special names (Windows system, Protected program, Unknown program) are matched by exact constant.
+- **Websites.** Found by the longest known ending at a dot (`rr3---sn-abc.googlevideo.com` is `googlevideo.com`). Several names of one service share one service id, so History can add them together. There is no public suffix list: a name the directory does not know stays as it is.
+- **Copy.** A title is at most 40 characters and an explanation at most 200 characters and two sentences, in plain words (CLAUDE.md section 9). Tests check the form: length, ending, fear words. A person checks the facts.
+- **Honest.** A program is known by its file name only, and another program can use the same name. The UI says so.
+- **Program files.** For a program that is not in the directory, the backend reads the description and the company name from the version resource of the program's file, in the neutral language, through Windows APIs only (ADR-003). The text is cleaned (control and direction characters removed, at most 64 characters) and never trusted. The UI shows it as "describes itself as ...", with no category and with the words "SpiderRed has not checked this". If one file name has different descriptions, none is shown. Descriptions are saved with history in a small table, only for programs that appear in it, and are pruned and deleted with it (ADR-022). They are never logged.
+- **Where the code lives.** The lookup is pure and lives in `spiderred-core` (`directory`). Reading a file's version resource lives in `spiderred-winnet/src/ffi/` (ADR-012).
+
+**Consequences.**
+
+- The program grows by tens of kilobytes. The lists cover common names only and they age. Everything else stays plain.
+- A sentence can be wrong or out of date. Wording stays cautious, and the lists are reviewed before a release.
+- A description on disk is one more piece of metadata about this PC's programs. Ground rule 4 allows it, and **Delete history** removes it.

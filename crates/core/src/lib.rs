@@ -9,6 +9,7 @@ pub mod api;
 pub mod connections;
 pub mod device_kind;
 pub mod devices;
+pub mod directory;
 pub mod discovery;
 pub mod dns_cache;
 pub mod etw;

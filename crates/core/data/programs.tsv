@@ -1,0 +1,25 @@
+# Which program is which service (ADR-025).
+# Format: file name without .exe, lower case<TAB>service id (from services.tsv)
+# Never list a file name that many programs share, like setup, update, launcher or helper.
+svchost	svchost
+msedge	microsoft-edge
+microsoftedgeupdate	microsoft-edge-update
+msedgewebview2	edge-webview
+chrome	google-chrome
+firefox	mozilla-firefox
+vivaldi	vivaldi
+msmpeng	windows-defender
+nissrv	windows-defender
+mpdefendercoreservice	windows-defender
+usocoreworker	windows-update
+wuauclt	windows-update
+onedrive	onedrive
+teams	microsoft-teams
+ms-teams	microsoft-teams
+discord	discord
+spotify	spotify
+steam	steam
+steamwebhelper	steam
+steamservice	steam
+netflix	netflix
+zoom	zoom

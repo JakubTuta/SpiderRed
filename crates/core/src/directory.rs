@@ -1,0 +1,466 @@
+//! A directory of common programs and websites, with plain explanations (ADR-025).
+//!
+//! The data is written by hand, lives in `crates/core/data/*.tsv` and is built into the program.
+//! Nothing is downloaded. A program is found by its file name, a website by the longest known
+//! ending of its name.
+
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
+use crate::api::{About, AboutSource, ServiceCategory};
+use crate::net_source::{PROTECTED_PROGRAM, SYSTEM_PROGRAM, UNKNOWN_PROGRAM};
+
+/// `id<TAB>category<TAB>made by<TAB>title<TAB>explanation`, with `#` comment lines.
+const SERVICE_DATA: &str = include_str!("../data/services.tsv");
+
+/// `file name<TAB>service id`, with `#` comment lines.
+const PROGRAM_DATA: &str = include_str!("../data/programs.tsv");
+
+/// `ending of a website name<TAB>service id`, with `#` comment lines.
+const WEBSITE_DATA: &str = include_str!("../data/websites.tsv");
+
+/// The services that stand for the three special program names. They are matched by the exact
+/// name in the UI, not by a file name.
+const SYSTEM_ID: &str = "windows-system";
+const PROTECTED_ID: &str = "protected-program";
+const UNKNOWN_ID: &str = "unknown-program";
+
+/// One program or website that the directory knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Service {
+    /// Short name for the service, in lower case with dashes. Several file names and website
+    /// names can share one.
+    pub id: &'static str,
+    /// What kind of thing it is.
+    pub category: ServiceCategory,
+    /// Who makes it, when that is known.
+    pub made_by: Option<&'static str>,
+    /// A name people know, for example "Microsoft Edge Update".
+    pub title: &'static str,
+    /// One or two short sentences.
+    pub explanation: &'static str,
+}
+
+impl Service {
+    /// The words for the UI.
+    pub fn about(&self) -> About {
+        About {
+            title: self.title.to_owned(),
+            category: Some(self.category),
+            explanation: Some(self.explanation.to_owned()),
+            made_by: self.made_by.map(str::to_owned),
+            source: AboutSource::Directory,
+        }
+    }
+}
+
+/// The service for a program name as the UI shows it: a file name without `.exe`, or one of the
+/// three special names. `None` when the directory does not know the program.
+pub fn program(name: &str) -> Option<&'static Service> {
+    let directory = &*DIRECTORY;
+    let id = match name {
+        SYSTEM_PROGRAM => SYSTEM_ID,
+        PROTECTED_PROGRAM => PROTECTED_ID,
+        UNKNOWN_PROGRAM => UNKNOWN_ID,
+        _ => {
+            let index = directory.programs.get(name.to_lowercase().as_str())?;
+            return directory.services.get(*index);
+        }
+    };
+    let index = directory.by_id.get(id)?;
+    directory.services.get(*index)
+}
+
+/// The service for a website name. The longest known ending wins, and an ending only matches
+/// at a dot: `www.youtube.com` is `youtube.com`, `notyoutube.com` is nothing. `None` when the
+/// directory does not know the website.
+pub fn website(host: &str) -> Option<&'static Service> {
+    let directory = &*DIRECTORY;
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let mut candidate = host.as_str();
+    loop {
+        if let Some(index) = directory.websites.get(candidate) {
+            return directory.services.get(*index);
+        }
+        candidate = candidate.split_once('.')?.1;
+    }
+}
+
+/// The words for a program, from the directory.
+pub fn about_program(name: &str) -> Option<About> {
+    program(name).map(Service::about)
+}
+
+/// The words for a website, from the directory.
+pub fn about_website(host: &str) -> Option<About> {
+    website(host).map(Service::about)
+}
+
+/// The three data files, read once.
+struct Directory {
+    services: Vec<Service>,
+    /// Service id to its place in `services`.
+    by_id: HashMap<&'static str, usize>,
+    /// Lower-case file name to the place of its service.
+    programs: HashMap<String, usize>,
+    /// Lower-case ending of a website name to the place of its service.
+    websites: HashMap<String, usize>,
+}
+
+static DIRECTORY: LazyLock<Directory> = LazyLock::new(Directory::load);
+
+impl Directory {
+    /// Reads the built-in data. A line that cannot be read is skipped (a test makes sure there
+    /// is none), and the first of two equal keys wins.
+    fn load() -> Self {
+        let services = parse_services(SERVICE_DATA).rows;
+        let mut by_id = HashMap::new();
+        for (index, service) in services.iter().enumerate() {
+            by_id.entry(service.id).or_insert(index);
+        }
+        let mut programs = HashMap::new();
+        for (name, id) in parse_pairs(PROGRAM_DATA).rows {
+            if let Some(index) = by_id.get(id) {
+                programs.entry(name.to_lowercase()).or_insert(*index);
+            }
+        }
+        let mut websites = HashMap::new();
+        for (ending, id) in parse_pairs(WEBSITE_DATA).rows {
+            if let Some(index) = by_id.get(id) {
+                websites.entry(ending.to_lowercase()).or_insert(*index);
+            }
+        }
+        Self {
+            services,
+            by_id,
+            programs,
+            websites,
+        }
+    }
+}
+
+/// What a data file held. `bad_lines` has the numbers (from 1) of the lines that could not be
+/// read.
+struct Parsed<T> {
+    rows: Vec<T>,
+    bad_lines: Vec<usize>,
+}
+
+/// The lines that hold data, with their numbers: not empty and not a comment.
+fn data_lines(text: &'static str) -> impl Iterator<Item = (usize, &'static str)> {
+    text.lines()
+        .enumerate()
+        .map(|(index, line)| (index + 1, line))
+        .filter(|(_, line)| !line.trim().is_empty() && !line.starts_with('#'))
+}
+
+fn parse_services(text: &'static str) -> Parsed<Service> {
+    let mut parsed = Parsed {
+        rows: Vec::new(),
+        bad_lines: Vec::new(),
+    };
+    for (number, line) in data_lines(text) {
+        match parse_service(line) {
+            Some(service) => parsed.rows.push(service),
+            None => parsed.bad_lines.push(number),
+        }
+    }
+    parsed
+}
+
+fn parse_service(line: &'static str) -> Option<Service> {
+    let mut fields = line.split('\t').map(str::trim);
+    let id = fields.next()?;
+    let category = category_from(fields.next()?)?;
+    let made_by = fields.next()?;
+    let title = fields.next()?;
+    let explanation = fields.next()?;
+    if fields.next().is_some() || id.is_empty() || title.is_empty() || explanation.is_empty() {
+        return None;
+    }
+    Some(Service {
+        id,
+        category,
+        made_by: (!made_by.is_empty()).then_some(made_by),
+        title,
+        explanation,
+    })
+}
+
+/// `key<TAB>service id` lines.
+fn parse_pairs(text: &'static str) -> Parsed<(&'static str, &'static str)> {
+    let mut parsed = Parsed {
+        rows: Vec::new(),
+        bad_lines: Vec::new(),
+    };
+    for (number, line) in data_lines(text) {
+        match line.split_once('\t') {
+            Some((key, id))
+                if !key.trim().is_empty() && !id.trim().is_empty() && !id.contains('\t') =>
+            {
+                parsed.rows.push((key.trim(), id.trim()));
+            }
+            _ => parsed.bad_lines.push(number),
+        }
+    }
+    parsed
+}
+
+fn category_from(name: &str) -> Option<ServiceCategory> {
+    Some(match name {
+        "browser" => ServiceCategory::Browser,
+        "windows" => ServiceCategory::Windows,
+        "updates" => ServiceCategory::Updates,
+        "security" => ServiceCategory::Security,
+        "cloudStorage" => ServiceCategory::CloudStorage,
+        "chat" => ServiceCategory::Chat,
+        "streaming" => ServiceCategory::Streaming,
+        "games" => ServiceCategory::Games,
+        "office" => ServiceCategory::Office,
+        "social" => ServiceCategory::Social,
+        "shopping" => ServiceCategory::Shopping,
+        "search" => ServiceCategory::Search,
+        "ads" => ServiceCategory::Ads,
+        "cdn" => ServiceCategory::Cdn,
+        "cloud" => ServiceCategory::Cloud,
+        "devices" => ServiceCategory::Devices,
+        "developer" => ServiceCategory::Developer,
+        "other" => ServiceCategory::Other,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    /// File names that many different programs share. Listing one would put a wrong
+    /// explanation on a program SpiderRed knows nothing about.
+    const GENERIC_FILE_NAMES: [&str; 20] = [
+        "setup",
+        "install",
+        "installer",
+        "uninstall",
+        "update",
+        "updater",
+        "launcher",
+        "helper",
+        "service",
+        "agent",
+        "host",
+        "client",
+        "server",
+        "app",
+        "main",
+        "start",
+        "run",
+        "daemon",
+        "bootstrap",
+        "patcher",
+    ];
+
+    /// Words that frighten people. The copy rules (CLAUDE.md section 9) say to leave them out.
+    const FEAR_WORDS: [&str; 7] = [
+        "threat",
+        "attack",
+        "dangerous",
+        "malicious",
+        "hacker",
+        "danger",
+        "warning",
+    ];
+
+    #[test]
+    fn finds_a_program_by_its_file_name_in_any_case() {
+        let edge = program("msedge").expect("known");
+        assert_eq!(edge.title, "Microsoft Edge");
+        assert_eq!(program("MSEdge"), Some(edge));
+        let update = program("MicrosoftEdgeUpdate").expect("known");
+        assert_eq!(update.title, "Microsoft Edge Update");
+        assert_eq!(update.category, ServiceCategory::Updates);
+    }
+
+    #[test]
+    fn finds_nothing_for_an_unknown_program() {
+        assert_eq!(program("my-own-tool"), None);
+        assert_eq!(program(""), None);
+    }
+
+    #[test]
+    fn describes_the_windows_system_and_protected_labels() {
+        assert_eq!(program(SYSTEM_PROGRAM).expect("known").id, SYSTEM_ID);
+        assert_eq!(program(PROTECTED_PROGRAM).expect("known").id, PROTECTED_ID);
+        assert_eq!(program(UNKNOWN_PROGRAM).expect("known").id, UNKNOWN_ID);
+        // The titles are the names the UI already shows.
+        assert_eq!(
+            program(PROTECTED_PROGRAM).expect("known").title,
+            PROTECTED_PROGRAM
+        );
+    }
+
+    #[test]
+    fn finds_a_website_by_the_longest_known_ending() {
+        assert_eq!(website("www.youtube.com").expect("known").id, "youtube");
+        assert_eq!(
+            website("rr3---sn-abc.googlevideo.com").expect("known").id,
+            "youtube"
+        );
+        // `google.com` is Google, but a longer ending can name something more exact.
+        assert_eq!(
+            website("www.google.com").expect("known").id,
+            "google-services"
+        );
+        assert_eq!(
+            website("teams.microsoft.com").expect("known").id,
+            "microsoft-teams"
+        );
+        assert_eq!(
+            website("login.microsoft.com").expect("known").id,
+            "microsoft-services"
+        );
+    }
+
+    #[test]
+    fn matches_endings_only_at_a_dot() {
+        assert_eq!(website("notyoutube.com"), None);
+        assert_eq!(website("youtube.com.example.org"), None);
+        assert_eq!(website("com"), None);
+        assert_eq!(website(""), None);
+    }
+
+    #[test]
+    fn ignores_case_and_a_trailing_dot() {
+        assert_eq!(website("WWW.YouTube.COM.").expect("known").id, "youtube");
+    }
+
+    #[test]
+    fn carries_the_words_for_the_ui() {
+        let about = about_program("MicrosoftEdgeUpdate").expect("known");
+        assert_eq!(about.title, "Microsoft Edge Update");
+        assert_eq!(about.category, Some(ServiceCategory::Updates));
+        assert_eq!(about.made_by.as_deref(), Some("Microsoft"));
+        assert_eq!(about.source, AboutSource::Directory);
+        assert!(about.explanation.is_some_and(|text| text.ends_with('.')));
+        assert_eq!(
+            about_website("a.akamaiedge.net").expect("known").title,
+            "Akamai"
+        );
+        assert_eq!(about_website("example.org"), None);
+    }
+
+    #[test]
+    fn every_data_line_is_valid() {
+        assert_eq!(parse_services(SERVICE_DATA).bad_lines, Vec::<usize>::new());
+        assert_eq!(parse_pairs(PROGRAM_DATA).bad_lines, Vec::<usize>::new());
+        assert_eq!(parse_pairs(WEBSITE_DATA).bad_lines, Vec::<usize>::new());
+    }
+
+    #[test]
+    fn ids_file_names_and_endings_are_unique_and_lowercase() {
+        let services = parse_services(SERVICE_DATA).rows;
+        let ids: Vec<&str> = services.iter().map(|service| service.id).collect();
+        assert_eq!(unique(&ids).len(), ids.len(), "duplicate service id");
+        for id in &ids {
+            assert!(
+                id.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+                    && !id.starts_with('-')
+                    && !id.ends_with('-'),
+                "bad id: {id}"
+            );
+        }
+
+        let programs = parse_pairs(PROGRAM_DATA).rows;
+        let names: Vec<&str> = programs.iter().map(|(name, _)| *name).collect();
+        assert_eq!(unique(&names).len(), names.len(), "duplicate file name");
+        for name in &names {
+            assert_eq!(*name, name.to_lowercase(), "file name not lower case");
+        }
+
+        let websites = parse_pairs(WEBSITE_DATA).rows;
+        let endings: Vec<&str> = websites.iter().map(|(ending, _)| *ending).collect();
+        assert_eq!(unique(&endings).len(), endings.len(), "duplicate ending");
+        for ending in &endings {
+            assert!(
+                ending
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.'),
+                "bad ending: {ending}"
+            );
+            // A whole top-level domain (`com`) is never a website.
+            assert!(ending.contains('.'), "ending is not a site: {ending}");
+            assert!(
+                !ending.starts_with('.') && !ending.ends_with('.'),
+                "{ending}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_reference_exists_and_every_service_is_used() {
+        let services = parse_services(SERVICE_DATA).rows;
+        let known: HashSet<&str> = services.iter().map(|service| service.id).collect();
+        let mut used: HashSet<&str> = HashSet::from([SYSTEM_ID, PROTECTED_ID, UNKNOWN_ID]);
+        for (key, id) in parse_pairs(PROGRAM_DATA)
+            .rows
+            .into_iter()
+            .chain(parse_pairs(WEBSITE_DATA).rows)
+        {
+            assert!(
+                known.contains(id),
+                "{key} points at the unknown service {id}"
+            );
+            used.insert(id);
+        }
+        for service in &services {
+            assert!(used.contains(service.id), "{} is never used", service.id);
+        }
+        for id in [SYSTEM_ID, PROTECTED_ID, UNKNOWN_ID] {
+            assert!(known.contains(id), "missing the service {id}");
+        }
+    }
+
+    #[test]
+    fn texts_are_short_plain_and_end_with_a_period() {
+        for service in parse_services(SERVICE_DATA).rows {
+            let id = service.id;
+            assert!(service.title.chars().count() <= 40, "{id}: title too long");
+            assert!(
+                service
+                    .made_by
+                    .is_none_or(|name| name.chars().count() <= 40),
+                "{id}: maker too long"
+            );
+            let text = service.explanation;
+            assert!(text.chars().count() <= 200, "{id}: explanation too long");
+            assert!(
+                text.ends_with('.'),
+                "{id}: explanation must end with a period"
+            );
+            assert!(
+                text.split(". ").count() <= 2,
+                "{id}: more than two sentences"
+            );
+            let all = format!("{} {text}", service.title).to_lowercase();
+            for word in FEAR_WORDS {
+                assert!(!all.contains(word), "{id}: uses the word {word}");
+            }
+        }
+    }
+
+    #[test]
+    fn leaves_out_generic_file_names() {
+        for (name, _) in parse_pairs(PROGRAM_DATA).rows {
+            assert!(
+                !GENERIC_FILE_NAMES.contains(&name),
+                "{name} is shared by many programs"
+            );
+        }
+    }
+
+    fn unique<'a>(items: &[&'a str]) -> HashSet<&'a str> {
+        items.iter().copied().collect()
+    }
+}

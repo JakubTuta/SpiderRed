@@ -232,6 +232,15 @@ pub enum TcpState {
     DeleteTcb,
 }
 
+/// How the Windows kernel's process is named in the UI.
+pub const SYSTEM_PROGRAM: &str = "Windows system";
+
+/// How a program whose name Windows keeps private is named in the UI.
+pub const PROTECTED_PROGRAM: &str = "Protected program (needs admin)";
+
+/// How a program that ended before it could be looked up is named in the UI.
+pub const UNKNOWN_PROGRAM: &str = "Unknown program";
+
 /// What we know about the program that owns a connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProcessLabel {
@@ -250,9 +259,9 @@ impl ProcessLabel {
     pub fn display_name(&self) -> String {
         match self {
             Self::Named(name) => name.clone(),
-            Self::System => "Windows system".to_owned(),
-            Self::Protected => "Protected program (needs admin)".to_owned(),
-            Self::Unknown => "Unknown program".to_owned(),
+            Self::System => SYSTEM_PROGRAM.to_owned(),
+            Self::Protected => PROTECTED_PROGRAM.to_owned(),
+            Self::Unknown => UNKNOWN_PROGRAM.to_owned(),
         }
     }
 }

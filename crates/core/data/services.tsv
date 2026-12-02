@@ -1,0 +1,42 @@
+# SpiderRed service directory: what common programs and websites are (ADR-025).
+# Written by hand for SpiderRed and released under MIT OR Apache-2.0, like the rest of the code.
+# Format: id<TAB>category<TAB>made by (may be empty)<TAB>title<TAB>explanation
+# Rules: lower-case dashed id; title up to 40 characters; explanation up to 200 characters and two
+# sentences at most; plain words, calm tone; no tab inside a field. Tests in directory.rs check them.
+# Categories: browser windows updates security cloudStorage chat streaming games office social
+#             shopping search ads cdn cloud devices developer other
+windows-system	windows	Microsoft	Windows system	The core of Windows. It handles things like file sharing with other devices at home.
+protected-program	windows		Protected program (needs admin)	Windows does not tell apps like SpiderRed the name of some of its own programs. This is normal.
+unknown-program	other		Unknown program	The program stopped before SpiderRed could look up its name. SpiderRed cannot tell what it was.
+svchost	windows	Microsoft	Windows service host	Windows runs many small helper tasks inside this one program. SpiderRed cannot tell which task is talking.
+microsoft-edge	browser	Microsoft	Microsoft Edge	The web browser that comes with Windows. It opens websites and plays videos.
+microsoft-edge-update	updates	Microsoft	Microsoft Edge Update	Keeps Microsoft Edge up to date. It checks for new versions in the background.
+edge-webview	browser	Microsoft	Microsoft Edge WebView2	A part of Edge that other programs use to show web pages inside their own windows.
+google-chrome	browser	Google	Google Chrome	A web browser from Google. It opens websites and plays videos.
+mozilla-firefox	browser	Mozilla	Mozilla Firefox	A web browser from Mozilla. It opens websites and plays videos.
+vivaldi	browser	Vivaldi Technologies	Vivaldi	A web browser. It opens websites and plays videos.
+windows-defender	security	Microsoft	Microsoft Defender	The antivirus built into Windows. It checks your PC and downloads updates for its protection.
+windows-update	updates	Microsoft	Windows Update	Downloads fixes and new features for Windows. It usually works quietly in the background.
+microsoft-downloads	updates	Microsoft	Microsoft download servers	Servers that Microsoft uses to send you updates and apps. Windows Update and the Microsoft Store use them.
+windows-connection-check	windows	Microsoft	Windows connection check	Windows asks this site a simple question to find out if your internet works. This is normal and happens often.
+windows-clock	windows	Microsoft	Windows clock sync	Windows asks this server for the exact time, to keep the clock on your PC right.
+microsoft-services	windows	Microsoft	Microsoft services	Sign-in, Office, Windows and other services from Microsoft. Many apps use them.
+onedrive	cloudStorage	Microsoft	Microsoft OneDrive	Keeps copies of your files online, so you can reach them from other devices. It syncs in the background.
+microsoft-teams	chat	Microsoft	Microsoft Teams	Used for chat, calls and meetings, often for work or school.
+discord	chat	Discord	Discord	A chat and voice app, popular with gamers.
+spotify	streaming	Spotify	Spotify	Streams music and podcasts over the internet.
+steam	games	Valve	Steam	A store and launcher for PC games. It downloads and updates games in the background.
+youtube	streaming	Google	YouTube	A site for watching and sharing videos. Its video servers have odd names, like googlevideo.com.
+netflix	streaming	Netflix	Netflix	Streams films and series.
+meta	social	Meta	Facebook, Instagram, WhatsApp	Social networks and chat apps. They are all run by the same company.
+amazon	shopping	Amazon	Amazon	An online shop that also sells books, films and music.
+apple	devices	Apple	Apple services	Services for iPhones, iPads and Macs, such as iCloud and app updates.
+google-services	search	Google	Google	Search, maps, mail and many other services from Google. Many apps and websites also load things from Google.
+google-ads	ads	Google	Google ads and statistics	Services that show ads and count visitors on many websites.
+akamai	cdn	Akamai	Akamai	A delivery network. Many big websites and software updates use it to reach you faster.
+cloudflare	cdn	Cloudflare	Cloudflare	A delivery network. Many websites use it to load faster and stay online.
+fastly	cdn	Fastly	Fastly	A delivery network. Many websites use it to load faster.
+cloudfront	cdn	Amazon	Amazon CloudFront	A delivery network from Amazon. Many websites and apps use it to load faster.
+amazon-web-services	cloud	Amazon	Amazon Web Services	Computers that Amazon rents out to companies. Many apps and websites run on them.
+microsoft-azure	cloud	Microsoft	Microsoft Azure	Computers that Microsoft rents out to companies. Many apps and websites run on them.
+zoom	chat	Zoom	Zoom	Video calls and meetings.
