@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { plural, timeAgo } from './format'
+import { formatRate, plural, timeAgo } from './format'
 
 const now = new Date('2026-12-01T12:00:00Z')
 
@@ -25,5 +25,23 @@ describe('plural', () => {
     expect(plural(1, 'device')).toBe('1 device')
     expect(plural(0, 'device')).toBe('0 devices')
     expect(plural(2, 'device')).toBe('2 devices')
+  })
+})
+
+describe('formatRate', () => {
+  it('writes speeds in plain units', () => {
+    expect(formatRate(0)).toBe('0 B/s')
+    expect(formatRate(850)).toBe('850 B/s')
+    expect(formatRate(45_200)).toBe('45.2 KB/s')
+    expect(formatRate(120_000)).toBe('120 KB/s')
+    expect(formatRate(2_300_000)).toBe('2.3 MB/s')
+    expect(formatRate(1_500_000_000)).toBe('1.5 GB/s')
+    expect(formatRate(5_000_000_000_000)).toBe('5000 GB/s')
+  })
+
+  it('does not invent a speed for numbers that make no sense', () => {
+    expect(formatRate(-1)).toBe('unknown')
+    expect(formatRate(Number.NaN)).toBe('unknown')
+    expect(formatRate(Number.POSITIVE_INFINITY)).toBe('unknown')
   })
 })

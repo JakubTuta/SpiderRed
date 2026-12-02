@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 
-import { api, disconnectedNetwork, fake, problem } from '@/test/handlers'
+import { api, connectedNetwork, disconnectedNetwork, fake, problem } from '@/test/handlers'
 import { renderWithProviders } from '@/test/render'
 import { server } from '@/test/server'
 
@@ -18,6 +18,54 @@ describe('NetworkOverview', () => {
     expect(screen.getByText('192.168.18.1')).toBeInTheDocument()
     expect(screen.getByText('192.168.18.1, 1.1.1.1')).toBeInTheDocument()
     expect(screen.getByText('2 devices online, 3 known')).toBeInTheDocument()
+  })
+
+  it('asks the person to turn on searching before showing home internet use', async () => {
+    renderWithProviders(<NetworkOverview />)
+
+    expect(await screen.findByText('Whole home internet use')).toBeInTheDocument()
+    expect(await screen.findByText(/in Settings to see this/)).toBeInTheDocument()
+  })
+
+  it('shows how fast the whole home uses the internet', async () => {
+    fake.settings = { discoveryEnabled: true }
+    fake.network = {
+      ...connectedNetwork,
+      routerSharesTraffic: true,
+      homeTraffic: {
+        downloadBytesPerSec: 2_300_000,
+        uploadBytesPerSec: 120_000,
+        measuredAt: '2026-12-01T10:00:00Z',
+      },
+    }
+    renderWithProviders(<NetworkOverview />)
+
+    expect(await screen.findByText('Downloading 2.3 MB/s')).toBeInTheDocument()
+    expect(screen.getByText('Uploading 120 KB/s')).toBeInTheDocument()
+  })
+
+  it('says it is measuring while the first speed is not ready', async () => {
+    fake.settings = { discoveryEnabled: true }
+    fake.network = { ...connectedNetwork, routerSharesTraffic: true }
+    renderWithProviders(<NetworkOverview />)
+    expect(await screen.findByText('Measuring…')).toBeInTheDocument()
+  })
+
+  it('says it is asking the router before it knows whether it shares', async () => {
+    fake.settings = { discoveryEnabled: true }
+    renderWithProviders(<NetworkOverview />)
+    expect(await screen.findByText('Asking your router…')).toBeInTheDocument()
+  })
+
+  it('says calmly when the router does not share its counters', async () => {
+    fake.settings = { discoveryEnabled: true }
+    fake.network = { ...connectedNetwork, routerSharesTraffic: false }
+    renderWithProviders(<NetworkOverview />)
+    expect(
+      await screen.findByText(
+        'Your router does not share this. That is common, and nothing is wrong.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('always reminds the user to use it on their own network', async () => {

@@ -8,6 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { plural } from '@/lib/format'
 
+import { HomeTrafficCard } from './home-traffic-card'
 import { useNetwork } from './use-network'
 
 /** "Your network" at a glance. */
@@ -51,6 +52,15 @@ function NetworkDetails({ network }: { network: NetworkSummary }) {
     )
   }
 
+  return (
+    <div className="space-y-4">
+      <NetworkCard network={network} />
+      <HomeTrafficCard network={network} />
+    </div>
+  )
+}
+
+function NetworkCard({ network }: { network: NetworkSummary }) {
   return (
     <Card>
       <CardHeader>

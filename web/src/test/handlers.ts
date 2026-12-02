@@ -25,6 +25,8 @@ export const connectedNetwork: NetworkSummary = {
   onlineDeviceCount: 2,
   searching: false,
   lastSearchAt: null,
+  homeTraffic: null,
+  routerSharesTraffic: null,
 }
 
 export const disconnectedNetwork: NetworkSummary = {
@@ -40,6 +42,8 @@ export const disconnectedNetwork: NetworkSummary = {
   onlineDeviceCount: 0,
   searching: false,
   lastSearchAt: null,
+  homeTraffic: null,
+  routerSharesTraffic: null,
 }
 
 function device(overrides: Partial<Device> & Pick<Device, 'id' | 'mac' | 'name'>): Device {
