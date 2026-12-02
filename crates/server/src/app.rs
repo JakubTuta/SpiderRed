@@ -123,6 +123,7 @@ impl App {
             announcer,
             config,
         );
+        monitor.load_program_files().await;
         monitor.poll_now().await;
 
         Ok(Self {

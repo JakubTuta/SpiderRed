@@ -11,7 +11,7 @@ use spiderred_core::connections::build_connections;
 use spiderred_core::devices::{Sighting, StoredDevice, build_devices, sightings};
 use spiderred_core::discovery::{DeviceHint, DiscoveryStatus};
 use spiderred_core::dns_cache::DnsCache;
-use spiderred_core::history::{HistoryBatch, HistoryBuffer, PcUse};
+use spiderred_core::history::{HistoryBatch, HistoryBuffer, NameKind, PcUse};
 use spiderred_core::live::{LiveState, Resource, changed_resources};
 use spiderred_core::model::{DeviceId, IpScope, MacAddress, ip_scope};
 use spiderred_core::net_source::{
@@ -19,6 +19,7 @@ use spiderred_core::net_source::{
 };
 use spiderred_core::network::network_summary;
 use spiderred_core::presence::Presence;
+use spiderred_core::program_files::ProgramFiles;
 use spiderred_core::traffic::TrafficWindow;
 use spiderred_store::{Store, StoreError};
 use tokio::sync::{Notify, broadcast, mpsc, watch};
@@ -59,6 +60,8 @@ pub(crate) struct Monitor {
     traffic: TrafficWindow,
     /// Which name belongs to which address, from the lookups programs on this PC made.
     lookups: DnsCache,
+    /// What the files of programs say about themselves (ADR-025).
+    program_files: ProgramFiles,
     /// Whether the last reading could measure traffic at all.
     traffic_available: bool,
     /// When the last reading was taken. The first one only starts the clock.
@@ -110,6 +113,7 @@ impl Monitor {
             connections: Vec::new(),
             traffic: TrafficWindow::new(),
             lookups: DnsCache::new(),
+            program_files: ProgramFiles::default(),
             traffic_available: false,
             traffic_read_at: None,
             history: HistoryBuffer::new(),
@@ -173,8 +177,17 @@ impl Monitor {
     /// written is kept, up to an hour of them, and tried again with the next one.
     pub(crate) async fn flush_history(&mut self) {
         if !self.history.is_empty() {
-            let batch = self.history.drain(&self.config.time_zone);
+            let mut batch = self.history.drain(&self.config.time_zone);
             if !batch.is_empty() {
+                // Saved with every batch that names the program, so a row that was pruned or
+                // deleted in between comes back with the next minute of use.
+                batch.program_files = self.program_files.rows_for(
+                    batch
+                        .names
+                        .iter()
+                        .filter(|row| row.kind == NameKind::Program)
+                        .map(|row| row.name.as_str()),
+                );
                 if self.history_pending.len() >= MAX_PENDING_BATCHES {
                     self.history_pending.pop_front();
                 }
@@ -368,6 +381,7 @@ impl Monitor {
                 self.connections = connections;
                 self.note_success();
                 self.read_lookups().await;
+                self.read_program_files().await;
                 self.read_traffic().await;
                 self.publish();
             }
@@ -388,6 +402,32 @@ impl Monitor {
                 }
             }
             Err(error) => tracing::debug!(%error, "could not read name lookups"),
+        }
+    }
+
+    /// Remembers what the files of newly seen programs say about themselves. Seeing none is
+    /// normal: most files were read already.
+    async fn read_program_files(&mut self) {
+        let source = Arc::clone(&self.source);
+        let read = tokio::task::spawn_blocking(move || source.program_files()).await;
+        match flatten(read) {
+            Ok(files) => {
+                for file in &files {
+                    self.program_files.record(file);
+                }
+            }
+            Err(error) => tracing::debug!(%error, "could not read program files"),
+        }
+    }
+
+    /// Loads what was saved of program files, so descriptions survive a restart. If that fails
+    /// the app starts with none (fail open): they are read again.
+    pub(crate) async fn load_program_files(&mut self) {
+        let store = Arc::clone(&self.store);
+        let loaded = tokio::task::spawn_blocking(move || store.program_files()).await;
+        match flatten(loaded) {
+            Ok(rows) => self.program_files = ProgramFiles::from_saved(rows),
+            Err(error) => tracing::warn!(%error, "could not read saved program files"),
         }
     }
 
