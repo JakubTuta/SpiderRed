@@ -165,6 +165,7 @@ async fn health_reports_ok_and_forbids_caching() {
     let body = json_of(response).await;
     assert_eq!(body["status"], "ok");
     assert!(body["uptimeSecs"].is_u64());
+    assert_eq!(body["mode"], "inProcess");
 }
 
 #[tokio::test]

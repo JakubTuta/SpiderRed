@@ -1,6 +1,8 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use spiderred_core::api::BackendMode;
+
 use crate::auth::ApiToken;
 
 /// Settings for the server and its monitor loop.
@@ -8,6 +10,8 @@ use crate::auth::ApiToken;
 pub struct ServerConfig {
     /// The token every request must carry (ADR-019).
     pub api_token: ApiToken,
+    /// Where this backend runs. Only reported to clients (ADR-020).
+    pub mode: BackendMode,
     /// Web origins allowed to call the API from a browser, for example `http://tauri.localhost`.
     pub allowed_origins: Vec<String>,
     /// How often the TCP connection table is read.
@@ -34,6 +38,7 @@ impl ServerConfig {
     pub fn new(api_token: ApiToken) -> Self {
         Self {
             api_token,
+            mode: BackendMode::InProcess,
             allowed_origins: vec!["http://tauri.localhost".to_owned()],
             connections_interval: Duration::from_secs(2),
             network_interval: Duration::from_secs(5),

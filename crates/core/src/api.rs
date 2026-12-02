@@ -20,6 +20,19 @@ pub struct Health {
     pub version: String,
     /// Seconds since the backend started.
     pub uptime_secs: u64,
+    /// Where this backend runs (ADR-020).
+    pub mode: BackendMode,
+}
+
+/// Where a backend runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum BackendMode {
+    /// As the Windows Service, with the rights it needs for per-program data.
+    Service,
+    /// Inside the desktop app or a console program, with the rights of the signed-in user.
+    InProcess,
 }
 
 /// How this PC is connected to the network.
@@ -279,6 +292,34 @@ pub struct Connection {
 pub struct ConnectionList {
     /// Active connections.
     pub items: Vec<Connection>,
+}
+
+/// A message for the person at the PC, for example "a new device joined".
+///
+/// A backend that runs as a service cannot show notifications itself (it has no desktop), so
+/// the desktop app fetches these and shows them (ADR-020).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Alert {
+    /// Grows with every alert. Ask for `after=<id>` to get only newer ones. Starts again from
+    /// 1 when the backend restarts.
+    pub id: u64,
+    /// One short line.
+    pub title: String,
+    /// What happened, in plain words.
+    pub body: String,
+    /// When it happened.
+    pub created_at: Timestamp,
+}
+
+/// Answer of `GET /api/v1/alerts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AlertList {
+    /// The newest alerts, oldest first. Only the last few are kept.
+    pub items: Vec<Alert>,
 }
 
 /// Error body, RFC 9457 `application/problem+json`.

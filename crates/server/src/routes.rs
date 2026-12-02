@@ -4,14 +4,14 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use axum::extract::rejection::PathRejection;
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use futures_util::{Stream, StreamExt};
 use spiderred_core::api::{
-    ConnectionList, Device, DeviceList, Health, MergeDeviceRequest, NetworkSummary, Settings,
-    UpdateDeviceRequest, UpdateSettingsRequest,
+    AlertList, ConnectionList, Device, DeviceList, Health, MergeDeviceRequest, NetworkSummary,
+    Settings, UpdateDeviceRequest, UpdateSettingsRequest,
 };
 use spiderred_core::devices::display_name;
 use spiderred_core::model::{DeviceId, DeviceName};
@@ -34,6 +34,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/devices/{id}", patch(update_device))
         .route("/api/v1/devices/{id}/merge", post(merge_device))
         .route("/api/v1/connections", get(connections))
+        .route("/api/v1/alerts", get(alerts))
         .route("/api/v1/settings", get(settings).patch(update_settings))
         .route("/api/v1/events", get(events))
         .fallback(not_found)
@@ -53,6 +54,7 @@ async fn health(State(state): State<AppState>) -> Json<Health> {
         status: "ok".to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
         uptime_secs: state.started.elapsed().as_secs(),
+        mode: state.mode,
     })
 }
 
@@ -73,6 +75,40 @@ async fn connections(State(state): State<AppState>) -> Json<ConnectionList> {
     Json(ConnectionList {
         items: live.connections.clone(),
     })
+}
+
+/// The last few alerts, oldest first. `?after=<id>` returns only newer ones.
+async fn alerts(
+    State(state): State<AppState>,
+    RawQuery(query): RawQuery,
+) -> Result<Json<AlertList>, ApiError> {
+    let after = parse_after(query.as_deref())?;
+    Ok(Json(AlertList {
+        items: state.alerts.after(after),
+    }))
+}
+
+/// Reads `after=<number>` from a query string. Missing means 0. Anything else is a bad request.
+fn parse_after(query: Option<&str>) -> Result<u64, ApiError> {
+    let Some(query) = query.filter(|query| !query.is_empty()) else {
+        return Ok(0);
+    };
+    let mut after = 0;
+    for pair in query.split('&') {
+        match pair.split_once('=') {
+            Some(("after", value)) => {
+                after = value
+                    .parse()
+                    .map_err(|_| ApiError::bad_request("\"after\" must be a whole number."))?;
+            }
+            _ => {
+                return Err(ApiError::bad_request(
+                    "Only \"after\" can be asked for here.",
+                ));
+            }
+        }
+    }
+    Ok(after)
 }
 
 async fn settings(State(state): State<AppState>) -> Json<Settings> {

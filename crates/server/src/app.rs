@@ -15,6 +15,7 @@ use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
+use crate::alert_log::AlertLog;
 use crate::announcer::Announcer;
 use crate::auth::{ApiToken, require_token};
 use crate::config::{ServerConfig, ServerError};
@@ -63,6 +64,7 @@ impl App {
         let settings = Arc::new(watch::channel(load_settings(&store).await).0);
         let (discovery_tx, discovery_rx) = mpsc::channel(UPDATE_BACKLOG);
 
+        let alert_log = AlertLog::default();
         let state = AppState {
             live: live_rx,
             events: events.clone(),
@@ -71,6 +73,8 @@ impl App {
             refresh: Arc::clone(&refresh),
             started: Instant::now(),
             shutdown: shutdown.clone(),
+            alerts: alert_log.clone(),
+            mode: config.mode,
         };
         let router = build_router(
             state,
@@ -95,7 +99,7 @@ impl App {
             &config,
         );
         let (alerts, _) = broadcast::channel::<NewDeviceAlert>(ALERT_BACKLOG);
-        let announcer = Announcer::new(settings.subscribe(), alerts.clone());
+        let announcer = Announcer::new(settings.subscribe(), alerts.clone(), alert_log);
         let mut monitor = Monitor::new(
             source,
             store,

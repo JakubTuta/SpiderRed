@@ -197,6 +197,10 @@ export const handlers = [
     })
     return new HttpResponse(body, { headers: { 'Content-Type': 'text/event-stream' } })
   }),
+  http.get(api('/api/v1/health'), () =>
+    HttpResponse.json({ status: 'ok', version: '0.1.0', uptimeSecs: 1, mode: 'inProcess' }),
+  ),
+  http.get(api('/api/v1/alerts'), () => HttpResponse.json({ items: [] })),
   http.get(api('/api/v1/network'), () => HttpResponse.json(fake.network)),
   http.get(api('/api/v1/devices'), () => HttpResponse.json({ items: fake.devices })),
   http.get(api('/api/v1/connections'), () => HttpResponse.json({ items: fake.connections })),

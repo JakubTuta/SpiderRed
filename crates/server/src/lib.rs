@@ -5,6 +5,7 @@
 //! an `Arc<dyn NetSource>` by the binary that starts it.
 #![forbid(unsafe_code)]
 
+mod alert_log;
 mod announcer;
 mod app;
 mod auth;

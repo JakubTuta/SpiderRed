@@ -13,7 +13,8 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Request, header};
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use spiderred_core::api::AdapterKind;
 use spiderred_core::fake::FakeNetSource;
@@ -257,4 +258,74 @@ async fn names_a_device_that_a_search_found_after_the_first_one() {
     let body = alert.toast_text().unwrap().body;
     assert!(body.starts_with("\u{201C}ANNA-LAPTOP\u{201D}"), "{body}");
     assert!(body.ends_with(" just joined."), "{body}");
+}
+
+/// Asks `GET /api/v1/alerts` with the test token.
+async fn get_alerts(h: &Harness, query: &str) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .uri(format!("/api/v1/alerts{query}"))
+        .header(header::HOST, ADDR)
+        .header(header::AUTHORIZATION, bearer())
+        .body(Body::empty())
+        .unwrap();
+    let response = h.router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[tokio::test]
+async fn lists_alerts_for_the_desktop_app_and_returns_only_newer_ones() {
+    let mut h = harness().await;
+    let (status, body) = get_alerts(&h, "").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["items"], json!([]));
+
+    h.source.set_neighbors(vec![
+        neighbor("192.168.1.1", ROUTER),
+        neighbor("192.168.1.30", TV),
+    ]);
+    h.app.poll_now().await;
+    h.source.set_neighbors(vec![
+        neighbor("192.168.1.1", ROUTER),
+        neighbor("192.168.1.30", TV),
+        neighbor("192.168.1.32", CONSOLE),
+    ]);
+    h.app.poll_now().await;
+
+    let (_, body) = get_alerts(&h, "").await;
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["id"], 1);
+    assert_eq!(items[1]["id"], 2);
+    assert_eq!(items[0]["title"], "New device on your network");
+    // The maker comes from the bundled list, so only the start and the end are fixed.
+    let text = items[0]["body"].as_str().unwrap();
+    assert!(text.starts_with("An unnamed "), "{text}");
+    assert!(text.ends_with(" just joined."), "{text}");
+    assert!(items[0]["createdAt"].is_string());
+
+    let (_, body) = get_alerts(&h, "?after=1").await;
+    assert_eq!(body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(body["items"][0]["id"], 2);
+    let (_, body) = get_alerts(&h, "?after=2").await;
+    assert_eq!(body["items"], json!([]));
+}
+
+#[tokio::test]
+async fn refuses_a_query_it_does_not_understand() {
+    let h = harness().await;
+    for query in [
+        "?after=abc",
+        "?after=-1",
+        "?since=1",
+        "?after=1&x=2",
+        "?after",
+    ] {
+        let (status, _) = get_alerts(&h, query).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+    }
 }

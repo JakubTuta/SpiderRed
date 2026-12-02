@@ -17,6 +17,8 @@ use spiderred_core::api::{Device, Settings};
 use spiderred_core::model::MacAddress;
 use tokio::sync::{broadcast, watch};
 
+use crate::alert_log::AlertLog;
+
 /// How far the quiet first search has come.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SearchBaseline {
@@ -32,6 +34,7 @@ enum SearchBaseline {
 pub(crate) struct Announcer {
     settings: watch::Receiver<Settings>,
     alerts: broadcast::Sender<NewDeviceAlert>,
+    log: AlertLog,
     first_poll_done: bool,
     search: SearchBaseline,
     was_enabled: bool,
@@ -43,10 +46,12 @@ impl Announcer {
     pub(crate) fn new(
         settings: watch::Receiver<Settings>,
         alerts: broadcast::Sender<NewDeviceAlert>,
+        log: AlertLog,
     ) -> Self {
         Self {
             settings,
             alerts,
+            log,
             first_poll_done: false,
             search: SearchBaseline::Pending,
             was_enabled: false,
@@ -119,9 +124,13 @@ impl Announcer {
             devices = new_devices.len(),
             "new devices joined the network"
         );
-        // Nobody listening (the browser build has no notifications) is normal.
-        let _ = self.alerts.send(NewDeviceAlert {
+        let alert = NewDeviceAlert {
             devices: new_devices,
-        });
+        };
+        if let Some(text) = alert.toast_text() {
+            self.log.push(text.title, text.body);
+        }
+        // Nobody listening is normal: the desktop app reads the log instead.
+        let _ = self.alerts.send(alert);
     }
 }
