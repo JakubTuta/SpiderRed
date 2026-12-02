@@ -2,8 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
-import { FakeEventSource } from '@/test/fake-event-source'
-import { fake } from '@/test/handlers'
+import { eventStream, emitEvent, fake } from '@/test/handlers'
 import { renderApp } from '@/test/render'
 
 describe('the app', () => {
@@ -29,7 +28,7 @@ describe('the app', () => {
   it('listens for live updates while open', async () => {
     await renderApp('/devices')
     await waitFor(() => {
-      expect(FakeEventSource.instances.length).toBeGreaterThan(0)
+      expect(eventStream.authorizations).toEqual(['Bearer test-token'])
     })
   })
 
@@ -37,11 +36,11 @@ describe('the app', () => {
     await renderApp('/devices')
     await screen.findByRole('heading', { name: 'This PC' })
     await waitFor(() => {
-      expect(FakeEventSource.instances.length).toBeGreaterThan(0)
+      expect(eventStream.controllers).toHaveLength(1)
     })
 
     fake.devices = fake.devices.map((d) => (d.id === 3 ? { ...d, name: 'Fresh name' } : d))
-    FakeEventSource.instances[0]?.emit('devices.changed')
+    emitEvent('devices.changed')
 
     expect(await screen.findByRole('heading', { name: 'Fresh name' })).toBeInTheDocument()
   })

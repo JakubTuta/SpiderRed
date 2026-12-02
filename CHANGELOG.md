@@ -24,4 +24,5 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Changed
 
+- SpiderRed's background program now answers only its own window. Every request carries a secret code that changes each time it starts, so a web page or another program cannot ask it questions.
 - A device now counts as "Online" if it was seen in the last 10 minutes, so it no longer flickers offline when it is quiet.

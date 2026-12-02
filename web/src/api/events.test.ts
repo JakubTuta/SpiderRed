@@ -1,54 +1,91 @@
 import { QueryClient } from '@tanstack/react-query'
-import { describe, expect, it } from 'vitest'
+import { waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
 
-import { FakeEventSource } from '@/test/fake-event-source'
+import { eventStream, emitEvent, endEventStreams } from '@/test/handlers'
 
 import { connectEvents } from './events'
 import { queryKeys } from './query-keys'
 
-function setup() {
+const QUICK = { shortestMs: 5, longestMs: 20 }
+
+const running: (() => void)[] = []
+
+afterEach(() => {
+  // A stream left open would reconnect into the next test.
+  for (const stop of running.splice(0)) stop()
+})
+
+async function setup() {
   const client = new QueryClient()
   for (const key of Object.values(queryKeys)) client.setQueryData(key, [])
-  const stop = connectEvents(client, 'http://api.test')
-  const source = FakeEventSource.instances[0]
-  if (!source) throw new Error('no event source was opened')
+  const stop = connectEvents(client, QUICK)
+  running.push(stop)
+  await waitFor(() => {
+    expect(eventStream.controllers).toHaveLength(1)
+  })
   const isStale = (key: readonly string[]) => client.getQueryState(key)?.isInvalidated === true
-  return { client, stop, source, isStale }
+  return { client, stop, isStale }
 }
 
 describe('connectEvents', () => {
-  it('connects to the events endpoint', () => {
-    const { source } = setup()
-    expect(source.url).toBe('http://api.test/api/v1/events')
+  it('sends the token with the request for the stream', async () => {
+    await setup()
+    expect(eventStream.authorizations).toEqual(['Bearer test-token'])
   })
 
-  it('makes only the matching query stale', () => {
-    const { source, isStale } = setup()
-    source.emit('devices.changed')
-    expect(isStale(queryKeys.devices)).toBe(true)
+  it('makes only the matching query stale', async () => {
+    const { isStale } = await setup()
+    emitEvent('devices.changed')
+    await waitFor(() => {
+      expect(isStale(queryKeys.devices)).toBe(true)
+    })
     expect(isStale(queryKeys.network)).toBe(false)
     expect(isStale(queryKeys.connections)).toBe(false)
   })
 
-  it('refetches everything after the server says we fell behind', () => {
-    const { source, isStale } = setup()
-    source.emit('resync')
-    expect(Object.values(queryKeys).every(isStale)).toBe(true)
+  it('ignores events it does not know', async () => {
+    const { isStale } = await setup()
+    emitEvent('something.else')
+    emitEvent('devices.changed')
+    await waitFor(() => {
+      expect(isStale(queryKeys.devices)).toBe(true)
+    })
+    expect(isStale(queryKeys.network)).toBe(false)
   })
 
-  it('refetches everything after a reconnection but not after the first connection', () => {
-    const { source, isStale } = setup()
-    source.emit('open')
-    expect(Object.values(queryKeys).some(isStale)).toBe(false)
-
-    source.emit('error')
-    source.emit('open')
-    expect(Object.values(queryKeys).every(isStale)).toBe(true)
+  it('refetches everything after the server says we fell behind', async () => {
+    const { isStale } = await setup()
+    emitEvent('resync')
+    await waitFor(() => {
+      expect(Object.values(queryKeys).every(isStale)).toBe(true)
+    })
   })
 
-  it('closes the stream when stopped', () => {
-    const { source, stop } = setup()
+  it('refetches everything after a reconnection but not after the first connection', async () => {
+    const { isStale } = await setup()
+    // The first connection refetched nothing: a change event is handled before any other.
+    emitEvent('devices.changed')
+    await waitFor(() => {
+      expect(isStale(queryKeys.devices)).toBe(true)
+    })
+    expect(isStale(queryKeys.network)).toBe(false)
+
+    endEventStreams()
+    await waitFor(() => {
+      expect(Object.values(queryKeys).every(isStale)).toBe(true)
+    })
+    expect(eventStream.authorizations).toHaveLength(2)
+  })
+
+  it('closes the stream when stopped', async () => {
+    const { stop } = await setup()
     stop()
-    expect(source.closed).toBe(true)
+    await waitFor(() => {
+      expect(eventStream.controllers).toHaveLength(0)
+    })
+    // It does not come back.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(eventStream.authorizations).toHaveLength(1)
   })
 })

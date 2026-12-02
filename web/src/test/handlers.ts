@@ -138,11 +138,37 @@ export const fake = {
   settings: initialSettings(),
 }
 
+/** The fake server-sent event stream: lets a test push events and see what the app sent. */
+export const eventStream = {
+  controllers: [] as ReadableStreamDefaultController<Uint8Array>[],
+  /** The `Authorization` header of every request for the stream, oldest first. */
+  authorizations: [] as (string | null)[],
+}
+
+/** Sends an event to every open stream, as the server would. */
+export function emitEvent(name: string): void {
+  const bytes = new TextEncoder().encode(`event: ${name}\ndata: {}\n\n`)
+  for (const controller of eventStream.controllers) controller.enqueue(bytes)
+}
+
+/** Ends every open stream, as a stopped or restarted server would. */
+export function endEventStreams(): void {
+  for (const controller of eventStream.controllers.splice(0)) {
+    try {
+      controller.close()
+    } catch {
+      // The app already closed it.
+    }
+  }
+}
+
 export function resetFake(): void {
   fake.network = connectedNetwork
   fake.devices = initialDevices()
   fake.connections = sampleConnections
   fake.settings = initialSettings()
+  endEventStreams()
+  eventStream.authorizations = []
 }
 
 export function problem(status: number, detail: string): Response {
@@ -154,6 +180,23 @@ export function problem(status: number, detail: string): Response {
 }
 
 export const handlers = [
+  http.get(api('/api/v1/events'), ({ request }) => {
+    eventStream.authorizations.push(request.headers.get('Authorization'))
+    let mine: ReadableStreamDefaultController<Uint8Array> | undefined
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        mine = controller
+        eventStream.controllers.push(controller)
+        // The test fetch only answers once the body has something in it. A real server sends
+        // its headers at once.
+        controller.enqueue(new TextEncoder().encode(': connected\n\n'))
+      },
+      cancel() {
+        eventStream.controllers = eventStream.controllers.filter((c) => c !== mine)
+      },
+    })
+    return new HttpResponse(body, { headers: { 'Content-Type': 'text/event-stream' } })
+  }),
   http.get(api('/api/v1/network'), () => HttpResponse.json(fake.network)),
   http.get(api('/api/v1/devices'), () => HttpResponse.json({ items: fake.devices })),
   http.get(api('/api/v1/connections'), () => HttpResponse.json({ items: fake.connections })),

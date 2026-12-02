@@ -2,7 +2,6 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, vi } from 'vitest'
 
-import { FakeEventSource } from './fake-event-source'
 import { resetFake } from './handlers'
 import { server } from './server'
 
@@ -20,7 +19,6 @@ class ResizeObserverStub {
   disconnect = vi.fn()
 }
 vi.stubGlobal('ResizeObserver', ResizeObserverStub)
-vi.stubGlobal('EventSource', FakeEventSource)
 polyfill(window, 'matchMedia', (query: string) => ({
   matches: false,
   media: query,
@@ -41,7 +39,6 @@ afterEach(() => {
   cleanup()
   server.resetHandlers()
   resetFake()
-  FakeEventSource.instances.length = 0
 })
 
 afterAll(() => {

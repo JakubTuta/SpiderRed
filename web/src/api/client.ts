@@ -7,7 +7,7 @@ import type { Problem } from './generated/Problem'
 import type { Settings } from './generated/Settings'
 import type { UpdateDeviceRequest } from './generated/UpdateDeviceRequest'
 import type { UpdateSettingsRequest } from './generated/UpdateSettingsRequest'
-import { getApiBaseUrl } from './base-url'
+import { apiFetch } from './connection'
 
 /** The backend answered with an error, or could not be reached. */
 export class ApiError extends Error {
@@ -27,7 +27,7 @@ const GENERIC = 'Something went wrong. Please try again.'
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`${await getApiBaseUrl()}${path}`, init)
+    response = await apiFetch(path, init)
   } catch {
     throw new ApiError(0, UNREACHABLE)
   }

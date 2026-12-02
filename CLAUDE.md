@@ -92,7 +92,8 @@ web/                               React app.
 - Partial update is `PATCH` with only the changed fields.
 - An action that is not a field update is `POST /api/v1/<resource>/{id}/<verb>` with a small JSON body, for example `POST /api/v1/devices/{id}/merge`. It answers with the changed resource, 404 for an unknown id and 422 when the action is not possible.
 - Errors are RFC 9457 `application/problem+json` with `type`, `title`, `status`, `detail`. Never leak internal error text or file paths in `detail`.
-- Live updates: `GET /api/v1/events` (SSE). Event names are `<resource>.changed`. Events carry no data (ADR-008).
+- Every request carries `Authorization: Bearer <token>` (ADR-019), except the CORS preflight. The web app reads the token through `api/connection.ts`; never put it in a URL or a log.
+- Live updates: `GET /api/v1/events` (SSE). The web app reads it with `fetch`, because `EventSource` cannot send the header. Event names are `<resource>.changed`. Events carry no data (ADR-008).
 - **Every wire type is defined in `spiderred-core::api`** with `#[derive(Serialize, TS)]` and `#[serde(rename_all = "camelCase")]`. Generated TypeScript lands in `web/src/api/generated/`. Regenerate with `bun run gen:types`. Never hand-write API types in TypeScript and never edit generated files.
 - A new endpoint needs: DTO in `core::api`, route in `server`, an `oneshot` test in `crates/server/tests/`, a handler in `web/src/test/handlers.ts`, and a line in this section if it sets a new convention.
 

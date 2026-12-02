@@ -31,6 +31,8 @@ bun run dev:server   # backend on 127.0.0.1:47821
 bun run dev:web      # UI on http://localhost:5173, proxies /api to the backend
 ```
 
+Every API request needs a token (ADR-019). `dev:server` makes a new one on each start and writes it with the port to `%LOCALAPPDATA%\SpiderRed\endpoint.json`. The Vite proxy reads that file for each request and adds the `Authorization` header, so restarting the backend needs no reload. To call the API by hand, send `Authorization: Bearer <token>` with the token from that file.
+
 ## Everyday commands
 
 See the table in CLAUDE.md, section 3. The one to remember is:
@@ -93,6 +95,7 @@ The CLI may write `from "cn"`; change it to `from "@/lib/utils"` (see CLAUDE.md,
 
 - **`link.exe` not found:** install the MSVC build tools (see Requirements).
 - **Tauri build fails with "frontendDist doesn't exist":** run `bun run --cwd web build` once. Tauri's compile-time context needs `web/dist`.
+- **Every request answers 401:** the token changed because the backend restarted, or the page does not go through the Vite proxy. Open the UI at `http://localhost:5173`, not at the backend's own port.
 - **Port 47821 in use:** another `spiderred-service` is running. Pass `--port` or stop it.
 - **Devices list is short:** the neighbor table only holds devices this PC talked to recently. Turn on Settings, "Search my network", to sweep the subnet (ADR-015). A search takes about two minutes because Windows waits about 3 seconds for each address that does not answer. After the sweep the namer asks mDNS (multicast), NetBIOS (UDP 137) and the router's DNS (reverse lookups). A device that never shows a name probably does not answer those; check with Wireshark (`udp.port in {53 137 1900 5353} or http`). Every destination must be inside your own subnet or one of the two multicast groups. Whole-home use needs the router's UPnP to be on; if the Overview says the router does not share it, check the router settings for "UPnP" and look for a `POST` to the router in Wireshark.
 - **Connections list is missing some programs:** protected programs show as "Protected program (needs admin)". Expected.
