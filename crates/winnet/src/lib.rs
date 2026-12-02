@@ -1,10 +1,11 @@
-//! Windows implementation of [`spiderred_core::net_source::NetSource`].
+//! The Windows layer of `SpiderRed`: the implementation of
+//! [`spiderred_core::net_source::NetSource`], the Windows Service (ADR-020) and file permissions.
 //!
 //! This is the only crate in the project that contains `unsafe` code. All of it lives in the
 //! [`ffi`] module and every `unsafe` block carries a `// SAFETY:` comment. Operating-system
 //! data is converted to plain Rust types at that boundary; the rest of the crate is safe.
 //!
-//! Data comes from the Windows IP Helper API and needs no administrator rights.
+//! Network data comes from the Windows IP Helper API and needs no administrator rights.
 #![cfg(windows)]
 
 #[allow(
@@ -12,8 +13,10 @@
     reason = "the single FFI boundary of the project (ADR-012)"
 )]
 mod ffi;
+pub mod files;
 mod lan;
 mod primary;
+pub mod service;
 mod source;
 
 pub use source::WinNetSource;
