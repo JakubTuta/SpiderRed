@@ -4,8 +4,21 @@
 ; "Create desktop shortcut" and "Run SpiderRed". It is unchecked for a new install, checked if
 ; autostart is already on, and ticking or unticking it applies immediately. Silent and passive
 ; installs never show the page, so they never add autostart. The uninstaller removes the entry.
+;
+; The backend runs as the Windows Service "SpiderRed" (ADR-020). The installer is per-machine, so
+; it runs with administrator rights and can register the service:
+;
+;   before copying files   stop the service, so its program file can be replaced
+;   after copying files    copy the old per-user database over once, then install and start
+;   before removing files  remove the service (an update only stops it)
+;   after removing files   delete the service's data when "Delete the application data" is ticked
+;
+; The service must never be able to break the installation: if a step fails, the app still works
+; (it runs the backend itself), so failures are only reported.
 
 !define SPIDERRED_RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+!define SPIDERRED_SERVICE_EXE "$INSTDIR\spiderred-service.exe"
+!define SPIDERRED_DATA_DIR "$%ProgramData%\SpiderRed"
 
 Var SpiderRedAutostartBox
 
@@ -38,6 +51,53 @@ Var SpiderRedAutostartBox
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW SpiderRedAutostartShow
 !macroend
 
+!macro NSIS_HOOK_PREINSTALL
+  ; An update: the old service holds its program file open.
+  ${If} ${FileExists} "${SPIDERRED_SERVICE_EXE}"
+    DetailPrint "Stopping the SpiderRed service"
+    nsExec::ExecToLog '"${SPIDERRED_SERVICE_EXE}" stop'
+    Pop $0
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  ; Earlier versions kept the device names in the user's own folder. Copy that database to the
+  ; service's folder once, and only if the service has none yet.
+  ${IfNot} ${FileExists} "${SPIDERRED_DATA_DIR}\spiderred.db"
+  ${AndIf} ${FileExists} "$LOCALAPPDATA\${BUNDLEID}\spiderred.db"
+    DetailPrint "Copying your device names to the SpiderRed service"
+    CreateDirectory "${SPIDERRED_DATA_DIR}"
+    CopyFiles /SILENT "$LOCALAPPDATA\${BUNDLEID}\spiderred.db" "${SPIDERRED_DATA_DIR}\spiderred.db"
+  ${EndIf}
+
+  DetailPrint "Installing the SpiderRed service"
+  nsExec::ExecToLog '"${SPIDERRED_SERVICE_EXE}" install'
+  Pop $0
+  ${If} $0 != 0
+    DetailPrint "The SpiderRed service could not be installed (code $0)"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "SpiderRed could not set up its background service. The app still works, but it cannot show how much data each program uses. You can run the installer again to try once more." /SD IDOK
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   DeleteRegValue HKCU "${SPIDERRED_RUN_KEY}" "SpiderRed"
+
+  ; An update only stops the service. The new installer starts it again.
+  ${If} ${FileExists} "${SPIDERRED_SERVICE_EXE}"
+    ${If} $UpdateMode = 1
+      nsExec::ExecToLog '"${SPIDERRED_SERVICE_EXE}" stop'
+    ${Else}
+      DetailPrint "Removing the SpiderRed service"
+      nsExec::ExecToLog '"${SPIDERRED_SERVICE_EXE}" uninstall'
+    ${EndIf}
+    Pop $0
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  ; The service's data (database, logs) goes only when the person asked for that.
+  ${If} $DeleteAppDataCheckboxState = 1
+  ${AndIf} $UpdateMode <> 1
+    RMDir /r "${SPIDERRED_DATA_DIR}"
+  ${EndIf}
 !macroend
