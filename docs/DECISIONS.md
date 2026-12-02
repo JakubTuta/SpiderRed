@@ -258,3 +258,29 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - `endpoint.json` can be read by every user who is signed in at the PC, not only the one who installed. On a family PC that is the same household. The token still keeps web pages and remote sessions out. A program that runs as one of those users can read it, as ADR-019 says.
 - Two backends can exist: the service and a desktop app that fell back. Both are read-only observers except for the shared device names, and they use different databases (`%ProgramData%` against `%LOCALAPPDATA%`). A name given while the app ran in process is not seen by the service. This is accepted for the rare fallback.
 - Other trace sessions: the service must stop a stale `SpiderRed` session left behind by a crash (ADR-021).
+
+---
+
+## ADR-021: Per-program traffic from ETW, read with the `windows` crate
+
+**Status:** Accepted (2026-12-02)
+
+**Context.** The Activity page lists connections but says nothing about how much data a program uses. Event Tracing for Windows (ETW) reports every TCP and UDP send and receive together with the process that owns it, and every DNS answer together with the process that asked. That fits the rules: it is an operating-system API (ADR-003), it sees this PC only, and it carries sizes and addresses but never packet contents.
+
+**Decision.**
+
+- **Providers.** `Microsoft-Windows-Kernel-Network` `{7DD42A49-5329-4832-8DFD-43D979153A88}` for bytes (events 10, 11, 26, 27, 42, 43, 58, 59: TCP and UDP, IPv4 and IPv6, sent and received). UDP is counted because QUIC (HTTP/3) runs on it. `Microsoft-Windows-DNS-Client` `{1C95126E-7EEA-49A9-A3FE-A378B03DDB4D}` (event 3008, "a lookup finished") for names: the process that asked, the name, and the addresses that came back.
+- **One session.** A real-time trace session named `SpiderRed`, started by `spiderred-winnet` when the backend starts and stopped when it stops. A session left behind by a crash is stopped first. The session writes nothing to disk.
+- **No ETW crate.** `ferrisetw` was evaluated and rejected: its last release is from June 2024, it describes itself as work in progress, parts of its property parsing end in `unimplemented!()`, and it pulls in an older `windows` crate. The release profile aborts on a panic, so one such event would end the whole backend. The code calls the Windows functions (`StartTraceW`, `EnableTraceEx2`, `OpenTraceW`, `ProcessTrace`, `ControlTraceW`) through the `windows` crate the project already uses, inside `winnet/src/ffi/` (ADR-012).
+- **Parsing is pure and defensive.** The Windows layer copies the event number, version and payload bytes and hands them to `spiderred-core`, which reads them with bounds-checked fixed layouts. An event it does not know is skipped. The callback never panics and never allocates more than a map entry.
+- **What is kept.** Only counts: bytes sent and received per process since the last reading, and a table from address to name for an hour (at most 10,000 addresses). Traffic between programs on this PC (loopback) is not counted. Nothing is stored on disk in M2. History is M3.
+- **Names are a guess.** The table keeps the name seen most recently for an address. Several websites can share an address, an answer can carry addresses of other names, and encrypted DNS or a program's own resolver leave no lookup to see. The UI says "Internet" when it has no name and says that names are a guess when it shows one.
+- **Who may start it.** Switching on Kernel-Network needs administrator rights (a member of "Performance Log Users" is turned away; checked on Windows 11). The service runs as `LocalSystem`, so it can. DNS-Client does not need elevation. The two providers are switched on one by one, so the in-process backend of a desktop app that is not elevated still gets names, and bytes per program are reported as unavailable.
+- **Fail open.** If the session cannot start, traffic is reported as unavailable and nothing else changes. The UI says so calmly and says what to do.
+
+**Consequences.**
+
+- Numbers are for this PC only, and cover what the kernel reports as network use. Traffic that bypasses the normal stack is not seen.
+- Per-program use needs the service. In the fallback mode the page shows connections without speeds.
+- Another program may hold the provider with its own session. Providers can be enabled in several sessions at once, so SpiderRed does not interfere with it.
+- A crash leaves the session running until the next start or until `logman stop SpiderRed -ets`. This is in the troubleshooting notes.
