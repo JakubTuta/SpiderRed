@@ -12,6 +12,7 @@ pub mod devices;
 pub mod directory;
 pub mod discovery;
 pub mod dns_cache;
+pub mod dns_sensor;
 pub mod etw;
 #[cfg(any(test, feature = "testing"))]
 pub mod fake;

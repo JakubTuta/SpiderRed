@@ -1,0 +1,591 @@
+//! The rules of the DNS sensor (ADR-027): who may ask this PC, where a lookup goes, and which
+//! lookups are counted.
+//!
+//! Nothing here touches a socket. The server task moves bytes; this module decides.
+
+use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr};
+use std::sync::LazyLock;
+
+use jiff::Timestamp;
+
+use crate::discovery::in_own_subnet;
+use crate::model::{IpScope, ip_scope};
+use crate::net_source::RawNetwork;
+
+/// A reserved name (RFC 6761) that never reaches a real website. SpiderRed asks its own listener
+/// for it to see whether the sensor answers. It is never counted.
+pub const SELF_TEST_NAME: &str = "spiderred-check.invalid";
+
+/// Most name servers a lookup is tried on, one after the other.
+const MAX_UPSTREAMS: usize = 4;
+
+/// Most lookups that wait for an answer at the same time.
+pub const MAX_IN_FLIGHT: usize = 256;
+
+/// Most lookups of one device that wait for an answer at the same time.
+pub const MAX_PER_CLIENT: usize = 32;
+
+/// Most pairs of device and name kept per minute. Further pairs only count in the total.
+pub const MAX_PAIRS_PER_MINUTE: usize = 500;
+
+/// Most devices remembered as "asked lately".
+const MAX_RECENT_CLIENTS: usize = 256;
+
+/// The longest name on the wire, without the dots at the ends (RFC 1035).
+const MAX_NAME_CHARS: usize = 253;
+
+/// Names of public name servers that offer encrypted lookups, one per line, `#` for comments.
+const ENCRYPTED_DNS_DATA: &str = include_str!("../data/encrypted_dns.tsv");
+
+/// The name servers a lookup is passed on to, in the order they are tried.
+///
+/// These are the IPv4 name servers this PC is given, without this PC's own addresses: once the
+/// router hands out this PC as the name server, this PC would otherwise ask itself. When none is
+/// left, the router is used. Empty when the PC is offline or has nothing to ask.
+pub fn upstreams(net: &RawNetwork) -> Vec<Ipv4Addr> {
+    let own = own_ipv4(net);
+    let usable = |ip: &Ipv4Addr| {
+        !own.contains(ip) && matches!(ip_scope(IpAddr::V4(*ip)), IpScope::Lan | IpScope::Internet)
+    };
+    let mut chosen: Vec<Ipv4Addr> = Vec::new();
+    for ip in v4_only(&net.dns_servers).filter(usable) {
+        if !chosen.contains(&ip) && chosen.len() < MAX_UPSTREAMS {
+            chosen.push(ip);
+        }
+    }
+    if chosen.is_empty() {
+        chosen.extend(v4_only(&net.gateways).find(usable));
+    }
+    chosen
+}
+
+/// Whether a lookup from `source` is answered.
+///
+/// Only this PC and the other devices of its own private subnet may ask, so the PC never
+/// becomes an open resolver for the internet. A name server this PC passes lookups to is
+/// refused too: if it asks back, the router was told to use this PC and this PC was told to use
+/// the router, and the lookup would go round forever.
+pub fn may_ask(source: IpAddr, net: &RawNetwork, upstreams: &[Ipv4Addr]) -> bool {
+    let IpAddr::V4(source) = source.to_canonical() else {
+        return false;
+    };
+    if upstreams.contains(&source) {
+        return false;
+    }
+    own_ipv4(net).contains(&source) || in_own_subnet(source, net)
+}
+
+/// The name of a lookup in the form that is counted: lower case, without the closing dot.
+///
+/// `None` for a name that is only counted in the total: one without a dot (a lookup on the
+/// home network itself), a reverse lookup (`*.arpa`), the self-test, and anything with
+/// characters a website name does not have.
+pub fn countable_name(raw: &str) -> Option<String> {
+    let name = raw.trim_end_matches('.').to_ascii_lowercase();
+    let valid = !name.is_empty()
+        && name.len() <= MAX_NAME_CHARS
+        && name.contains('.')
+        && !name.starts_with('.')
+        && !name.contains("..")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+    // The name is lower case here. `arpa` is the last label of every reverse lookup.
+    let reserved = name == SELF_TEST_NAME || name.rsplit('.').next() == Some("arpa");
+    (valid && !reserved).then_some(name)
+}
+
+/// Whether `name` is (a part of) a public name server that offers encrypted lookups. A device
+/// that looks one up may send its lookups around the sensor.
+pub fn is_encrypted_dns_name(name: &str) -> bool {
+    let name = name.trim_end_matches('.').to_ascii_lowercase();
+    ENCRYPTED_DNS_NAMES
+        .iter()
+        .any(|known| name == *known || name.ends_with(&format!(".{known}")))
+}
+
+static ENCRYPTED_DNS_NAMES: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
+    ENCRYPTED_DNS_DATA
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect()
+});
+
+/// One pair of device and name, and how often it was asked in the minute.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LookupCount {
+    /// The device that asked, by the address it asked from.
+    pub client: IpAddr,
+    /// The name, as [`countable_name`] gives it.
+    pub name: String,
+    /// How many lookups.
+    pub count: u32,
+}
+
+/// What a tally holds when it is emptied.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LookupBatch {
+    /// Every lookup that was answered or tried, also the ones that are not listed by name.
+    pub total: u64,
+    /// The pairs of device and name, sorted by device and name.
+    pub counts: Vec<LookupCount>,
+}
+
+impl LookupBatch {
+    /// Whether nothing was asked.
+    pub fn is_empty(&self) -> bool {
+        self.total == 0
+    }
+}
+
+/// Counts the lookups of one stretch of time, normally one minute (ADR-027).
+///
+/// It keeps counts and nothing else: no times, no addresses that came back. Names are never
+/// logged.
+#[derive(Debug, Default)]
+pub struct LookupTally {
+    total: u64,
+    counts: HashMap<(IpAddr, String), u32>,
+    recent: HashMap<IpAddr, Timestamp>,
+}
+
+impl LookupTally {
+    /// An empty tally.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Counts one lookup of `raw_name` from `client`. The self-test is ignored.
+    pub fn record(&mut self, client: IpAddr, raw_name: &str, now: Timestamp) {
+        if raw_name
+            .trim_end_matches('.')
+            .eq_ignore_ascii_case(SELF_TEST_NAME)
+        {
+            return;
+        }
+        let client = client.to_canonical();
+        self.total = self.total.saturating_add(1);
+        self.remember(client, now);
+        let Some(name) = countable_name(raw_name) else {
+            return;
+        };
+        let key = (client, name);
+        if let Some(count) = self.counts.get_mut(&key) {
+            *count = count.saturating_add(1);
+        } else if self.counts.len() < MAX_PAIRS_PER_MINUTE {
+            self.counts.insert(key, 1);
+        }
+    }
+
+    /// Takes what was counted and starts again. Who asked lately is kept.
+    pub fn drain(&mut self) -> LookupBatch {
+        let mut counts: Vec<LookupCount> = self
+            .counts
+            .drain()
+            .map(|((client, name), count)| LookupCount {
+                client,
+                name,
+                count,
+            })
+            .collect();
+        counts.sort_by(|a, b| (a.client, &a.name).cmp(&(b.client, &b.name)));
+        LookupBatch {
+            total: std::mem::take(&mut self.total),
+            counts,
+        }
+    }
+
+    /// Puts a batch back, for example when writing it to the database failed. Pairs beyond the
+    /// limit only count in the total.
+    pub fn restore(&mut self, batch: LookupBatch) {
+        self.total = self.total.saturating_add(batch.total);
+        for pair in batch.counts {
+            let key = (pair.client, pair.name);
+            if let Some(count) = self.counts.get_mut(&key) {
+                *count = count.saturating_add(pair.count);
+            } else if self.counts.len() < MAX_PAIRS_PER_MINUTE {
+                self.counts.insert(key, pair.count);
+            }
+        }
+    }
+
+    /// The devices that asked lately and when, newest first.
+    pub fn recent_clients(&self) -> Vec<(IpAddr, Timestamp)> {
+        let mut recent: Vec<_> = self.recent.iter().map(|(ip, at)| (*ip, *at)).collect();
+        recent.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        recent
+    }
+
+    fn remember(&mut self, client: IpAddr, now: Timestamp) {
+        if self.recent.len() >= MAX_RECENT_CLIENTS
+            && !self.recent.contains_key(&client)
+            && let Some(oldest) = self
+                .recent
+                .iter()
+                .min_by_key(|(_, at)| **at)
+                .map(|(ip, _)| *ip)
+        {
+            self.recent.remove(&oldest);
+        }
+        self.recent.insert(client, now);
+    }
+}
+
+/// How many lookups wait for an answer, in total and per device.
+///
+/// When a limit is reached the lookup is answered with "server failure" at once, so a device
+/// goes to its backup name server and one noisy device cannot use up the sensor.
+#[derive(Debug, Default)]
+pub struct InFlight {
+    total: usize,
+    per_client: HashMap<IpAddr, usize>,
+}
+
+impl InFlight {
+    /// Nothing waits.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Takes a place for a lookup from `client`. `false` when a limit is reached.
+    pub fn try_start(&mut self, client: IpAddr) -> bool {
+        let client = client.to_canonical();
+        let of_client = self.per_client.get(&client).copied().unwrap_or(0);
+        if self.total >= MAX_IN_FLIGHT || of_client >= MAX_PER_CLIENT {
+            return false;
+        }
+        self.total += 1;
+        self.per_client.insert(client, of_client + 1);
+        true
+    }
+
+    /// Gives the place back.
+    pub fn finish(&mut self, client: IpAddr) {
+        let client = client.to_canonical();
+        self.total = self.total.saturating_sub(1);
+        match self.per_client.get_mut(&client) {
+            Some(count) if *count > 1 => *count -= 1,
+            Some(_) => {
+                self.per_client.remove(&client);
+            }
+            None => {}
+        }
+    }
+
+    /// How many lookups wait.
+    pub fn len(&self) -> usize {
+        self.total
+    }
+
+    /// Whether no lookup waits.
+    pub fn is_empty(&self) -> bool {
+        self.total == 0
+    }
+}
+
+fn own_ipv4(net: &RawNetwork) -> Vec<Ipv4Addr> {
+    v4_only(&net.local_ips).collect()
+}
+
+fn v4_only(addresses: &[IpAddr]) -> impl Iterator<Item = Ipv4Addr> + '_ {
+    addresses.iter().filter_map(|ip| match ip.to_canonical() {
+        IpAddr::V4(v4) => Some(v4),
+        IpAddr::V6(_) => None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::AdapterKind;
+    use crate::model::MacAddress;
+
+    fn ip(text: &str) -> IpAddr {
+        text.parse().unwrap()
+    }
+
+    fn at(seconds: i64) -> Timestamp {
+        Timestamp::from_second(seconds).unwrap()
+    }
+
+    fn net(dns: &[&str]) -> RawNetwork {
+        RawNetwork {
+            interface_index: 1,
+            adapter_name: "Ethernet".to_owned(),
+            adapter_description: String::new(),
+            kind: AdapterKind::Ethernet,
+            mac: MacAddress::new([2, 0, 0, 0, 0, 1]),
+            local_ips: vec![ip("192.168.1.57"), ip("fe80::1")],
+            ipv4_prefix_len: Some(24),
+            gateways: vec![ip("192.168.1.1")],
+            dns_servers: dns.iter().map(|text| ip(text)).collect(),
+        }
+    }
+
+    #[test]
+    fn uses_the_name_servers_of_this_pc_in_order() {
+        let net = net(&["192.168.1.1", "1.1.1.1"]);
+        assert_eq!(
+            upstreams(&net),
+            vec![Ipv4Addr::new(192, 168, 1, 1), Ipv4Addr::new(1, 1, 1, 1)]
+        );
+    }
+
+    #[test]
+    fn leaves_out_this_pc_itself_and_what_cannot_answer() {
+        let net = net(&[
+            "192.168.1.57",
+            "127.0.0.1",
+            "0.0.0.0",
+            "224.0.0.1",
+            "fe80::1",
+            "1.1.1.1",
+            "1.1.1.1",
+        ]);
+        assert_eq!(upstreams(&net), vec![Ipv4Addr::new(1, 1, 1, 1)]);
+    }
+
+    #[test]
+    fn falls_back_to_the_router_when_only_this_pc_is_left() {
+        let net = net(&["192.168.1.57"]);
+        assert_eq!(upstreams(&net), vec![Ipv4Addr::new(192, 168, 1, 1)]);
+    }
+
+    #[test]
+    fn has_no_upstream_without_a_name_server_or_router() {
+        let mut net = net(&["192.168.1.57"]);
+        net.gateways.clear();
+        assert!(upstreams(&net).is_empty());
+    }
+
+    #[test]
+    fn keeps_at_most_four_upstreams() {
+        let net = net(&["1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9"]);
+        assert_eq!(upstreams(&net).len(), MAX_UPSTREAMS);
+    }
+
+    #[test]
+    fn answers_this_pc_and_the_own_subnet_only() {
+        let net = net(&["192.168.1.1"]);
+        let up = upstreams(&net);
+        assert!(may_ask(ip("192.168.1.57"), &net, &up), "this PC");
+        assert!(may_ask(ip("192.168.1.23"), &net, &up), "a phone");
+        assert!(may_ask(ip("::ffff:192.168.1.23"), &net, &up), "mapped form");
+        assert!(!may_ask(ip("192.168.2.23"), &net, &up), "another subnet");
+        assert!(!may_ask(ip("8.8.8.8"), &net, &up), "the internet");
+        assert!(!may_ask(ip("fe80::2"), &net, &up), "IPv6 is not answered");
+    }
+
+    #[test]
+    fn refuses_a_name_server_that_asks_back() {
+        let net = net(&["192.168.1.1"]);
+        let up = upstreams(&net);
+        assert!(!may_ask(ip("192.168.1.1"), &net, &up));
+    }
+
+    #[test]
+    fn answers_nobody_without_a_private_network() {
+        let mut net = net(&["1.1.1.1"]);
+        net.local_ips = vec![ip("8.8.4.4")];
+        net.ipv4_prefix_len = Some(24);
+        assert!(!may_ask(ip("8.8.4.5"), &net, &[]));
+    }
+
+    #[test]
+    fn cleans_names_that_are_counted() {
+        assert_eq!(
+            countable_name("WWW.Example.COM."),
+            Some("www.example.com".to_owned())
+        );
+        assert_eq!(
+            countable_name("_dmarc.example.com"),
+            Some("_dmarc.example.com".to_owned())
+        );
+    }
+
+    #[test]
+    fn counts_only_the_total_for_names_that_are_not_websites() {
+        assert_eq!(countable_name(""), None);
+        assert_eq!(countable_name("printer"), None, "no dot");
+        assert_eq!(countable_name("4.1.168.192.in-addr.arpa"), None);
+        assert_eq!(countable_name("ip6.arpa"), None);
+        assert_eq!(countable_name(SELF_TEST_NAME), None);
+        assert_eq!(countable_name("a..b"), None);
+        assert_eq!(countable_name(".example.com"), None);
+        assert_eq!(countable_name("exa mple.com"), None);
+        assert_eq!(countable_name("ex\u{e4}mple.com"), None);
+        assert_eq!(countable_name(&format!("{}.com", "a".repeat(260))), None);
+    }
+
+    #[test]
+    fn knows_names_of_encrypted_name_servers() {
+        assert!(is_encrypted_dns_name("dns.google"));
+        assert!(is_encrypted_dns_name("MOZILLA.CLOUDFLARE-DNS.COM."));
+        assert!(is_encrypted_dns_name("abc.dns.nextdns.io"));
+        assert!(!is_encrypted_dns_name("notdns.google"));
+        assert!(!is_encrypted_dns_name("google.com"));
+    }
+
+    #[test]
+    fn keeps_the_encrypted_name_list_in_good_form() {
+        let mut seen = std::collections::HashSet::new();
+        for name in ENCRYPTED_DNS_NAMES.iter() {
+            assert!(name.contains('.'), "{name} has no dot");
+            assert_eq!(*name, name.to_ascii_lowercase(), "{name} is not lower case");
+            assert!(!name.ends_with('.'), "{name} ends with a dot");
+            assert!(
+                name.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-')),
+                "{name} has a strange character"
+            );
+            assert!(seen.insert(*name), "{name} is listed twice");
+        }
+        assert!(!seen.is_empty());
+    }
+
+    #[test]
+    fn counts_each_pair_of_device_and_name() {
+        let mut tally = LookupTally::new();
+        let phone = ip("192.168.1.23");
+        let tv = ip("192.168.1.24");
+        tally.record(phone, "example.com", at(1));
+        tally.record(phone, "EXAMPLE.com.", at(2));
+        tally.record(tv, "example.com", at(3));
+        tally.record(phone, "printer", at(4));
+        let batch = tally.drain();
+        assert_eq!(batch.total, 4);
+        assert_eq!(
+            batch.counts,
+            vec![
+                LookupCount {
+                    client: phone,
+                    name: "example.com".to_owned(),
+                    count: 2
+                },
+                LookupCount {
+                    client: tv,
+                    name: "example.com".to_owned(),
+                    count: 1
+                },
+            ]
+        );
+        assert!(tally.drain().is_empty(), "drained once");
+    }
+
+    #[test]
+    fn does_not_count_the_self_test() {
+        let mut tally = LookupTally::new();
+        tally.record(ip("192.168.1.57"), "Spiderred-Check.invalid.", at(1));
+        assert!(tally.drain().is_empty());
+        assert!(tally.recent_clients().is_empty());
+    }
+
+    #[test]
+    fn counts_the_total_for_reverse_lookups_without_naming_them() {
+        let mut tally = LookupTally::new();
+        tally.record(ip("192.168.1.23"), "30.1.168.192.in-addr.arpa", at(1));
+        let batch = tally.drain();
+        assert_eq!(batch.total, 1);
+        assert!(batch.counts.is_empty());
+    }
+
+    #[test]
+    fn stops_naming_new_pairs_at_the_limit_but_keeps_counting_them() {
+        let mut tally = LookupTally::new();
+        let phone = ip("192.168.1.23");
+        for n in 0..MAX_PAIRS_PER_MINUTE + 10 {
+            tally.record(phone, &format!("site{n}.example.com"), at(1));
+        }
+        tally.record(phone, "site0.example.com", at(2));
+        let batch = tally.drain();
+        assert_eq!(batch.total, (MAX_PAIRS_PER_MINUTE + 11) as u64);
+        assert_eq!(batch.counts.len(), MAX_PAIRS_PER_MINUTE);
+        let first = batch
+            .counts
+            .iter()
+            .find(|pair| pair.name == "site0.example.com")
+            .unwrap();
+        assert_eq!(
+            first.count, 2,
+            "a pair that is already listed keeps counting"
+        );
+    }
+
+    #[test]
+    fn remembers_who_asked_lately_after_a_drain() {
+        let mut tally = LookupTally::new();
+        tally.record(ip("192.168.1.23"), "example.com", at(10));
+        tally.record(ip("192.168.1.24"), "example.com", at(20));
+        tally.drain();
+        assert_eq!(
+            tally.recent_clients(),
+            vec![(ip("192.168.1.24"), at(20)), (ip("192.168.1.23"), at(10))]
+        );
+    }
+
+    #[test]
+    fn forgets_the_oldest_device_when_too_many_asked() {
+        let mut tally = LookupTally::new();
+        for n in 0..=MAX_RECENT_CLIENTS {
+            let client = IpAddr::V4(Ipv4Addr::new(
+                10,
+                0,
+                u8::try_from(n / 200).unwrap(),
+                u8::try_from(n % 200).unwrap(),
+            ));
+            tally.record(client, "example.com", at(i64::try_from(n).unwrap()));
+        }
+        let recent = tally.recent_clients();
+        assert_eq!(recent.len(), MAX_RECENT_CLIENTS);
+        assert!(
+            !recent.iter().any(|(_, when)| *when == at(0)),
+            "the oldest went"
+        );
+    }
+
+    #[test]
+    fn puts_a_batch_back_when_it_could_not_be_written() {
+        let mut tally = LookupTally::new();
+        let phone = ip("192.168.1.23");
+        tally.record(phone, "example.com", at(1));
+        let batch = tally.drain();
+        tally.record(phone, "example.com", at(2));
+        tally.restore(batch);
+        let again = tally.drain();
+        assert_eq!(again.total, 2);
+        assert_eq!(again.counts.first().map(|pair| pair.count), Some(2));
+    }
+
+    #[test]
+    fn limits_waiting_lookups_in_total_and_per_device() {
+        let mut waiting = InFlight::new();
+        let noisy = ip("192.168.1.23");
+        for _ in 0..MAX_PER_CLIENT {
+            assert!(waiting.try_start(noisy));
+        }
+        assert!(!waiting.try_start(noisy), "one device is full");
+        assert!(waiting.try_start(ip("192.168.1.24")), "others still fit");
+        waiting.finish(noisy);
+        assert!(waiting.try_start(noisy), "a place came free");
+
+        let mut waiting = InFlight::new();
+        for n in 0..MAX_IN_FLIGHT {
+            let client = IpAddr::V4(Ipv4Addr::new(10, 0, u8::try_from(n / 8).unwrap(), 1));
+            assert!(waiting.try_start(client), "lookup {n}");
+        }
+        assert!(!waiting.try_start(ip("192.168.1.99")), "the sensor is full");
+        assert_eq!(waiting.len(), MAX_IN_FLIGHT);
+    }
+
+    #[test]
+    fn forgets_a_device_when_its_last_lookup_finishes() {
+        let mut waiting = InFlight::new();
+        let phone = ip("192.168.1.23");
+        assert!(waiting.try_start(phone));
+        waiting.finish(phone);
+        waiting.finish(phone);
+        assert!(waiting.is_empty());
+    }
+}

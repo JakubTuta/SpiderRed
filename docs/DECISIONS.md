@@ -108,7 +108,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-011: New listeners and outbound calls need an ADR
 
-**Status:** Accepted (2026-12-01)
+**Status:** Accepted (2026-12-01). Amended by ADR-027: the DNS sensor listens on the PC's LAN address and passes lookups to this PC's own name servers.
 
 **Decision.** The app listens only on `127.0.0.1` and makes no outbound network calls (no telemetry, no update ping, no online lookups) until an ADR approves a specific one. The updater (M6) will need one.
 
@@ -146,7 +146,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-015: LAN-only active discovery
 
-**Status:** Accepted (2026-12-02)
+**Status:** Accepted (2026-12-02). ADR-027 adds a listener that is not discovery; the limits here still apply to discovery.
 
 **Context.** The neighbor table only lists devices this PC talked to recently, so the Devices page is incomplete. M1 needs active discovery: asking the network who is there. ADR-011 and ground rule 6 require an ADR before any new outbound network traffic.
 
@@ -289,7 +289,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-022: History: rollups, retention and a size cap
 
-**Status:** Accepted (2026-12-02). Closes the open decision "retention defaults" of the roadmap. Amended by ADR-026: history is kept as whole days.
+**Status:** Accepted (2026-12-02). Closes the open decision "retention defaults" of the roadmap. Amended by ADR-026: history is kept as whole days. Amended by ADR-027: lookup counts per device are kept too.
 
 **Context.** Until M3 SpiderRed only shows "now". Per-program speeds last six seconds, the router's speed lasts one reading, and who is online lives in memory. People want to see yesterday and last week. History must stay small, must not slow the app, and must be easy to delete (ground rules 4 and 5).
 
@@ -411,3 +411,45 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - With "1 week" there is no week before, so the card shows the week and says that the comparison needs 2 weeks of history. That is honest, and the Settings text says so.
 - A rule can be wrong for someone. The wording stays cautious ("looks like", "about") and every item says what it is based on.
 - The notification can be missed (the desktop app was not running that day). The same summary is always on the Overview.
+
+---
+
+## ADR-027: The DNS sensor
+
+**Status:** Accepted (2026-12-03). Amends ADR-011 and ADR-015 (a listener and inbound TCP), ADR-022 (what history keeps) and ADR-023 (names on disk). Replaces "keep-awake" in the M5 roadmap by a warning.
+
+**Context.** SpiderRed sees the name lookups of this PC (ADR-021) and no other device. A home has phones, TVs and consoles, and a lookup is the cheapest honest sign of what they talk to. If the PC is the home's name server, every device that uses it asks the PC first. The roadmap lists this as an opt-in, advanced feature (M5) because it puts the PC in the path of every lookup: a PC that sleeps, a router that cannot hand out a name server, or a bug would hurt the whole household. Ground rules 2 (fail open) and 6 (no new listener or outbound call without an ADR) apply.
+
+**Decision.**
+
+- **Opt-in.** A switch in Settings, **off by default**, with a set-up wizard. It never changes the router. The user does that by hand, and the wizard says how and how to undo it.
+- **Only in the service.** The sensor runs in the Windows Service (ADR-020). The in-process backend of the desktop app runs as the user, would meet a firewall prompt, and could compete with the service for the port. Switching it on there answers 422 `needs-service`.
+- **The listener.** UDP and TCP port 53 on this PC's **private IPv4 address** of the primary adapter, bound exclusively (`SO_EXCLUSIVEADDRUSE`). Never `0.0.0.0`, never IPv6, never loopback. It is rebound when the address changes and closed when the PC is offline or the sensor is switched off. If the port is taken, the sensor says so ("another program uses this port") and does nothing else.
+- **Who may ask.** This PC and the other devices of its own private IPv4 subnet. Every other UDP source is dropped and every other TCP connection is closed, so the PC is never an open resolver. A name server this PC passes lookups to is refused too, because it asking back would be a loop.
+- **A relay, not a resolver.** There is no cache and no re-resolving. The question is passed on and the answer comes back unchanged, byte for byte, except for the message id.
+  - UDP: a new socket and a new random id (`getrandom`) per lookup, sent to the upstream's port 53. The answer is accepted only from that upstream, with the same id and the same question bytes.
+  - TCP: one length-prefixed message at a time, to the upstream over TCP.
+  - A lookup that is cut (TC bit) goes back as it is, so the device asks again over TCP.
+- **Upstream.** The IPv4 name servers this PC is given, without this PC's own addresses, at most four, tried one after the other with 1.5 seconds each. If none is left, the router. Nothing is configured and no public resolver is built in. These servers may be on the internet (a PC set to `1.1.1.1` passes the household's lookups there, as it passes its own now). The only data sent is the question the device asked.
+- **Fail open.** If no upstream answers, the device gets "server failure" at once, never silence, so it moves to its backup name server. The same when 256 lookups wait, when one device has 32 waiting, or when 16 TCP connections are open. A broken packet is dropped. Nothing waits for the database or the UI.
+- **Firewall.** Switching the sensor on adds two inbound rules ("SpiderRed name lookups", UDP and TCP port 53) for the service program, local subnet only, profiles Private and Domain. Switching it off removes them, and so does `spiderred-service uninstall`. If the rules cannot be added the sensor says so and stays off the network. A network marked Public is reported with a warning.
+- **Self-test.** At start and every five minutes SpiderRed asks its own address for `spiderred-check.invalid` (a reserved name, RFC 6761, that no website uses). Any answer means the sensor works. These lookups are never counted.
+- **What is kept.** Counts, nothing else.
+  - Per hour and per day: lookups per device and website name. Per minute, at most 500 pairs of device and name; further pairs only count in the total. Reverse lookups (`*.arpa`), names without a dot and the self-test are not named.
+  - Per minute, hour and day: how long the sensor ran and how many lookups it passed, so "not measured" is never shown as "no lookups".
+  - Not kept: the time of a single lookup, the addresses that came back, which record type was asked, or anything from the answer.
+  - Names are never logged. Logs hold counts only.
+  - The rows follow the retention of ADR-022, are written with the same transaction, and **Delete history** removes them. A device is the one the live device list matches to the address that asked. An address that is no device only counts in the total.
+- **Honest limits, shown as coverage.** SpiderRed says which online devices asked in the last 24 hours and which did not. A device that did not ask may use its own name server, may not have renewed its address since the router was changed, or sends lookups encrypted. A device that looks up a known encrypted-lookup name (a hand-written list, `crates/core/data/encrypted_dns.tsv`) is listed separately. An IPv6 name server on the PC is reported, because devices may ask it and skip the sensor. SpiderRed never claims to see everything.
+- **No keep-awake.** The sensor does not stop Windows from sleeping. A power request would change how the PC behaves in a way people do not expect, and it is the opposite of "observe, do not change". Instead the health page warns when the PC has a battery or sleeps by itself, and says that devices use the backup name server while the PC sleeps. The wizard asks for a backup (the router) to be set next to this PC.
+- **No new crate.** The relay is written by hand on `tokio` sockets over the DNS reader of ADR-015 and the `windows` crate features that are needed (firewall, power status). `hickory` was considered and left out: it re-resolves and rebuilds answers instead of relaying them, and it brings a large tree for a small job.
+- **Where the code lives.** Rules and counting are pure and live in `spiderred-core` (`dns_sensor`, `lan::dns`). Opening the sockets, the firewall rules and the power facts live in `spiderred-winnet/src/ffi/` behind `NetSource` (ADR-012). The relay task lives in `spiderred-server` and receives sockets from the source, so it can be tested on loopback with a fake upstream.
+
+**Consequences.**
+
+- While the sensor is on, the PC must stay on and awake for devices to use it. If it sleeps, they wait a few seconds and use the backup. The README says so, and the wizard asks for a backup.
+- This is the most private data SpiderRed holds: which websites each device looked up. The page and the README tell people to let the household know, and the data is metadata only (ground rule 4).
+- Port 53 may be taken (Windows Internet Connection Sharing, a hotspot, a virtual machine network). Then the sensor cannot start and says why.
+- The router's own settings are the only way to send devices here. Many ISP routers lock this. The wizard says that this is common, and offers setting the name server on one device instead.
+- The relay adds one hop to a lookup. On a home network that is a millisecond, and a lookup is rare compared with the traffic it starts.
+- Elevated, on a real network, the sensor has not been run end to end by the author. The rules, the relay and the sockets on loopback are tested.

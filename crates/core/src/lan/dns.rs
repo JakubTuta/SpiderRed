@@ -239,6 +239,102 @@ pub fn parse_message(bytes: &[u8]) -> Option<Message> {
     })
 }
 
+/// The fixed 12-byte start of a DNS message (RFC 1035, section 4.1.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Header {
+    /// Query id.
+    pub id: u16,
+    /// This is an answer, not a question.
+    pub is_response: bool,
+    /// The kind of query. 0 is a standard query.
+    pub opcode: u8,
+    /// The answer did not fit and was cut. The asker should try again over TCP.
+    pub truncated: bool,
+    /// The asker wants the server to look the name up for it.
+    pub recursion_desired: bool,
+    /// The answer code. 0 is no error, 2 is a server failure.
+    pub rcode: u8,
+    /// How many questions follow.
+    pub question_count: u16,
+}
+
+/// Reads the header. `None` when the message is shorter than 12 bytes.
+pub fn parse_header(bytes: &[u8]) -> Option<Header> {
+    if bytes.len() < HEADER_LEN {
+        return None;
+    }
+    let flags = u16_at(bytes, 2)?;
+    Some(Header {
+        id: u16_at(bytes, 0)?,
+        is_response: flags & 0x8000 != 0,
+        opcode: u8::try_from((flags >> 11) & 0x0F).ok()?,
+        truncated: flags & 0x0200 != 0,
+        recursion_desired: flags & 0x0100 != 0,
+        rcode: u8::try_from(flags & 0x000F).ok()?,
+        question_count: u16_at(bytes, 4)?,
+    })
+}
+
+/// The bytes of the first question (name, type and class), exactly as they are on the wire.
+///
+/// `None` when there is no question, when the name is compressed (a first question never is) or
+/// when the message is cut off. Comparing these bytes tells whether an answer belongs to a query.
+pub fn first_question(bytes: &[u8]) -> Option<&[u8]> {
+    if parse_header(bytes)?.question_count == 0 {
+        return None;
+    }
+    let mut at = HEADER_LEN;
+    loop {
+        let length = *bytes.get(at)?;
+        if length == 0 {
+            at = at.checked_add(1)?;
+            break;
+        }
+        if length & 0xC0 != 0 {
+            return None;
+        }
+        at = at.checked_add(1 + usize::from(length))?;
+        if at - HEADER_LEN > MAX_NAME_BYTES {
+            return None;
+        }
+    }
+    bytes.get(HEADER_LEN..at.checked_add(4)?)
+}
+
+/// Replaces the query id in place. `false` when the message is shorter than 2 bytes.
+pub fn set_id(bytes: &mut [u8], id: u16) -> bool {
+    match bytes.get_mut(..2) {
+        Some(start) => {
+            start.copy_from_slice(&id.to_be_bytes());
+            true
+        }
+        None => false,
+    }
+}
+
+/// The answer "I could not do this" (RCODE 2) to a query: the same id, the question repeated,
+/// no records. The asker then tries its backup name server instead of waiting.
+///
+/// `None` when `query` is not a query with exactly one plain question.
+pub fn servfail_for(query: &[u8]) -> Option<Vec<u8>> {
+    let header = parse_header(query)?;
+    if header.is_response || header.question_count != 1 {
+        return None;
+    }
+    let question = first_question(query)?;
+    let mut flags = 0x8000 | (u16::from(header.opcode) << 11) | 0x0080 | 2;
+    if header.recursion_desired {
+        flags |= 0x0100;
+    }
+    let mut answer = Vec::with_capacity(HEADER_LEN + question.len());
+    answer.extend_from_slice(&header.id.to_be_bytes());
+    answer.extend_from_slice(&flags.to_be_bytes());
+    answer.extend_from_slice(&1u16.to_be_bytes());
+    answer.extend_from_slice(&[0; 6]);
+    answer.extend_from_slice(question);
+    Some(answer)
+}
+
 fn read_record(bytes: &[u8], position: usize) -> Option<(Record, usize)> {
     let (name, next) = read_name(bytes, position)?;
     let kind = u16_at(bytes, next)?;
@@ -536,5 +632,75 @@ mod tests {
         assert!(!name.is("_tcp.local"));
         assert!(name.is("X._tcp.LOCAL"));
         assert_eq!(name.parent().text(), "_Tcp.Local");
+    }
+
+    /// A standard query for `name` with recursion desired.
+    fn query(id: u16, name: &str) -> Vec<u8> {
+        let mut packet = build_query(id, name, QueryType::A, false).unwrap();
+        packet[2] = 0x01; // recursion desired
+        packet
+    }
+
+    #[test]
+    fn reads_the_header_flags() {
+        let header = parse_header(&[0x12, 0x34, 0x83, 0x82, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
+        assert_eq!(header.id, 0x1234);
+        assert!(header.is_response);
+        assert_eq!(header.opcode, 0);
+        assert!(header.truncated);
+        assert!(header.recursion_desired);
+        assert_eq!(header.rcode, 2);
+        assert_eq!(header.question_count, 1);
+        assert!(parse_header(&[0; 11]).is_none());
+    }
+
+    #[test]
+    fn finds_the_first_question_as_it_is_on_the_wire() {
+        let packet = query(9, "www.example.com");
+        let question = first_question(&packet).unwrap();
+        let mut expected = wire_name("www.example.com");
+        expected.extend_from_slice(&[0, 1, 0, 1]);
+        assert_eq!(question, expected.as_slice());
+    }
+
+    #[test]
+    fn refuses_a_first_question_that_is_compressed_or_cut_off() {
+        let mut packet = query(9, "example.com");
+        packet[HEADER_LEN] = 0xC0;
+        assert!(first_question(&packet).is_none());
+        let packet = query(9, "example.com");
+        assert!(first_question(&packet[..packet.len() - 1]).is_none());
+        assert!(first_question(&[0; HEADER_LEN]).is_none(), "no question");
+    }
+
+    #[test]
+    fn swaps_the_query_id() {
+        let mut packet = query(1, "example.com");
+        assert!(set_id(&mut packet, 0xBEEF));
+        assert_eq!(parse_header(&packet).unwrap().id, 0xBEEF);
+        assert!(!set_id(&mut [0], 1));
+    }
+
+    #[test]
+    fn answers_a_query_with_a_server_failure() {
+        let packet = query(0x4242, "example.com");
+        let answer = servfail_for(&packet).unwrap();
+        let header = parse_header(&answer).unwrap();
+        assert_eq!(header.id, 0x4242);
+        assert!(header.is_response);
+        assert!(header.recursion_desired);
+        assert_eq!(header.rcode, 2);
+        assert_eq!(first_question(&answer), first_question(&packet));
+        let message = parse_message(&answer).unwrap();
+        assert!(message.records.is_empty());
+    }
+
+    #[test]
+    fn does_not_answer_what_is_not_a_plain_query() {
+        let packet = query(1, "example.com");
+        let answer = servfail_for(&packet).unwrap();
+        assert!(servfail_for(&answer).is_none(), "an answer is not a query");
+        assert!(servfail_for(&packet[..HEADER_LEN]).is_none(), "no question");
+        assert!(servfail_for(&[1, 2, 3]).is_none());
     }
 }

@@ -100,9 +100,9 @@ Not yet seen on a real PC: the Monday notification with the desktop app in the t
 
 ### M5: DNS sensor, opt-in and advanced (3–4 weeks)
 
-- [ ] DNS forwarder (`hickory`), log-only
+- [ ] DNS forwarder, log-only: a hand-written relay, no `hickory` (ADR-027)
 - [ ] Router-compatibility wizard (can the router hand out a custom DNS?)
-- [ ] Safety rails: fail open, secondary DNS, keep-awake, health page
+- [ ] Safety rails: fail open, backup name server, a warning when the PC sleeps (no keep-awake, ADR-027), health page
 - [ ] Coverage indicator (IPv6 RA, hardcoded DNS, DoH/DoT bypass)
 
 ### M6: Ship (3–5 weeks)

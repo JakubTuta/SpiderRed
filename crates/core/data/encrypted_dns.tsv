@@ -1,0 +1,21 @@
+# Names of public name servers that offer encrypted lookups (DNS over HTTPS or TLS), ADR-027.
+# A device that looks one of these up may be sending its lookups around the SpiderRed sensor.
+# Format: one name, lower case. A name matches when it is the name itself or ends with a dot and the name.
+# Written by hand. Never downloaded.
+dns.google
+dns.google.com
+cloudflare-dns.com
+one.one.one.one
+mozilla.cloudflare-dns.com
+dns.quad9.net
+dns11.quad9.net
+doh.opendns.com
+dns.nextdns.io
+dns.adguard-dns.com
+dns.adguard.com
+doh.cleanbrowsing.org
+dns.controld.com
+doh.dns.sb
+use-application-dns.net
+mask.icloud.com
+mask-h2.icloud.com
