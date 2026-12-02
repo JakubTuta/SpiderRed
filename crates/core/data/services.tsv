@@ -40,3 +40,80 @@ cloudfront	cdn	Amazon	Amazon CloudFront	A delivery network from Amazon. Many web
 amazon-web-services	cloud	Amazon	Amazon Web Services	Computers that Amazon rents out to companies. Many apps and websites run on them.
 microsoft-azure	cloud	Microsoft	Microsoft Azure	Computers that Microsoft rents out to companies. Many apps and websites run on them.
 zoom	chat	Zoom	Zoom	Video calls and meetings.
+brave-browser	browser	Brave Software	Brave	A web browser that blocks many ads by default. It opens websites and plays videos.
+opera	browser	Opera	Opera	A web browser. It opens websites and plays videos.
+mozilla-thunderbird	office	Mozilla	Mozilla Thunderbird	A program for reading and sending email.
+microsoft-outlook	office	Microsoft	Microsoft Outlook	A program for email and calendars.
+microsoft-office	office	Microsoft	Microsoft Office	Word, Excel, PowerPoint and other office programs. They may connect to save files online or to check a license.
+office-update	updates	Microsoft	Microsoft Office updates	Keeps Microsoft Office up to date. It downloads new versions in the background.
+microsoft-store	windows	Microsoft	Microsoft Store	The Windows shop for apps and games. It also updates the apps you got there.
+windows-diagnostics	windows	Microsoft	Windows diagnostics	Windows sends Microsoft some information about how your PC runs. You can limit this in Windows settings, under Privacy.
+file-explorer	windows	Microsoft	Windows File Explorer	The program that shows your folders and files. It can also open shared folders on your network.
+phone-link	windows	Microsoft	Phone Link	Connects your phone to your PC, so you can see messages and photos on the PC.
+bing	search	Microsoft	Bing	The search engine from Microsoft.
+skype	chat	Microsoft	Skype	Video calls and chat.
+google-drive	cloudStorage	Google	Google Drive	Keeps copies of your files online, so you can reach them from other devices. It syncs in the background.
+dropbox	cloudStorage	Dropbox	Dropbox	Keeps copies of your files online, so you can reach them from other devices. It syncs in the background.
+google-update	updates	Google	Google Update	Keeps Google programs, such as Chrome, up to date. It checks for new versions in the background.
+google-cloud	cloud	Google	Google Cloud	Computers that Google rents out to companies. Many apps and websites run on them.
+nvidia	devices	NVIDIA	NVIDIA	Software for NVIDIA graphics cards. It can check for new drivers and download them.
+amd	devices	AMD	AMD	Software for AMD graphics cards and processors. It can check for new drivers.
+intel	devices	Intel	Intel	Software and drivers for Intel parts in your PC. It can check for new drivers.
+logitech	devices	Logitech	Logitech	Software for Logitech mice, keyboards and cameras.
+samsung-services	devices	Samsung	Samsung services	Services for Samsung phones and TVs, such as updates and apps.
+roku	devices	Roku	Roku	Services for Roku streaming devices and TVs.
+sonos	devices	Sonos	Sonos	Services for Sonos speakers, such as music apps and updates.
+tp-link	devices	TP-Link	TP-Link	Services for TP-Link routers, plugs and cameras.
+philips-hue	devices	Signify	Philips Hue	Services for Philips Hue smart lights.
+tuya-smart	devices	Tuya	Tuya Smart	The service behind many smart plugs and bulbs. They contact it so you can control them from a phone app.
+epic-games	games	Epic Games	Epic Games	A store and launcher for PC games, and the maker of Fortnite.
+ea-app	games	Electronic Arts	EA app	A store and launcher for games from Electronic Arts.
+ubisoft-connect	games	Ubisoft	Ubisoft Connect	A store and launcher for games from Ubisoft.
+battle-net	games	Blizzard	Battle.net	A store and launcher for games from Blizzard.
+riot-games	games	Riot Games	Riot Games	The launcher and services for games like League of Legends and VALORANT.
+roblox	games	Roblox	Roblox	A platform where people play and make games online.
+minecraft	games	Mojang Studios	Minecraft	A building game. It connects to servers and downloads game files.
+twitch	streaming	Twitch	Twitch	A site for watching people play games live.
+vlc	streaming	VideoLAN	VLC media player	A program that plays music and videos. It can also play streams from the internet.
+plex	streaming	Plex	Plex	Streams your own films and music to devices at home. It also talks to Plex servers online.
+obs-studio	streaming	OBS Project	OBS Studio	A program for recording video and for live streaming.
+disney-plus	streaming	Disney	Disney+	Streams films and series.
+tiktok	social	TikTok	TikTok	A social network for short videos.
+x-twitter	social	X Corp	X (Twitter)	A social network for short posts.
+reddit	social	Reddit	Reddit	A site with many communities where people talk and share.
+telegram	chat	Telegram	Telegram	A chat app for messages, calls and files.
+signal	chat	Signal Foundation	Signal	A chat app that focuses on privacy.
+slack	chat	Slack	Slack	A chat app for teams at work.
+cisco-webex	chat	Cisco	Webex	Video calls and meetings.
+visual-studio-code	developer	Microsoft	Visual Studio Code	A program for writing code. It also checks for updates and extensions.
+github	developer	GitHub	GitHub	A site where people store and share code.
+git	developer	Git	Git	A tool that keeps versions of code and shares them with others.
+nodejs	developer	OpenJS Foundation	Node.js	A tool that runs programs written in JavaScript.
+npm	developer	npm	npm	A store of code that developers download for their projects.
+bun	developer	Oven	Bun	A tool for building web apps with JavaScript.
+rust-tools	developer	Rust Project	Rust tools	Tools for writing programs in Rust. They download packages and updates.
+python	developer	Python Software Foundation	Python	A programming language. Python programs and tools may download packages.
+docker	developer	Docker	Docker	A tool that runs programs in separate boxes called containers.
+jetbrains	developer	JetBrains	JetBrains	Tools for writing code, such as IntelliJ IDEA and PyCharm.
+postman	developer	Postman	Postman	A tool for testing web services.
+claude	other	Anthropic	Claude	An AI assistant from Anthropic.
+chatgpt	other	OpenAI	ChatGPT	An AI chat assistant.
+wikipedia	other	Wikimedia Foundation	Wikipedia	A free online encyclopedia.
+adobe	office	Adobe	Adobe Creative Cloud	Adobe programs for photos, video, design and PDF files. They check licenses and download updates.
+avast	security	Avast	Avast	Antivirus software. It checks your PC and downloads updates for its protection.
+malwarebytes	security	Malwarebytes	Malwarebytes	Antivirus software. It checks your PC and downloads updates for its protection.
+bitdefender	security	Bitdefender	Bitdefender	Antivirus software. It checks your PC and downloads updates for its protection.
+kaspersky	security	Kaspersky	Kaspersky	Antivirus software. It checks your PC and downloads updates for its protection.
+eset	security	ESET	ESET	Antivirus software. It checks your PC and downloads updates for its protection.
+nordvpn	security	Nord Security	NordVPN	A VPN program. It sends your internet traffic through a server run by the VPN company.
+expressvpn	security	Express VPN	ExpressVPN	A VPN program. It sends your internet traffic through a server run by the VPN company.
+protonvpn	security	Proton	Proton VPN	A VPN program. It sends your internet traffic through a server run by the VPN company.
+teamviewer	other	TeamViewer	TeamViewer	Lets a person see and control a PC from far away, for help or for work.
+anydesk	other	AnyDesk	AnyDesk	Lets a person see and control a PC from far away, for help or for work.
+torrent-client	other		Torrent program	A program that downloads files from many people at once. It can use a lot of data.
+internet-time	other	NTP Pool Project	Internet time servers	Computers that tell other computers the exact time. Many devices ask them to keep their clocks right.
+certificate-checks	security		Certificate checks	Programs ask these servers if the security certificate of a website is still good. This happens in the background and is normal.
+ad-networks	ads		Ad networks	Services that show ads on many websites.
+web-statistics	ads		Website statistics	Services that count and study the visitors of websites.
+shared-code	cdn		Shared code and fonts	Websites load common code and fonts from these servers, so they do not have to keep their own copy.
+delivery-networks	cdn		Delivery network	A delivery network. Many websites use it to load faster.
