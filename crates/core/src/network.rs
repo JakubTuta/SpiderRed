@@ -50,6 +50,8 @@ pub fn network_summary(
         online_device_count,
         searching,
         last_search_at,
+        home_traffic: discovery.home_traffic,
+        router_shares_traffic: discovery.router_shares_traffic,
     }
 }
 
@@ -93,7 +95,7 @@ mod tests {
     use jiff::Timestamp;
 
     use super::*;
-    use crate::api::AdapterKind;
+    use crate::api::{AdapterKind, HomeTraffic};
     use crate::model::MacAddress;
 
     fn net() -> RawNetwork {
@@ -138,12 +140,34 @@ mod tests {
         let status = DiscoveryStatus {
             searching: true,
             last_search_at: Some(ended),
+            ..DiscoveryStatus::default()
         };
         for net in [Some(net()), None] {
             let summary = network_summary(net.as_ref(), &[], &status);
             assert!(summary.searching);
             assert_eq!(summary.last_search_at, Some(ended));
         }
+    }
+
+    #[test]
+    fn reports_whole_home_traffic_while_connected() {
+        let measured = HomeTraffic {
+            download_bytes_per_sec: 2_300_000,
+            upload_bytes_per_sec: 120_000,
+            measured_at: Timestamp::from_second(42).unwrap(),
+        };
+        let status = DiscoveryStatus {
+            router_shares_traffic: Some(true),
+            home_traffic: Some(measured),
+            ..DiscoveryStatus::default()
+        };
+        let summary = network_summary(Some(&net()), &[], &status);
+        assert_eq!(summary.home_traffic, Some(measured));
+        assert_eq!(summary.router_shares_traffic, Some(true));
+
+        let offline = network_summary(None, &[], &status);
+        assert_eq!(offline.home_traffic, None, "no network, no traffic");
+        assert_eq!(offline.router_shares_traffic, None);
     }
 
     #[test]

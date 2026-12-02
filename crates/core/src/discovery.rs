@@ -6,6 +6,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
 
 use jiff::Timestamp;
 
+use crate::api::HomeTraffic;
 use crate::model::{IpScope, ip_scope};
 use crate::net_source::RawNetwork;
 
@@ -23,6 +24,10 @@ pub struct DiscoveryStatus {
     pub searching: bool,
     /// When the last sweep ended, if one has.
     pub last_search_at: Option<Timestamp>,
+    /// Whether the router shares its byte counters. `None` until known.
+    pub router_shares_traffic: Option<bool>,
+    /// The latest whole-home speed, if one was measured.
+    pub home_traffic: Option<HomeTraffic>,
 }
 
 /// The addresses a sweep asks: every host address in this PC's own private IPv4 subnet, except

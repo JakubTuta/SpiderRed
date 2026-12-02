@@ -1,7 +1,8 @@
 //! UPnP device descriptions: the XML file a device offers about itself.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 
+use super::http::{HttpUrl, parse_http_url, resolve, soap_request};
 use super::names::clean_name;
 use super::xml::{blocks, first_text};
 use crate::discovery::{DeviceHint, HintSource};
@@ -55,6 +56,92 @@ pub fn parse_description(xml: &str) -> Option<Description> {
         || description.model_name.is_some()
         || description.device_type.is_some();
     says_something.then_some(description)
+}
+
+/// The start of the service type that counts the bytes crossing the internet link.
+const WAN_SERVICE_PREFIX: &str = "urn:schemas-upnp-org:service:WANCommonInterfaceConfig:";
+
+/// Where to ask a router for its byte counters.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct WanEndpoint {
+    /// The control address. Its host is always the router itself.
+    pub url: HttpUrl,
+    /// The service type, for example `urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1`.
+    pub service_type: String,
+}
+
+/// Finds the byte-counter service in the router's description.
+///
+/// `location` is the address the description came from. `None` when the router has no such
+/// service, or when its control address does not lead to `gateway` itself (ADR-017).
+pub fn wan_endpoint(
+    description: &Description,
+    location: &HttpUrl,
+    gateway: Ipv4Addr,
+) -> Option<WanEndpoint> {
+    let base = description
+        .base_url
+        .as_deref()
+        .and_then(parse_http_url)
+        .unwrap_or_else(|| location.clone());
+    description.services.iter().find_map(|service| {
+        let is_wan = service.service_type.starts_with(WAN_SERVICE_PREFIX)
+            && service
+                .service_type
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '.' | '-' | '_'));
+        let url = resolve(&base, &service.control_url).filter(|url| url.host == gateway)?;
+        is_wan.then(|| WanEndpoint {
+            url,
+            service_type: service.service_type.clone(),
+        })
+    })
+}
+
+/// A byte counter of the router.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Counter {
+    /// Bytes received from the internet.
+    Received,
+    /// Bytes sent to the internet.
+    Sent,
+}
+
+impl Counter {
+    const fn action(self) -> &'static str {
+        match self {
+            Self::Received => "GetTotalBytesReceived",
+            Self::Sent => "GetTotalBytesSent",
+        }
+    }
+
+    const fn result(self) -> &'static str {
+        match self {
+            Self::Received => "NewTotalBytesReceived",
+            Self::Sent => "NewTotalBytesSent",
+        }
+    }
+}
+
+/// The request that reads one counter.
+pub fn counter_request(endpoint: &WanEndpoint, counter: Counter) -> Vec<u8> {
+    let action = counter.action();
+    let service = &endpoint.service_type;
+    let body = format!(
+        "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" \
+         s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>\
+         <u:{action} xmlns:u=\"{service}\"/></s:Body></s:Envelope>"
+    );
+    soap_request(&endpoint.url, &format!("{service}#{action}"), &body)
+}
+
+/// The counter value in the router's answer. `None` when the answer is not a success or has no
+/// number.
+pub fn parse_counter(response: &super::http::Response, counter: Counter) -> Option<u64> {
+    if response.status != 200 {
+        return None;
+    }
+    first_text(&response.text(), counter.result())?.parse().ok()
 }
 
 /// `MediaRenderer` for `urn:schemas-upnp-org:device:MediaRenderer:1`.
@@ -180,6 +267,116 @@ mod tests {
         assert_eq!(hint.name.as_deref(), Some("Kitchen"));
         assert_eq!(hint.model, None);
         assert!(hint.services.is_empty(), "not a standard device type");
+    }
+
+    fn gateway() -> Ipv4Addr {
+        Ipv4Addr::new(192, 168, 1, 1)
+    }
+
+    fn location() -> HttpUrl {
+        parse_http_url("http://192.168.1.1:5000/rootDesc.xml").unwrap()
+    }
+
+    #[test]
+    fn finds_the_byte_counter_service_of_the_router() {
+        let description = parse_description(ROUTER).unwrap();
+        let endpoint = wan_endpoint(&description, &location(), gateway()).unwrap();
+        assert_eq!(endpoint.url.host, gateway());
+        assert_eq!(endpoint.url.port, 5000);
+        assert_eq!(endpoint.url.path, "/ctl/CmnIfCfg");
+        assert!(
+            endpoint
+                .service_type
+                .ends_with("WANCommonInterfaceConfig:1")
+        );
+    }
+
+    #[test]
+    fn refuses_a_control_address_that_leads_somewhere_else() {
+        let elsewhere = ROUTER.replace("/ctl/CmnIfCfg", "http://192.168.1.77:80/ctl");
+        let description = parse_description(&elsewhere).unwrap();
+        assert_eq!(wan_endpoint(&description, &location(), gateway()), None);
+
+        let public = ROUTER.replace("/ctl/CmnIfCfg", "http://8.8.8.8/ctl");
+        let description = parse_description(&public).unwrap();
+        assert_eq!(wan_endpoint(&description, &location(), gateway()), None);
+
+        let other_router = parse_description(ROUTER).unwrap();
+        assert_eq!(
+            wan_endpoint(&other_router, &location(), Ipv4Addr::new(192, 168, 1, 2)),
+            None,
+            "the description must belong to the gateway"
+        );
+    }
+
+    #[test]
+    fn finds_nothing_when_the_router_has_no_counter_service() {
+        let description = parse_description(
+            "<root><device><deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType></device></root>",
+        )
+        .unwrap();
+        assert_eq!(wan_endpoint(&description, &location(), gateway()), None);
+    }
+
+    #[test]
+    fn refuses_a_service_type_with_odd_characters() {
+        let odd = ROUTER.replace(
+            "WANCommonInterfaceConfig:1",
+            "WANCommonInterfaceConfig:1&quot; evil=&quot;x",
+        );
+        let description = parse_description(&odd).unwrap();
+        assert_eq!(wan_endpoint(&description, &location(), gateway()), None);
+    }
+
+    #[test]
+    fn builds_the_counter_request_for_the_router() {
+        let description = parse_description(ROUTER).unwrap();
+        let endpoint = wan_endpoint(&description, &location(), gateway()).unwrap();
+        let request = String::from_utf8(counter_request(&endpoint, Counter::Received)).unwrap();
+        assert!(request.starts_with("POST /ctl/CmnIfCfg HTTP/1.1\r\n"));
+        assert!(request.contains("Host: 192.168.1.1:5000\r\n"));
+        assert!(request.contains(
+            "SOAPAction: \"urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1#GetTotalBytesReceived\""
+        ));
+        assert!(request.contains("<u:GetTotalBytesReceived xmlns:u=\"urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1\"/>"));
+        let sent = String::from_utf8(counter_request(&endpoint, Counter::Sent)).unwrap();
+        assert!(sent.contains("#GetTotalBytesSent\""));
+    }
+
+    fn answer(status: u16, body: &str) -> super::super::http::Response {
+        super::super::http::Response {
+            status,
+            body: body.as_bytes().to_vec(),
+        }
+    }
+
+    #[test]
+    fn reads_a_counter_from_the_answer() {
+        let body = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"x\"><s:Body>\
+            <u:GetTotalBytesReceivedResponse xmlns:u=\"y\"><NewTotalBytesReceived>1234567</NewTotalBytesReceived>\
+            </u:GetTotalBytesReceivedResponse></s:Body></s:Envelope>";
+        assert_eq!(
+            parse_counter(&answer(200, body), Counter::Received),
+            Some(1_234_567)
+        );
+        assert_eq!(
+            parse_counter(&answer(200, body), Counter::Sent),
+            None,
+            "the other counter"
+        );
+    }
+
+    #[test]
+    fn refuses_a_counter_answer_that_is_not_a_number_or_not_a_success() {
+        let fault = "<s:Envelope><s:Body><s:Fault><faultstring>UPnPError</faultstring></s:Fault></s:Body></s:Envelope>";
+        assert_eq!(parse_counter(&answer(500, fault), Counter::Received), None);
+        let text = "<r><NewTotalBytesReceived>lots</NewTotalBytesReceived></r>";
+        assert_eq!(parse_counter(&answer(200, text), Counter::Received), None);
+        let negative = "<r><NewTotalBytesReceived>-5</NewTotalBytesReceived></r>";
+        assert_eq!(
+            parse_counter(&answer(200, negative), Counter::Received),
+            None
+        );
     }
 
     #[test]

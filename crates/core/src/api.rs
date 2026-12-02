@@ -35,6 +35,19 @@ pub enum AdapterKind {
     Other,
 }
 
+/// How fast the whole home uses its internet link, read from the router.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HomeTraffic {
+    /// Bytes per second coming in from the internet.
+    pub download_bytes_per_sec: u64,
+    /// Bytes per second going out to the internet.
+    pub upload_bytes_per_sec: u64,
+    /// When the speed was measured.
+    pub measured_at: Timestamp,
+}
+
 /// Answer of `GET /api/v1/network`: the network this PC is on right now.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -64,6 +77,11 @@ pub struct NetworkSummary {
     pub searching: bool,
     /// When the last search ended. `None` if none has finished since SpiderRed started.
     pub last_search_at: Option<Timestamp>,
+    /// How fast the whole home uses the internet. `None` until measured, and while search is off.
+    pub home_traffic: Option<HomeTraffic>,
+    /// Whether the router shares its byte counters: `true` yes, `false` no, `None` not checked
+    /// yet (or search is off).
+    pub router_shares_traffic: Option<bool>,
 }
 
 /// Answer of `GET /api/v1/settings`.
