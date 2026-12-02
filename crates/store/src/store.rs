@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use jiff::Timestamp;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
 use spiderred_core::api::{Settings, UpdateSettingsRequest};
 use spiderred_core::devices::{Sighting, StoredDetail, StoredDevice, StoredIp};
@@ -21,8 +21,20 @@ const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0002_settings.sql")),
     M::up(include_str!("../migrations/0003_device_details.sql")),
     M::up(include_str!("../migrations/0004_notify_setting.sql")),
+    M::up(include_str!("../migrations/0005_device_merge.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
+
+/// What came of asking to merge two devices.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MergeOutcome {
+    /// The second device is now part of the first. This is the first device as it is now.
+    Merged(Box<StoredDevice>),
+    /// One of the two devices does not exist.
+    UnknownDevice,
+    /// Both exist, but they are the same device or one was merged into another before.
+    NotMergeable,
+}
 
 /// The device database. Cheap to share: wrap in an `Arc`.
 pub struct Store {
@@ -91,8 +103,9 @@ impl Store {
             if added == 1 {
                 inserted.push(sighting.mac);
             }
+            // A device that was merged into another is saved under the other one.
             let device_id: i64 = transaction
-                .prepare_cached("SELECT id FROM devices WHERE mac = ?1")?
+                .prepare_cached("SELECT COALESCE(merged_into, id) FROM devices WHERE mac = ?1")?
                 .query_row([&mac], |row| row.get(0))?;
 
             if sighting.confirmed {
@@ -144,7 +157,7 @@ impl Store {
         let transaction = connection.transaction()?;
         for (mac, hint) in hints {
             let device_id: Option<i64> = transaction
-                .prepare_cached("SELECT id FROM devices WHERE mac = ?1")?
+                .prepare_cached("SELECT COALESCE(merged_into, id) FROM devices WHERE mac = ?1")?
                 .query_row([mac.to_string()], |row| row.get(0))
                 .map(Some)
                 .or_else(|error| match error {
@@ -193,6 +206,98 @@ impl Store {
         read_devices(&connection, None)
     }
 
+    /// Makes `other` part of `keep`: its addresses, details and services move over, and its
+    /// hardware address (and every address merged into it before) now belongs to `keep`.
+    ///
+    /// The kept device keeps its own name, or takes the other one's if it has none. It starts
+    /// at the earlier first sighting and ends at the later last one. Everything happens in one
+    /// transaction. There is no way back yet.
+    pub fn merge_devices(
+        &self,
+        keep: DeviceId,
+        other: DeviceId,
+    ) -> Result<MergeOutcome, StoreError> {
+        let mut connection = self.connection();
+        {
+            let transaction = connection.transaction()?;
+            let read = |id: DeviceId| -> Result<Option<MergeRow>, rusqlite::Error> {
+                transaction
+                    .query_row(
+                        "SELECT merged_into IS NOT NULL, user_name, first_seen_ms, last_seen_ms \
+                         FROM devices WHERE id = ?1",
+                        [id.0],
+                        |row| {
+                            Ok(MergeRow {
+                                merged: row.get(0)?,
+                                user_name: row.get(1)?,
+                                first_seen_ms: row.get(2)?,
+                                last_seen_ms: row.get(3)?,
+                            })
+                        },
+                    )
+                    .optional()
+            };
+            let (Some(kept), Some(absorbed)) = (read(keep)?, read(other)?) else {
+                return Ok(MergeOutcome::UnknownDevice);
+            };
+            if keep == other || kept.merged || absorbed.merged {
+                return Ok(MergeOutcome::NotMergeable);
+            }
+
+            transaction.execute(
+                "INSERT INTO device_ips (device_id, ip, last_seen_ms) \
+                 SELECT ?1, ip, last_seen_ms FROM device_ips WHERE device_id = ?2 \
+                 ON CONFLICT (device_id, ip) DO UPDATE SET \
+                 last_seen_ms = MAX(last_seen_ms, excluded.last_seen_ms)",
+                params![keep.0, other.0],
+            )?;
+            transaction.execute("DELETE FROM device_ips WHERE device_id = ?1", [other.0])?;
+            // What the kept device already says about itself wins over what the other says.
+            transaction.execute(
+                "INSERT OR IGNORE INTO device_details (device_id, source, name, model, seen_ms) \
+                 SELECT ?1, source, name, model, seen_ms FROM device_details WHERE device_id = ?2",
+                params![keep.0, other.0],
+            )?;
+            transaction.execute("DELETE FROM device_details WHERE device_id = ?1", [other.0])?;
+            transaction.execute(
+                "INSERT INTO device_services (device_id, service, seen_ms) \
+                 SELECT ?1, service, seen_ms FROM device_services WHERE device_id = ?2 \
+                 ON CONFLICT (device_id, service) DO UPDATE SET \
+                 seen_ms = MAX(seen_ms, excluded.seen_ms)",
+                params![keep.0, other.0],
+            )?;
+            transaction.execute(
+                "DELETE FROM device_services WHERE device_id = ?1",
+                [other.0],
+            )?;
+
+            transaction.execute(
+                "UPDATE devices SET user_name = ?2, first_seen_ms = ?3, last_seen_ms = ?4 \
+                 WHERE id = ?1",
+                params![
+                    keep.0,
+                    kept.user_name.or(absorbed.user_name),
+                    kept.first_seen_ms.min(absorbed.first_seen_ms),
+                    kept.last_seen_ms.max(absorbed.last_seen_ms),
+                ],
+            )?;
+            transaction.execute(
+                "UPDATE devices SET merged_into = ?1, user_name = NULL WHERE id = ?2",
+                params![keep.0, other.0],
+            )?;
+            // Entries merged into the other one earlier now belong to the kept device.
+            transaction.execute(
+                "UPDATE devices SET merged_into = ?1 WHERE merged_into = ?2",
+                params![keep.0, other.0],
+            )?;
+            transaction.commit()?;
+        }
+        let merged = read_devices(&connection, Some(keep))?.into_iter().next();
+        Ok(merged.map_or(MergeOutcome::UnknownDevice, |device| {
+            MergeOutcome::Merged(Box::new(device))
+        }))
+    }
+
     /// Sets or clears the user's name for a device. `Ok(None)` means no such device.
     pub fn rename_device(
         &self,
@@ -201,7 +306,7 @@ impl Store {
     ) -> Result<Option<StoredDevice>, StoreError> {
         let connection = self.connection();
         let changed = connection.execute(
-            "UPDATE devices SET user_name = ?2 WHERE id = ?1",
+            "UPDATE devices SET user_name = ?2 WHERE id = ?1 AND merged_into IS NULL",
             params![id.0, name.map(DeviceName::as_str)],
         )?;
         if changed == 0 {
@@ -248,6 +353,14 @@ impl Store {
     }
 }
 
+/// The parts of a device row that merging needs.
+struct MergeRow {
+    merged: bool,
+    user_name: Option<String>,
+    first_seen_ms: i64,
+    last_seen_ms: i64,
+}
+
 struct DeviceRow {
     id: i64,
     mac: String,
@@ -264,7 +377,7 @@ fn read_devices(
     let rows: Vec<DeviceRow> = connection
         .prepare_cached(
             "SELECT id, mac, user_name, first_seen_ms, last_seen_ms FROM devices \
-             WHERE (?1 IS NULL OR id = ?1) ORDER BY id",
+             WHERE merged_into IS NULL AND (?1 IS NULL OR id = ?1) ORDER BY id",
         )?
         .query_map([filter], |row| {
             Ok(DeviceRow {
@@ -277,6 +390,57 @@ fn read_devices(
         })?
         .collect::<Result<_, _>>()?;
 
+    let mut other_macs_by_device = read_other_macs(connection, filter)?;
+    let mut ips_by_device = read_ips(connection, filter)?;
+    let mut details_by_device = read_details(connection, filter)?;
+    let mut services_by_device = read_services(connection, filter)?;
+
+    rows.into_iter()
+        .map(|row| {
+            Ok(StoredDevice {
+                id: DeviceId(row.id),
+                mac: row
+                    .mac
+                    .parse::<MacAddress>()
+                    .map_err(|_| StoreError::Corrupt(format!("bad MAC address {:?}", row.mac)))?,
+                other_macs: other_macs_by_device.remove(&row.id).unwrap_or_default(),
+                user_name: row.user_name,
+                first_seen: timestamp(row.first_seen_ms)?,
+                last_seen: timestamp(row.last_seen_ms)?,
+                ips: ips_by_device.remove(&row.id).unwrap_or_default(),
+                details: details_by_device.remove(&row.id).unwrap_or_default(),
+                services: services_by_device.remove(&row.id).unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+fn read_other_macs(
+    connection: &Connection,
+    filter: Option<i64>,
+) -> Result<HashMap<i64, Vec<MacAddress>>, StoreError> {
+    let mut other_macs_by_device: HashMap<i64, Vec<MacAddress>> = HashMap::new();
+    let mut statement = connection.prepare_cached(
+        "SELECT merged_into, mac FROM devices \
+         WHERE merged_into IS NOT NULL AND (?1 IS NULL OR merged_into = ?1) ORDER BY id",
+    )?;
+    let merged_rows = statement.query_map([filter], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+    })?;
+    for merged_row in merged_rows {
+        let (device_id, mac_text) = merged_row?;
+        let mac = mac_text
+            .parse::<MacAddress>()
+            .map_err(|_| StoreError::Corrupt(format!("bad MAC address {mac_text:?}")))?;
+        other_macs_by_device.entry(device_id).or_default().push(mac);
+    }
+    Ok(other_macs_by_device)
+}
+
+fn read_ips(
+    connection: &Connection,
+    filter: Option<i64>,
+) -> Result<HashMap<i64, Vec<StoredIp>>, StoreError> {
     let mut ips_by_device: HashMap<i64, Vec<StoredIp>> = HashMap::new();
     let mut statement = connection.prepare_cached(
         "SELECT device_id, ip, last_seen_ms FROM device_ips \
@@ -299,7 +463,13 @@ fn read_devices(
             last_seen: timestamp(last_seen_ms)?,
         });
     }
+    Ok(ips_by_device)
+}
 
+fn read_details(
+    connection: &Connection,
+    filter: Option<i64>,
+) -> Result<HashMap<i64, Vec<StoredDetail>>, StoreError> {
     let mut details_by_device: HashMap<i64, Vec<StoredDetail>> = HashMap::new();
     let mut statement = connection.prepare_cached(
         "SELECT device_id, source, name, model FROM device_details \
@@ -326,7 +496,13 @@ fn read_devices(
                 model,
             });
     }
+    Ok(details_by_device)
+}
 
+fn read_services(
+    connection: &Connection,
+    filter: Option<i64>,
+) -> Result<HashMap<i64, Vec<String>>, StoreError> {
     let mut services_by_device: HashMap<i64, Vec<String>> = HashMap::new();
     let mut statement = connection.prepare_cached(
         "SELECT device_id, service FROM device_services \
@@ -342,24 +518,7 @@ fn read_devices(
             .or_default()
             .push(service);
     }
-
-    rows.into_iter()
-        .map(|row| {
-            Ok(StoredDevice {
-                id: DeviceId(row.id),
-                mac: row
-                    .mac
-                    .parse::<MacAddress>()
-                    .map_err(|_| StoreError::Corrupt(format!("bad MAC address {:?}", row.mac)))?,
-                user_name: row.user_name,
-                first_seen: timestamp(row.first_seen_ms)?,
-                last_seen: timestamp(row.last_seen_ms)?,
-                ips: ips_by_device.remove(&row.id).unwrap_or_default(),
-                details: details_by_device.remove(&row.id).unwrap_or_default(),
-                services: services_by_device.remove(&row.id).unwrap_or_default(),
-            })
-        })
-        .collect()
+    Ok(services_by_device)
 }
 
 fn timestamp(ms: i64) -> Result<Timestamp, StoreError> {
@@ -635,5 +794,222 @@ mod tests {
             ["_googlecast._tcp"],
             "but its services are"
         );
+    }
+
+    const PHONE_B: MacAddress = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x02]);
+    const PHONE_C: MacAddress = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x03]);
+
+    /// Three devices: the router (id 1) and two phones (ids 2 and 3).
+    fn store_with_two_phones() -> Store {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .record_sightings(
+                &[
+                    sighting(ROUTER, &["192.168.1.1"], true),
+                    sighting(PHONE, &["192.168.1.20"], true),
+                ],
+                ts(1_000),
+            )
+            .unwrap();
+        store
+            .record_sightings(&[sighting(PHONE_B, &["192.168.1.21"], true)], ts(5_000))
+            .unwrap();
+        store
+    }
+
+    fn merged(outcome: MergeOutcome) -> StoredDevice {
+        match outcome {
+            MergeOutcome::Merged(device) => *device,
+            other => panic!("expected a merge, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn merges_two_devices_into_one() {
+        let store = store_with_two_phones();
+        let outcome = store.merge_devices(DeviceId(2), DeviceId(3)).unwrap();
+
+        let device = merged(outcome);
+        assert_eq!(device.id, DeviceId(2));
+        assert_eq!(device.mac, PHONE);
+        assert_eq!(device.other_macs, [PHONE_B]);
+        assert_eq!(device.first_seen, ts(1_000));
+        assert_eq!(device.last_seen, ts(5_000));
+        let mut ips: Vec<String> = device.ips.iter().map(|ip| ip.ip.to_string()).collect();
+        ips.sort();
+        assert_eq!(ips, ["192.168.1.20", "192.168.1.21"]);
+
+        let listed = store.list_devices().unwrap();
+        assert_eq!(listed.len(), 2, "the router and the merged phone");
+        assert!(listed.iter().all(|d| d.id != DeviceId(3)));
+    }
+
+    #[test]
+    fn keeps_the_name_of_the_kept_device_or_takes_the_other_one() {
+        let store = store_with_two_phones();
+        let name = |text: &str| DeviceName::parse(text).unwrap();
+        store
+            .rename_device(DeviceId(3), Some(&name("Anna phone")))
+            .unwrap();
+        let device = merged(store.merge_devices(DeviceId(2), DeviceId(3)).unwrap());
+        assert_eq!(
+            device.user_name.as_deref(),
+            Some("Anna phone"),
+            "taken from the other"
+        );
+
+        let store = store_with_two_phones();
+        store
+            .rename_device(DeviceId(2), Some(&name("Kept")))
+            .unwrap();
+        store
+            .rename_device(DeviceId(3), Some(&name("Dropped")))
+            .unwrap();
+        let device = merged(store.merge_devices(DeviceId(2), DeviceId(3)).unwrap());
+        assert_eq!(device.user_name.as_deref(), Some("Kept"));
+    }
+
+    #[test]
+    fn moves_what_the_other_device_said_about_itself() {
+        let store = store_with_two_phones();
+        let hint = |source, name: &str| DeviceHint {
+            ip: "192.168.1.21".parse().unwrap(),
+            source,
+            name: Some(name.to_owned()),
+            model: None,
+            services: vec!["_ipp._tcp".to_owned()],
+        };
+        store
+            .record_hints(
+                &[
+                    (PHONE, hint(HintSource::Mdns, "Kept name")),
+                    (PHONE_B, hint(HintSource::Mdns, "Other name")),
+                    (PHONE_B, hint(HintSource::Netbios, "OTHER")),
+                ],
+                ts(6_000),
+            )
+            .unwrap();
+
+        let device = merged(store.merge_devices(DeviceId(2), DeviceId(3)).unwrap());
+        let name_of = |source| {
+            device
+                .details
+                .iter()
+                .find(|d| d.source == source)
+                .and_then(|d| d.name.as_deref())
+        };
+        assert_eq!(
+            name_of(HintSource::Mdns),
+            Some("Kept name"),
+            "the kept one wins"
+        );
+        assert_eq!(
+            name_of(HintSource::Netbios),
+            Some("OTHER"),
+            "the rest moves over"
+        );
+        assert_eq!(device.services, ["_ipp._tcp"]);
+    }
+
+    #[test]
+    fn later_sightings_of_the_merged_address_update_the_kept_device() {
+        let store = store_with_two_phones();
+        store.merge_devices(DeviceId(2), DeviceId(3)).unwrap();
+
+        let inserted = store
+            .record_sightings(&[sighting(PHONE_B, &["192.168.1.99"], true)], ts(200_000))
+            .unwrap();
+        assert!(inserted.is_empty(), "not a new device");
+
+        let listed = store.list_devices().unwrap();
+        assert_eq!(listed.len(), 2);
+        let phone = listed.iter().find(|d| d.id == DeviceId(2)).unwrap();
+        assert_eq!(phone.last_seen, ts(200_000));
+        assert!(
+            phone
+                .ips
+                .iter()
+                .any(|ip| ip.ip.to_string() == "192.168.1.99")
+        );
+    }
+
+    #[test]
+    fn hints_for_the_merged_address_land_on_the_kept_device() {
+        let store = store_with_two_phones();
+        store.merge_devices(DeviceId(2), DeviceId(3)).unwrap();
+        store
+            .record_hints(
+                &[(PHONE_B, hint(HintSource::Dns, Some("phone"), None))],
+                ts(7_000),
+            )
+            .unwrap();
+        let phone = store
+            .list_devices()
+            .unwrap()
+            .into_iter()
+            .find(|d| d.id == DeviceId(2))
+            .unwrap();
+        assert_eq!(phone.details.len(), 1);
+    }
+
+    #[test]
+    fn merging_again_moves_everything_to_the_final_device() {
+        let store = store_with_two_phones();
+        store
+            .record_sightings(&[sighting(PHONE_C, &["192.168.1.22"], true)], ts(6_000))
+            .unwrap();
+        store.merge_devices(DeviceId(3), DeviceId(4)).unwrap();
+        let device = merged(store.merge_devices(DeviceId(2), DeviceId(3)).unwrap());
+
+        assert_eq!(
+            device.other_macs.len(),
+            2,
+            "both earlier entries belong to it now"
+        );
+        assert!(device.other_macs.contains(&PHONE_B) && device.other_macs.contains(&PHONE_C));
+        assert_eq!(store.list_devices().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn refuses_to_merge_what_cannot_be_merged() {
+        let store = store_with_two_phones();
+        assert_eq!(
+            store.merge_devices(DeviceId(2), DeviceId(2)).unwrap(),
+            MergeOutcome::NotMergeable
+        );
+        assert_eq!(
+            store.merge_devices(DeviceId(2), DeviceId(99)).unwrap(),
+            MergeOutcome::UnknownDevice
+        );
+        assert_eq!(
+            store.merge_devices(DeviceId(99), DeviceId(2)).unwrap(),
+            MergeOutcome::UnknownDevice
+        );
+        store.merge_devices(DeviceId(2), DeviceId(3)).unwrap();
+        assert_eq!(
+            store.merge_devices(DeviceId(1), DeviceId(3)).unwrap(),
+            MergeOutcome::NotMergeable,
+            "device 3 was merged already"
+        );
+        assert_eq!(
+            store.merge_devices(DeviceId(3), DeviceId(1)).unwrap(),
+            MergeOutcome::NotMergeable
+        );
+    }
+
+    #[test]
+    fn a_failed_merge_changes_nothing() {
+        let store = store_with_two_phones();
+        let before = store.list_devices().unwrap();
+        store.merge_devices(DeviceId(2), DeviceId(99)).unwrap();
+        assert_eq!(store.list_devices().unwrap(), before);
+    }
+
+    #[test]
+    fn a_merged_entry_cannot_be_renamed() {
+        let store = store_with_two_phones();
+        store.merge_devices(DeviceId(2), DeviceId(3)).unwrap();
+        let name = DeviceName::parse("Nope").unwrap();
+        assert_eq!(store.rename_device(DeviceId(3), Some(&name)).unwrap(), None);
     }
 }
