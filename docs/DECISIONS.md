@@ -172,3 +172,22 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 **Decision.** Commit directly to `main`. A commit is made only when `bun run check` passes locally, and it holds one logical change. No feature branches. Pushing is a separate, explicit step.
 
 **Consequences.** `main` can be rolled back with `git revert`. If more people join or a review step is wanted, a new ADR supersedes this one.
+
+---
+
+## ADR-017: LAN HTTP for UPnP
+
+**Status:** Accepted (2026-12-02)
+
+**Context.** ADR-015 allows UDP only. Devices that answer an SSDP search do not describe themselves in the answer: they give a web address (`LOCATION`) of an XML file with their name, maker and model. The router's UPnP service also needs a small web request to report how many bytes crossed the internet link. Both need HTTP over TCP. Ground rule 6 requires an ADR before any new outbound network call.
+
+**Decision.** "Search my network" may open short outbound HTTP/1.1 connections under these limits. This amends ADR-015, which keeps applying to everything else.
+
+- **Destinations.** Only (a) the `LOCATION` address of a device that answered the SSDP search, when the host in the address is the same address that answered and is another device in this PC's own private subnet, and (b) the router's own UPnP control address, when its host is the default gateway. The host must be an IPv4 literal, so no name lookup ever happens. The scheme must be `http`.
+- **Requests.** `GET` for a description. For the router: `POST` of the standard UPnP "get total bytes received/sent" call. Nothing else, and nothing is ever changed on a device.
+- **Limits.** No redirects. At most 64 KB read from any answer. 3 seconds for a whole exchange. At most 4 exchanges at once. A description is kept for 1 hour per address (10 minutes after a failure), so a device is asked about once an hour, not every search.
+- **Sockets.** Outgoing connections only. Nothing accepts connections. Each connection closes after its answer.
+- **One switch.** Same setting as ADR-015: "Search my network", off by default.
+- **Data.** The name, maker, model and device type from the description, and (router only) two byte counters. Nothing leaves the LAN.
+
+**Consequences.** A device with a malicious description can only fill its own name field (cleaned and limited to 64 characters), because the address is checked before the connection and the answer is parsed with fixed limits. Some devices answer slowly or never. Those cost one 3-second wait, at most 4 at a time.
