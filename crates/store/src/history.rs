@@ -8,6 +8,7 @@ use spiderred_core::history::{
     Cutoffs, HistoryBatch, NameKind, PresenceRow, Scope, Totals, UsageRow,
 };
 use spiderred_core::model::DeviceId;
+use spiderred_core::program_files::ProgramFileRow;
 
 use crate::error::StoreError;
 use crate::store::Store;
@@ -89,6 +90,8 @@ impl Store {
                     to_i64(row.sent),
                 ])?;
         }
+
+        save_program_files(&transaction, &batch.program_files)?;
 
         let mut devices: HashMap<DeviceId, Option<i64>> = HashMap::new();
         let upsert_presence = format!(
@@ -227,6 +230,23 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// What the files of programs say about themselves, for the programs in the history.
+    pub fn program_files(&self) -> Result<Vec<ProgramFileRow>, StoreError> {
+        let connection = self.connection();
+        let mut statement = connection.prepare_cached(
+            "SELECT program, description, company, mixed FROM program_files ORDER BY program",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(ProgramFileRow {
+                program: row.get(0)?,
+                description: row.get(1)?,
+                company: row.get(2)?,
+                mixed: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// Deletes the rows that are older than the cutoffs. Returns how many rows went.
     pub fn prune_history(&self, cutoffs: &Cutoffs) -> Result<usize, StoreError> {
         let mut connection = self.connection();
@@ -290,6 +310,7 @@ impl Store {
              DELETE FROM name_history; \
              DELETE FROM presence_history; \
              DELETE FROM history_names; \
+             DELETE FROM program_files; \
              COMMIT;",
         )?;
         connection.execute_batch("VACUUM")?;
@@ -327,9 +348,39 @@ pub(crate) fn move_presence(
     Ok(())
 }
 
+/// Saves what program files say about themselves. A newer row replaces an older one.
+fn save_program_files(
+    connection: &Connection,
+    rows: &[ProgramFileRow],
+) -> Result<(), rusqlite::Error> {
+    for row in rows {
+        connection
+            .prepare_cached(
+                "INSERT INTO program_files (program, description, company, mixed) \
+                 VALUES (?1, ?2, ?3, ?4) \
+                 ON CONFLICT (program) DO UPDATE SET \
+                 description = excluded.description, company = excluded.company, \
+                 mixed = excluded.mixed",
+            )?
+            .execute(params![
+                row.program,
+                row.description,
+                row.company,
+                row.mixed
+            ])?;
+    }
+    Ok(())
+}
+
 fn forget_unused_names(connection: &Connection) -> Result<(), rusqlite::Error> {
     connection.execute(
         "DELETE FROM history_names WHERE id NOT IN (SELECT DISTINCT name_id FROM name_history)",
+        [],
+    )?;
+    // What a file said about a program is only kept while the program is in the history.
+    connection.execute(
+        "DELETE FROM program_files WHERE program NOT IN \
+         (SELECT name FROM history_names WHERE kind = 'program')",
         [],
     )?;
     Ok(())
@@ -733,6 +784,126 @@ mod tests {
         }
         assert_eq!(store.list_devices().unwrap().len(), 2);
         assert_eq!(store.settings().unwrap().history_days, 30);
+    }
+
+    fn file_row(program: &str, description: &str) -> ProgramFileRow {
+        ProgramFileRow {
+            program: program.to_owned(),
+            description: Some(description.to_owned()),
+            company: Some("Example Ltd".to_owned()),
+            mixed: false,
+        }
+    }
+
+    fn batch_with_files(minute: &str, program: &str, files: Vec<ProgramFileRow>) -> HistoryBatch {
+        let mut batch = batch_of(minute, &[pc_use(program, None, 100)], &[]);
+        batch.program_files = files;
+        batch
+    }
+
+    #[test]
+    fn saves_program_files_with_the_history() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&batch_with_files(
+                "2026-12-02T10:05:10Z",
+                "photoviewer",
+                vec![file_row("photoviewer", "Fast Photo Viewer")],
+            ))
+            .unwrap();
+
+        assert_eq!(
+            store.program_files().unwrap(),
+            vec![file_row("photoviewer", "Fast Photo Viewer")]
+        );
+    }
+
+    #[test]
+    fn saves_a_changed_program_file_over_the_old_one() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&batch_with_files(
+                "2026-12-02T10:05:10Z",
+                "setupx",
+                vec![file_row("setupx", "Installer for Alpha")],
+            ))
+            .unwrap();
+        let mixed = ProgramFileRow {
+            program: "setupx".to_owned(),
+            description: None,
+            company: None,
+            mixed: true,
+        };
+        store
+            .record_history(&batch_with_files(
+                "2026-12-02T10:06:10Z",
+                "setupx",
+                vec![mixed.clone()],
+            ))
+            .unwrap();
+
+        assert_eq!(store.program_files().unwrap(), vec![mixed]);
+    }
+
+    #[test]
+    fn forgets_program_files_no_history_refers_to() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&batch_with_files(
+                "2026-10-01T10:05:10Z",
+                "old-program",
+                vec![file_row("old-program", "Old Thing")],
+            ))
+            .unwrap();
+        store
+            .record_history(&batch_with_files(
+                "2026-12-02T10:05:10Z",
+                "new-program",
+                vec![file_row("new-program", "New Thing")],
+            ))
+            .unwrap();
+        assert_eq!(store.program_files().unwrap().len(), 2);
+
+        store
+            .prune_history(&cutoffs(at("2026-12-02T12:00:00Z"), 7))
+            .unwrap();
+
+        assert_eq!(
+            store.program_files().unwrap(),
+            vec![file_row("new-program", "New Thing")]
+        );
+    }
+
+    #[test]
+    fn deletes_program_files_with_the_history() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&batch_with_files(
+                "2026-12-02T10:05:10Z",
+                "photoviewer",
+                vec![file_row("photoviewer", "Fast Photo Viewer")],
+            ))
+            .unwrap();
+
+        store.delete_history().unwrap();
+
+        assert!(store.program_files().unwrap().is_empty());
+    }
+
+    #[test]
+    fn refuses_a_program_file_row_with_nothing_to_show() {
+        let store = Store::open_in_memory().unwrap();
+        let nothing = ProgramFileRow {
+            program: "empty".to_owned(),
+            description: None,
+            company: None,
+            mixed: false,
+        };
+        let batch = HistoryBatch {
+            program_files: vec![nothing],
+            ..HistoryBatch::default()
+        };
+        assert!(store.record_history(&batch).is_err());
     }
 
     #[test]

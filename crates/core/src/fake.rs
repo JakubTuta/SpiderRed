@@ -7,8 +7,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use crate::etw::dns_client::DnsAnswer;
 use crate::model::MacAddress;
 use crate::net_source::{
-    NetSource, NetSourceError, ProgramBytes, RawConnection, RawNeighbor, RawNetwork, TcpLimits,
-    TrafficReading, UdpQuery, UdpReply,
+    NetSource, NetSourceError, ProgramBytes, ProgramFile, RawConnection, RawNeighbor, RawNetwork,
+    TcpLimits, TrafficReading, UdpQuery, UdpReply,
 };
 
 /// Answers a UDP query the way the network would.
@@ -24,6 +24,7 @@ struct State {
     connections: Vec<RawConnection>,
     traffic: Option<Vec<ProgramBytes>>,
     dns_answers: Vec<DnsAnswer>,
+    program_files: Vec<ProgramFile>,
     arp_replies: HashMap<Ipv4Addr, MacAddress>,
     probed: Vec<Ipv4Addr>,
     udp_responder: Option<UdpResponder>,
@@ -70,6 +71,12 @@ impl FakeNetSource {
     /// they are reported once, and the call after that reports nothing.
     pub fn set_dns_answers(&self, answers: Vec<DnsAnswer>) {
         self.state().dns_answers = answers;
+    }
+
+    /// Sets the files the next [`NetSource::program_files`] call reports. Like a real source
+    /// they are reported once, and the call after that reports nothing.
+    pub fn set_program_files(&self, files: Vec<ProgramFile>) {
+        self.state().program_files = files;
     }
 
     /// Sets the TCP table.
@@ -149,6 +156,12 @@ impl NetSource for FakeNetSource {
         let mut state = self.state();
         Self::check(&state)?;
         Ok(std::mem::take(&mut state.dns_answers))
+    }
+
+    fn program_files(&self) -> Result<Vec<ProgramFile>, NetSourceError> {
+        let mut state = self.state();
+        Self::check(&state)?;
+        Ok(std::mem::take(&mut state.program_files))
     }
 
     fn neighbors(&self) -> Result<Vec<RawNeighbor>, NetSourceError> {

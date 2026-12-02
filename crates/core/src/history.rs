@@ -19,6 +19,7 @@ use jiff::{RoundMode, Timestamp, Unit, ZonedRound};
 
 use crate::api::{HistoryRange, HistoryResolution, UsageBucket};
 use crate::model::DeviceId;
+use crate::program_files::ProgramFileRow;
 
 const MINUTE_MS: i64 = 60_000;
 const HOUR_MS: i64 = 60 * MINUTE_MS;
@@ -181,12 +182,18 @@ pub struct HistoryBatch {
     pub names: Vec<NameRow>,
     /// Time online per device.
     pub presence: Vec<PresenceRow>,
+    /// What the files of the programs in `names` say about themselves (ADR-025). The server
+    /// fills this in after the batch is drained.
+    pub program_files: Vec<ProgramFileRow>,
 }
 
 impl HistoryBatch {
     /// There is nothing to write.
     pub fn is_empty(&self) -> bool {
-        self.usage.is_empty() && self.names.is_empty() && self.presence.is_empty()
+        self.usage.is_empty()
+            && self.names.is_empty()
+            && self.presence.is_empty()
+            && self.program_files.is_empty()
     }
 }
 
@@ -368,6 +375,7 @@ impl HistoryBuffer {
                     online_ms,
                 })
                 .collect(),
+            program_files: Vec::new(),
         };
         // A fixed order keeps tests and database writes predictable.
         batch

@@ -24,4 +24,5 @@ pub mod net_source;
 pub mod network;
 pub mod oui;
 pub mod presence;
+pub mod program_files;
 pub mod traffic;

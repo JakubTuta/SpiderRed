@@ -24,6 +24,7 @@ const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0004_notify_setting.sql")),
     M::up(include_str!("../migrations/0005_device_merge.sql")),
     M::up(include_str!("../migrations/0006_history.sql")),
+    M::up(include_str!("../migrations/0007_program_files.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 

@@ -56,6 +56,14 @@ pub trait NetSource: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// The programs whose files were looked at since the previous call, with what each file
+    /// says about itself (ADR-025). A file is reported once. Never blocks for long.
+    ///
+    /// Empty when this source cannot read program files.
+    fn program_files(&self) -> Result<Vec<ProgramFile>, NetSourceError> {
+        Ok(Vec::new())
+    }
+
     /// Asks one address on the local network for its hardware address (one ARP packet).
     ///
     /// `Ok(None)` means nobody answered. Blocks for up to a few seconds. Active discovery:
@@ -80,6 +88,18 @@ pub trait NetSource: Send + Sync {
         request: &[u8],
         limits: TcpLimits,
     ) -> Result<Vec<u8>, NetSourceError>;
+}
+
+/// What the file of a program says about itself, in its version information (ADR-025). Anyone
+/// can write anything there: nothing here is checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramFile {
+    /// Program name to show, as [`ProcessLabel::display_name`] gives it.
+    pub program: String,
+    /// The description the file gives, as it is written in the file.
+    pub description: Option<String>,
+    /// The company the file names, as it is written in the file.
+    pub company: Option<String>,
 }
 
 /// What a program moved over the network since the last reading.
