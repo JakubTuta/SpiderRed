@@ -639,7 +639,7 @@ mod tests {
 
         // Keep one week: minute rows two days, hour rows one week, day rows one week.
         let deleted = store
-            .prune_history(&cutoffs(at("2026-12-02T12:00:00Z"), 7))
+            .prune_history(&cutoffs(at("2026-12-02T12:00:00Z"), 7, &TimeZone::UTC))
             .unwrap();
         assert!(deleted > 0);
 
@@ -681,7 +681,7 @@ mod tests {
             ))
             .unwrap();
         store
-            .prune_history(&cutoffs(at("2026-12-02T12:00:00Z"), 365))
+            .prune_history(&cutoffs(at("2026-12-02T12:00:00Z"), 365, &TimeZone::UTC))
             .unwrap();
         let day = at("2026-10-15T00:00:00Z").as_millisecond();
         let hour = at("2026-10-15T10:00:00Z").as_millisecond();
@@ -867,7 +867,7 @@ mod tests {
         assert_eq!(store.program_files().unwrap().len(), 2);
 
         store
-            .prune_history(&cutoffs(at("2026-12-02T12:00:00Z"), 7))
+            .prune_history(&cutoffs(at("2026-12-02T12:00:00Z"), 7, &TimeZone::UTC))
             .unwrap();
 
         assert_eq!(

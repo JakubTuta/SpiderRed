@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use jiff::tz::TimeZone;
-use jiff::{RoundMode, Timestamp, Unit, ZonedRound};
+use jiff::{RoundMode, Span, Timestamp, Unit, ZonedRound};
 
 use crate::api::{HistoryRange, HistoryResolution, UsageBucket};
 use crate::model::DeviceId;
@@ -485,16 +485,31 @@ pub struct Cutoffs {
     pub day_before_ms: i64,
 }
 
-/// What to delete at `now` when history is kept for `days`.
-pub fn cutoffs(now: Timestamp, days: u16) -> Cutoffs {
+/// What to delete at `now` when history is kept for `days`: that many whole days of `zone` plus
+/// today (ADR-026). Hour and day rows are cut at midnight, so a week of history is always seven
+/// full days and the report card can compare whole weeks.
+pub fn cutoffs(now: Timestamp, days: u16, zone: &TimeZone) -> Cutoffs {
     let now_ms = now.as_millisecond();
-    let keep_hours_days = i64::from(days.min(KEEP_HOURS_FOR_DAYS));
+    let today = bucket_start(HistoryResolution::Day, now, zone);
     Cutoffs {
         minute_before_ms: now_ms
             .saturating_sub(i64::try_from(millis(KEEP_MINUTES_FOR)).unwrap_or(0)),
-        hour_before_ms: now_ms.saturating_sub(keep_hours_days * DAY_MS),
-        day_before_ms: now_ms.saturating_sub(i64::from(days) * DAY_MS),
+        hour_before_ms: days_before(today, days.min(KEEP_HOURS_FOR_DAYS), zone).as_millisecond(),
+        day_before_ms: days_before(today, days, zone).as_millisecond(),
     }
+}
+
+/// The start of the local day that is `count` days before the day starting at `day_start`.
+/// Counts calendar days, so it is right across a change to or from summer time.
+pub fn days_before(day_start: Timestamp, count: u16, zone: &TimeZone) -> Timestamp {
+    day_start
+        .to_zoned(zone.clone())
+        .checked_sub(Span::new().days(i64::from(count)))
+        .and_then(|day| day.start_of_day())
+        .map_or_else(
+            |_| from_ms(day_start.as_millisecond() - i64::from(count) * DAY_MS),
+            |day| day.timestamp(),
+        )
 }
 
 /// One [`UsageBucket`] for each start in `starts`, filled from `rows`. A start with no row has
@@ -865,34 +880,61 @@ mod tests {
     }
 
     #[test]
-    fn cutoffs_keep_minutes_for_two_days_and_hours_for_the_shorter_of_a_month_and_the_choice() {
+    fn cutoffs_keep_minutes_for_two_days_and_whole_days_for_the_choice() {
         let now = at("2026-12-02T12:00:00Z");
-        let month = cutoffs(now, 30);
+        let month = cutoffs(now, 30, &utc());
         assert_eq!(
             month.minute_before_ms,
             at("2026-11-30T12:00:00Z").as_millisecond()
         );
         assert_eq!(
             month.hour_before_ms,
-            at("2026-11-02T12:00:00Z").as_millisecond()
+            at("2026-11-02T00:00:00Z").as_millisecond()
         );
         assert_eq!(month.day_before_ms, month.hour_before_ms);
 
-        let year = cutoffs(now, 365);
+        let year = cutoffs(now, 365, &utc());
         assert_eq!(
             year.hour_before_ms,
-            at("2026-11-01T12:00:00Z").as_millisecond()
+            at("2026-11-01T00:00:00Z").as_millisecond(),
+            "hours are kept for a month at most"
         );
         assert_eq!(
             year.day_before_ms,
-            at("2025-12-02T12:00:00Z").as_millisecond()
+            at("2025-12-02T00:00:00Z").as_millisecond()
         );
 
-        let week = cutoffs(now, 7);
+        let week = cutoffs(now, 7, &utc());
         assert_eq!(
             week.hour_before_ms,
-            at("2026-11-25T12:00:00Z").as_millisecond()
+            at("2026-11-25T00:00:00Z").as_millisecond(),
+            "seven whole days before today, and today"
         );
+    }
+
+    #[test]
+    fn cutoffs_cut_at_midnight_of_the_zone_of_the_pc() {
+        let zone = berlin();
+        // 23:30 in Central Europe on 1 December, 22:30 UTC.
+        let now = at("2026-12-01T22:30:00Z");
+        assert_eq!(
+            cutoffs(now, 7, &zone).day_before_ms,
+            at("2026-11-23T23:00:00Z").as_millisecond(),
+            "midnight of 24 November in Central Europe"
+        );
+    }
+
+    #[test]
+    fn days_before_counts_calendar_days_across_summer_time() {
+        let zone = berlin();
+        // Summer time ended on 25 October 2026: that day has 25 hours.
+        let today = at("2026-10-31T23:00:00Z");
+        assert_eq!(
+            days_before(today, 7, &zone),
+            at("2026-10-24T22:00:00Z"),
+            "midnight of 25 October, still on summer time"
+        );
+        assert_eq!(days_before(today, 0, &zone), today);
     }
 
     #[test]

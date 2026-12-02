@@ -289,7 +289,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-022: History: rollups, retention and a size cap
 
-**Status:** Accepted (2026-12-02). Closes the open decision "retention defaults" of the roadmap.
+**Status:** Accepted (2026-12-02). Closes the open decision "retention defaults" of the roadmap. Amended by ADR-026: history is kept as whole days.
 
 **Context.** Until M3 SpiderRed only shows "now". Per-program speeds last six seconds, the router's speed lasts one reading, and who is online lives in memory. People want to see yesterday and last week. History must stay small, must not slow the app, and must be easy to delete (ground rules 4 and 5).
 
@@ -379,3 +379,35 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - The program grows by tens of kilobytes. The lists cover common names only and they age. Everything else stays plain.
 - A sentence can be wrong or out of date. Wording stays cautious, and the lists are reviewed before a release.
 - A description on disk is one more piece of metadata about this PC's programs. Ground rule 4 allows it, and **Delete history** removes it.
+
+---
+
+## ADR-026: Insights, the weekly report card and the weekly summary
+
+**Status:** Accepted (2026-12-02). Amends ADR-022: history is kept as whole days (see "Whole days").
+
+**Context.** M4 asks for an insights engine, report cards and a weekly digest, so that people hear what happened on their network without reading charts. The History page (ADR-022) already holds the numbers. What is missing is a small set of rules that turns them into a few plain sentences, a place to show them, and a way to tell people once a week if they want that.
+
+**Decision.**
+
+- **Rules, not scores.** Insights are pure functions in `spiderred-core` (`insights`). They read a week report and a few facts (settings, devices, whether traffic per program can be measured) and return at most five items. Every threshold is a named constant with a comment. There is no machine learning and nothing is learned about the user.
+- **Two tones.** An item is either `news` (something that happened) or `tip` (something the user can do). There is no warning tone, and the words follow CLAUDE.md section 9: nothing is called a threat unless it is one. An item may link to one page of the app (Devices, Activity, History, Settings or Help), chosen from a fixed list so the link cannot point anywhere else.
+- **Wording in Rust.** The sentences are built in core (`plain`: bytes, plurals, lists), so the report card and the notification say the same thing. `plain` mirrors `web/src/lib/format.ts` and a test keeps the two in step by example.
+- **The week.** "This week" is the 7 whole local days before today. "The week before" is the 7 days before that. Today is not counted because it is not over. The two weeks are compared **per measured hour**, so a week when the PC was off is not "less data". A comparison is made only when both weeks were watched at least 2 days and this PC's traffic was measured in both. Otherwise the report says why: `notKept` (history is kept less than 14 days) or `tooLittleMeasured`. A percentage is never invented.
+- **Whole days.** Hour and day rows are cut at midnight of the PC's time zone, `days` calendar days before today, not `days x 24 hours` before now. "Keep history for 1 week" now means seven full days and today. This amends the retention bullet of ADR-022 and is the only change to it. Minute rows still go after 48 hours, and hour rows after 31 days.
+- **One endpoint.** `GET /api/v1/insights` answers `{ week, items }`. It only reads: day rows, the busiest names, devices and settings. The web app asks again when devices or history change and when settings are saved.
+- **Where it shows.** The "Your week" card and the list "Worth a look" are at the top of the Overview. They have no menu item of their own.
+- **Weekly summary.** A Windows notification with the same sentences, behind a switch in Settings that is **off by default**. When it is on:
+  - it is sent at most once per week (a week starts on Monday, 00:00 local time), between 09:00 and 21:00 local time;
+  - it is sent only while the desktop app is polling alerts (it asked in the last 10 seconds), because the desktop app is the one that shows the notification;
+  - the week is marked as sent **before** the notification is pushed, so a restart cannot send it twice. A lost notification is accepted over a repeated one;
+  - switching the setting on marks the current week, so the first summary comes the next Monday and not a minute later;
+  - a week that SpiderRed watched less than a day is skipped and marked.
+- **Nothing leaves the PC.** The summary is a local notification. There is no new listener and no new outbound call (ADR-011).
+
+**Consequences.**
+
+- Choosing a shorter time to keep history can delete up to one more day than before, and a longer choice keeps up to one more day. The change is small and the README says "whole days".
+- With "1 week" there is no week before, so the card shows the week and says that the comparison needs 2 weeks of history. That is honest, and the Settings text says so.
+- A rule can be wrong for someone. The wording stays cautious ("looks like", "about") and every item says what it is based on.
+- The notification can be missed (the desktop app was not running that day). The same summary is always on the Overview.

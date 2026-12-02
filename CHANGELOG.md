@@ -31,6 +31,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Changed
 
+- **Keep history for** now keeps whole days. One week means the seven days before today and today itself, instead of the last 168 hours.
 - Website names now stay on this PC as part of the history, together with how much data each used. Before, they were kept in memory for an hour only. SpiderRed never saves the address of a website, and never what was sent or received. **Delete history** in Settings removes the names.
 - SpiderRed's background program now answers only its own window. Every request carries a secret code that changes each time it starts, so a web page or another program cannot ask it questions.
 - A device now counts as "Online" if it was seen in the last 10 minutes, so it no longer flickers offline when it is quiet.

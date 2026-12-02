@@ -117,7 +117,7 @@ impl<'a> Home<'a> {
 
     fn clean_up(&self) {
         self.store
-            .prune_history(&cutoffs(self.now, self.load.keep_days))
+            .prune_history(&cutoffs(self.now, self.load.keep_days, &TimeZone::UTC))
             .unwrap();
         self.store.trim_history(CAP).unwrap();
     }

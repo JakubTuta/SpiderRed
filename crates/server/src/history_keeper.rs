@@ -7,6 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use jiff::tz::TimeZone;
 use spiderred_core::api::Settings;
 use spiderred_core::history::cutoffs;
 use spiderred_core::live::Resource;
@@ -26,6 +27,7 @@ pub(crate) struct HistoryKeeper {
     every: Duration,
     max_bytes: u64,
     clock: Clock,
+    time_zone: TimeZone,
 }
 
 impl HistoryKeeper {
@@ -42,6 +44,7 @@ impl HistoryKeeper {
             every: config.history_maintenance_interval,
             max_bytes: config.history_max_bytes,
             clock: config.clock.clone(),
+            time_zone: config.time_zone.clone(),
         }
     }
 
@@ -75,7 +78,7 @@ impl HistoryKeeper {
     /// UI when something went. A failure is logged and tried again next time (fail open).
     pub(crate) async fn maintain_once(&mut self) {
         let days = self.settings.borrow().history_days;
-        let cut = cutoffs(self.clock.now(), days);
+        let cut = cutoffs(self.clock.now(), days, &self.time_zone);
         let store = Arc::clone(&self.store);
         let max_bytes = self.max_bytes;
         let done = tokio::task::spawn_blocking(move || -> Result<(usize, u64, u64), StoreError> {
