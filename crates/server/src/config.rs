@@ -16,6 +16,9 @@ pub struct ServerConfig {
     pub probe_spacing: Duration,
     /// Most address probes waiting for an answer at once (ADR-015).
     pub max_probes_in_flight: usize,
+    /// How long a name search waits for answers to a question sent to the whole network.
+    /// A question to one device waits half as long.
+    pub name_window: Duration,
 }
 
 impl Default for ServerConfig {
@@ -27,6 +30,7 @@ impl Default for ServerConfig {
             sweep_interval: Duration::from_mins(5),
             probe_spacing: Duration::from_millis(20),
             max_probes_in_flight: 8,
+            name_window: Duration::from_millis(1500),
         }
     }
 }

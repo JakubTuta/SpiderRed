@@ -20,7 +20,7 @@ use spiderred_core::api::AdapterKind;
 use spiderred_core::fake::FakeNetSource;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    NetSource, NetSourceError, RawConnection, RawNeighbor, RawNetwork,
+    NetSource, NetSourceError, RawConnection, RawNeighbor, RawNetwork, UdpQuery, UdpReply,
 };
 use spiderred_server::{App, ServerConfig};
 use spiderred_store::Store;
@@ -334,6 +334,10 @@ impl NetSource for SlowProbes {
         std::thread::sleep(Duration::from_millis(15));
         self.running.fetch_sub(1, Ordering::SeqCst);
         self.inner.arp_probe(target)
+    }
+
+    fn udp_exchange(&self, query: &UdpQuery) -> Result<Vec<UdpReply>, NetSourceError> {
+        self.inner.udp_exchange(query)
     }
 }
 

@@ -1,12 +1,13 @@
 //! The monitor loop: polls the operating system, saves devices, publishes the live view.
 
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use jiff::Timestamp;
 use spiderred_core::connections::build_connections;
 use spiderred_core::devices::{Sighting, StoredDevice, build_devices, sightings};
-use spiderred_core::discovery::DiscoveryStatus;
+use spiderred_core::discovery::{DeviceHint, DiscoveryStatus};
 use spiderred_core::live::{LiveState, Resource, changed_resources};
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{NetSource, NetSourceError, RawConnection, RawNetwork};
@@ -18,7 +19,7 @@ use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 
 use crate::config::ServerConfig;
-use crate::sweeper::SweepUpdate;
+use crate::sweeper::DiscoveryUpdate;
 
 /// Owns the latest raw readings and republishes the live view when something changes.
 pub(crate) struct Monitor {
@@ -28,12 +29,14 @@ pub(crate) struct Monitor {
     events: broadcast::Sender<Resource>,
     refresh: Arc<Notify>,
     config: ServerConfig,
-    sweep_updates: mpsc::Receiver<SweepUpdate>,
+    discovery_updates: mpsc::Receiver<DiscoveryUpdate>,
 
     network: Option<RawNetwork>,
     sightings: Vec<Sighting>,
     /// Devices found by sweeps and not saved yet. Saved with the next network poll.
     swept: BTreeMap<MacAddress, Sighting>,
+    /// What devices said about themselves, not saved yet. Saved with the next network poll.
+    pending_hints: Vec<(MacAddress, DeviceHint)>,
     presence: Presence,
     discovery: DiscoveryStatus,
     stored: Vec<StoredDevice>,
@@ -48,7 +51,7 @@ impl Monitor {
         live: watch::Sender<Arc<LiveState>>,
         events: broadcast::Sender<Resource>,
         refresh: Arc<Notify>,
-        sweep_updates: mpsc::Receiver<SweepUpdate>,
+        discovery_updates: mpsc::Receiver<DiscoveryUpdate>,
         config: ServerConfig,
     ) -> Self {
         Self {
@@ -58,10 +61,11 @@ impl Monitor {
             events,
             refresh,
             config,
-            sweep_updates,
+            discovery_updates,
             network: None,
             sightings: Vec::new(),
             swept: BTreeMap::new(),
+            pending_hints: Vec::new(),
             presence: Presence::new(),
             discovery: DiscoveryStatus::default(),
             stored: Vec::new(),
@@ -76,11 +80,11 @@ impl Monitor {
         self.poll_connections().await;
     }
 
-    /// Applies every sweep update that is waiting, then saves and republishes. For tests, which
-    /// run a sweep inline instead of in the background.
-    pub(crate) async fn apply_sweep_updates_now(&mut self) {
-        while let Ok(update) = self.sweep_updates.try_recv() {
-            self.apply_sweep_update(update);
+    /// Applies every discovery update that is waiting, then saves and republishes. For tests,
+    /// which run a sweep inline instead of in the background.
+    pub(crate) async fn apply_discovery_updates_now(&mut self) {
+        while let Ok(update) = self.discovery_updates.try_recv() {
+            self.apply_discovery_update(update);
         }
         self.poll_network().await;
     }
@@ -103,8 +107,8 @@ impl Monitor {
                 _ = network_tick.tick() => self.poll_network().await,
                 _ = connections_tick.tick() => self.poll_connections().await,
                 () = refresh.notified() => self.reload_devices().await,
-                Some(update) = self.sweep_updates.recv() => {
-                    self.apply_sweep_update(update);
+                Some(update) = self.discovery_updates.recv() => {
+                    self.apply_discovery_update(update);
                     self.publish();
                 }
             }
@@ -144,8 +148,10 @@ impl Monitor {
         let store = Arc::clone(&self.store);
         let mut to_save = self.sightings.clone();
         to_save.extend(self.swept.values().cloned());
+        let hints = std::mem::take(&mut self.pending_hints);
         let saved = tokio::task::spawn_blocking(move || -> Result<_, StoreError> {
             store.record_sightings(&to_save, now)?;
+            store.record_hints(&hints, now)?;
             store.list_devices()
         })
         .await;
@@ -186,11 +192,11 @@ impl Monitor {
         }
     }
 
-    /// Records what a sweep reported. Callers publish afterwards.
-    fn apply_sweep_update(&mut self, update: SweepUpdate) {
+    /// Records what discovery reported. Callers publish afterwards.
+    fn apply_discovery_update(&mut self, update: DiscoveryUpdate) {
         match update {
-            SweepUpdate::Started => self.discovery.searching = true,
-            SweepUpdate::Found(sighting) => {
+            DiscoveryUpdate::Started => self.discovery.searching = true,
+            DiscoveryUpdate::Found(sighting) => {
                 self.presence.confirm(sighting.mac, Timestamp::now());
                 let queued = self.swept.entry(sighting.mac).or_insert_with(|| Sighting {
                     ips: Vec::new(),
@@ -202,13 +208,47 @@ impl Monitor {
                     }
                 }
             }
-            SweepUpdate::Ended { completed, at } => {
+            DiscoveryUpdate::Hints(hints) => {
+                for hint in hints {
+                    // A hint about an address no device is known at has nobody to belong to.
+                    if let Some(mac) = self.mac_of(hint.ip) {
+                        self.pending_hints.push((mac, hint));
+                    }
+                }
+            }
+            DiscoveryUpdate::Ended { completed, at } => {
                 self.discovery.searching = false;
                 if completed {
                     self.discovery.last_search_at = Some(at);
                 }
             }
         }
+    }
+
+    /// The device that has `ip` right now: found by a sweep, in the neighbor table, or else the
+    /// stored device that used the address most recently.
+    fn mac_of(&self, ip: IpAddr) -> Option<MacAddress> {
+        let live = self
+            .swept
+            .values()
+            .chain(&self.sightings)
+            .find(|sighting| sighting.ips.contains(&ip));
+        if let Some(sighting) = live {
+            return Some(sighting.mac);
+        }
+        self.stored
+            .iter()
+            .filter_map(|device| {
+                let seen = device
+                    .ips
+                    .iter()
+                    .filter(|stored| stored.ip == ip)
+                    .map(|stored| stored.last_seen)
+                    .max()?;
+                Some((seen, device.mac))
+            })
+            .max_by_key(|(seen, _)| *seen)
+            .map(|(_, mac)| mac)
     }
 
     fn publish(&self) {

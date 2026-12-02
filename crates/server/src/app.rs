@@ -52,7 +52,7 @@ impl App {
         let (events, _) = broadcast::channel::<Resource>(EVENT_BACKLOG);
         let refresh = Arc::new(Notify::new());
         let settings = Arc::new(watch::channel(load_settings(&store).await).0);
-        let (sweep_tx, sweep_rx) = mpsc::channel(UPDATE_BACKLOG);
+        let (discovery_tx, discovery_rx) = mpsc::channel(UPDATE_BACKLOG);
 
         let state = AppState {
             live: live_rx,
@@ -65,8 +65,21 @@ impl App {
         };
         let router = build_router(state, local_addr, &config.allowed_origins);
 
-        let sweeper = Sweeper::new(Arc::clone(&source), settings.subscribe(), sweep_tx, &config);
-        let mut monitor = Monitor::new(source, store, live_tx, events, refresh, sweep_rx, config);
+        let sweeper = Sweeper::new(
+            Arc::clone(&source),
+            settings.subscribe(),
+            discovery_tx,
+            &config,
+        );
+        let mut monitor = Monitor::new(
+            source,
+            store,
+            live_tx,
+            events,
+            refresh,
+            discovery_rx,
+            config,
+        );
         monitor.poll_now().await;
 
         Ok(Self {
@@ -91,7 +104,7 @@ impl App {
     /// republishes. For tests: the real server searches in the background.
     pub async fn sweep_now(&mut self) {
         self.sweeper.sweep_once(&self.shutdown).await;
-        self.monitor.apply_sweep_updates_now().await;
+        self.monitor.apply_discovery_updates_now().await;
     }
 
     /// Serves until the shutdown token is cancelled, then stops the monitor and the sweeper.

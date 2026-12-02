@@ -9,6 +9,7 @@ mod app;
 mod config;
 mod error;
 mod monitor;
+mod namer;
 mod routes;
 mod security;
 mod state;

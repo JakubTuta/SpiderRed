@@ -1,5 +1,6 @@
 //! The sweeper: while "Search my network" is on, asks every address of the local subnet who is
-//! there, and reports the answers to the monitor.
+//! there, then asks the devices that answered what they are called, and reports everything to
+//! the monitor.
 //!
 //! Active discovery is limited by ADR-015: only addresses of this PC's own private subnet, at
 //! most `max_probes_in_flight` probes at once, `probe_spacing` between probes, one sweep per
@@ -12,15 +13,16 @@ use std::time::Duration;
 use jiff::Timestamp;
 use spiderred_core::api::Settings;
 use spiderred_core::devices::Sighting;
-use spiderred_core::discovery::sweep_targets;
+use spiderred_core::discovery::{DeviceHint, sweep_targets};
 use spiderred_core::model::{IpScope, MacAddress, ip_scope};
-use spiderred_core::net_source::{NetSource, NetSourceError};
+use spiderred_core::net_source::{NetSource, NetSourceError, RawNetwork};
 use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::{MissedTickBehavior, interval, sleep};
 use tokio_util::sync::CancellationToken;
 
 use crate::config::ServerConfig;
+use crate::namer::Namer;
 
 /// Room for every update of one sweep (at most 1024 addresses answer) plus its start and end.
 pub(crate) const UPDATE_BACKLOG: usize = 2048;
@@ -28,13 +30,15 @@ pub(crate) const UPDATE_BACKLOG: usize = 2048;
 /// A sweep stops when this many probes in a row fail with an error (not just "no answer").
 const MAX_ERRORS_IN_A_ROW: u32 = 5;
 
-/// What the sweeper tells the monitor.
+/// What discovery tells the monitor.
 #[derive(Debug)]
-pub(crate) enum SweepUpdate {
+pub(crate) enum DiscoveryUpdate {
     /// A sweep began.
     Started,
     /// An address answered with this hardware address.
     Found(Sighting),
+    /// Devices said what they are called, which model they are and what they offer.
+    Hints(Vec<DeviceHint>),
     /// The sweep is over. `completed` is `false` when it was cut short (switched off, shut down
     /// or too many errors).
     Ended { completed: bool, at: Timestamp },
@@ -42,10 +46,11 @@ pub(crate) enum SweepUpdate {
 
 type ProbeResult = (Ipv4Addr, Result<Option<MacAddress>, NetSourceError>);
 
-/// Counts for one sweep. Only counts are logged, never addresses (CLAUDE.md, section 5).
+/// What one sweep found. Only counts are logged, never addresses (CLAUDE.md, section 5).
 #[derive(Default)]
 struct Tally {
-    found: usize,
+    /// Addresses that answered.
+    found: Vec<Ipv4Addr>,
     errors_in_a_row: u32,
 }
 
@@ -53,7 +58,8 @@ struct Tally {
 pub(crate) struct Sweeper {
     source: Arc<dyn NetSource>,
     settings: watch::Receiver<Settings>,
-    updates: mpsc::Sender<SweepUpdate>,
+    updates: mpsc::Sender<DiscoveryUpdate>,
+    namer: Namer,
     sweep_interval: Duration,
     probe_spacing: Duration,
     max_in_flight: usize,
@@ -63,10 +69,11 @@ impl Sweeper {
     pub(crate) fn new(
         source: Arc<dyn NetSource>,
         settings: watch::Receiver<Settings>,
-        updates: mpsc::Sender<SweepUpdate>,
+        updates: mpsc::Sender<DiscoveryUpdate>,
         config: &ServerConfig,
     ) -> Self {
         Self {
+            namer: Namer::new(Arc::clone(&source), config),
             source,
             settings,
             updates,
@@ -106,21 +113,27 @@ impl Sweeper {
         if !self.enabled() {
             return;
         }
-        let Some(targets) = self.targets().await else {
+        let Some((network, targets)) = self.targets().await else {
             return;
         };
         if targets.is_empty() {
             tracing::debug!("no addresses to search on this network");
             return;
         }
-        if !self.emit(SweepUpdate::Started).await {
+        if !self.emit(DiscoveryUpdate::Started).await {
             return;
         }
         tracing::info!(addresses = targets.len(), "searching the network");
 
         let (found, completed) = self.probe_all(targets, shutdown).await;
-        tracing::info!(found, completed, "network search finished");
-        self.emit(SweepUpdate::Ended {
+        tracing::info!(found = found.len(), completed, "network search finished");
+        if completed && self.enabled() {
+            let hints = self.namer.collect(&network, &found, shutdown).await;
+            if !hints.is_empty() {
+                self.emit(DiscoveryUpdate::Hints(hints)).await;
+            }
+        }
+        self.emit(DiscoveryUpdate::Ended {
             completed,
             at: Timestamp::now(),
         })
@@ -131,11 +144,16 @@ impl Sweeper {
         self.settings.borrow().discovery_enabled
     }
 
-    /// The addresses to ask, from the current network. `None` when the network cannot be read.
-    async fn targets(&self) -> Option<Vec<Ipv4Addr>> {
+    /// The current network and the addresses to ask in it. `None` when the network cannot be
+    /// read or this PC is offline.
+    async fn targets(&self) -> Option<(RawNetwork, Vec<Ipv4Addr>)> {
         let source = Arc::clone(&self.source);
         match tokio::task::spawn_blocking(move || source.network()).await {
-            Ok(Ok(network)) => Some(network.as_ref().map(sweep_targets).unwrap_or_default()),
+            Ok(Ok(Some(network))) => {
+                let targets = sweep_targets(&network);
+                Some((network, targets))
+            }
+            Ok(Ok(None)) => None,
             Ok(Err(error)) => {
                 tracing::warn!(%error, "could not read the network before searching");
                 None
@@ -147,13 +165,13 @@ impl Sweeper {
         }
     }
 
-    /// Probes every target with the limits of ADR-015. Returns how many answered and whether the
-    /// sweep went through every address.
+    /// Probes every target with the limits of ADR-015. Returns the addresses that answered and
+    /// whether the sweep went through every address.
     async fn probe_all(
         &self,
         targets: Vec<Ipv4Addr>,
         shutdown: &CancellationToken,
-    ) -> (usize, bool) {
+    ) -> (Vec<Ipv4Addr>, bool) {
         let mut pending = targets.into_iter();
         let mut in_flight: JoinSet<ProbeResult> = JoinSet::new();
         let mut tally = Tally::default();
@@ -220,8 +238,8 @@ impl Sweeper {
         match joined {
             Ok((target, Ok(Some(mac)))) => {
                 tally.errors_in_a_row = 0;
-                tally.found += 1;
-                self.emit(SweepUpdate::Found(Sighting {
+                tally.found.push(target);
+                self.emit(DiscoveryUpdate::Found(Sighting {
                     mac,
                     ips: vec![IpAddr::V4(target)],
                     confirmed: true,
@@ -251,7 +269,7 @@ impl Sweeper {
     }
 
     /// Sends an update to the monitor. `false` when the monitor is gone.
-    async fn emit(&self, update: SweepUpdate) -> bool {
+    async fn emit(&self, update: DiscoveryUpdate) -> bool {
         self.updates.send(update).await.is_ok()
     }
 }

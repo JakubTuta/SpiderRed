@@ -139,6 +139,7 @@ async fn update_device(
                     device.user_name.as_deref(),
                     device.is_router,
                     device.is_this_pc,
+                    device.discovered_name.as_deref(),
                 );
                 Some(device)
             },
