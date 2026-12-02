@@ -6,6 +6,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+- Devices now say who made them ("Made by Samsung") and what they probably are ("Looks like a phone"), with an icon. It is a guess, and the app says so. Phones that use a private address have no maker to show.
 - Smart TVs, speakers, printers and many other devices now show the name and model they report about themselves. With **Search my network** on, SpiderRed asks each one for its short "business card" (a small web page inside your home) once an hour at most.
 - Device names. With **Search my network** on, SpiderRed also asks devices what they are called and shows that name (and the model, when the device tells it), for example "Living Room TV". A name you choose always wins. The questions stay inside your home.
 - Settings page with **Search my network** (off by default). When it is on, SpiderRed asks every address on your home network if a device is there, so the Devices page lists everything, not only devices this PC talked to. The messages stay inside your home.

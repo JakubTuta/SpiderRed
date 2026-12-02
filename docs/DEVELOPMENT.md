@@ -55,6 +55,10 @@ bun run gen:types
 
 Commit the regenerated files in `web/src/api/generated/`. CI fails if they are stale.
 
+## Vendor list
+
+The list of hardware-address makers lives in `crates/core/data/oui.tsv` (IEEE MA-L, ADR-018). To refresh it, run `bun run data:oui` (it downloads from the IEEE, so it needs internet) and commit the file. Do it before a release. The app itself never downloads anything.
+
 ## Where data lives
 
 | Mode | Database path |

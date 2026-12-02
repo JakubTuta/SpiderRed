@@ -108,6 +108,9 @@ It asks each address on your home network, one by one, whether a device is there
 **Where do the device names come from?**
 The devices tell SpiderRed themselves when it asks, the same way they introduce themselves to a phone app or a printer list. If a device does not answer, it stays "Unnamed device" until you name it. A name you type always wins.
 
+**What do "Made by" and "Looks like a phone" mean?**
+Every network chip has a maker's code built in. SpiderRed looks the maker up in the public list kept by the IEEE, the group that hands out those codes. It also looks at the name and the services a device offers. From that it makes a guess, like "Looks like a TV". It can be wrong, and it says "Type unknown" when it cannot tell. Phones with a private address hide their maker on purpose.
+
 **What does "Online" mean?**
 SpiderRed saw the device on your network in the last 10 minutes.
 
@@ -119,6 +122,10 @@ No. It can see that the phone exists and that it is online. It cannot see inside
 - **Router**: the box from your internet provider that connects your home to the internet and gives every device an address.
 - **IP address**: a number like `192.168.1.20` that identifies a device on your network, a bit like a house number on a street.
 - **MAC address**: a unique number built into a device's network chip, a bit like a serial number. Some phones change it on purpose to protect your privacy. SpiderRed marks those as "private address".
+
+## Credits
+
+The list of makers comes from the IEEE Registration Authority, which publishes it for anyone to use.
 
 ## License
 
