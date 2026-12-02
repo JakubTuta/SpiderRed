@@ -65,6 +65,30 @@ The desktop app shows them with `tauri-plugin-notification`. In `bun run dev` Wi
 
 The list of hardware-address makers lives in `crates/core/data/oui.tsv` (IEEE MA-L, ADR-018). To refresh it, run `bun run data:oui` (it downloads from the IEEE, so it needs internet) and commit the file. Do it before a release. The app itself never downloads anything.
 
+## Service directory
+
+The "What is this?" texts come from three hand-written lists in `crates/core/data/` (ADR-025). They are our own words, released under MIT OR Apache-2.0. Never copy text from another list and never download one.
+
+| File | Line format |
+|---|---|
+| `services.tsv` | id, category, made by (may be empty), title, explanation, separated by tabs |
+| `programs.tsv` | program file name without `.exe`, lower case, then the service id |
+| `websites.tsv` | ending of a website name, lower case, then the service id |
+
+To add an entry, add a service line if the service is new, then the file name in `programs.tsv` and the name endings in `websites.tsv`. A website name matches the longest ending at a dot boundary (`googlevideo.com` matches `rr3---sn.googlevideo.com`, not `notgooglevideo.com`). Then run `cargo test -p spiderred-core directory`. The tests check the form: unique keys, every reference exists, every service is used, title up to 40 characters, explanation up to 200 characters and two sentences, a calm tone with no fear words, and no generic file names such as `setup`, `update` or `helper` (one name, many programs).
+
+For a program that is not in `programs.tsv`, the Windows layer reads `FileDescription` and `CompanyName` from the program file (`crates/winnet/src/ffi/version_info.rs`). They are cleaned, saved with the history in the `program_files` table and deleted with it. If two files of one name disagree, SpiderRed shows nothing for that name. The UI always words this as "describes itself as", because any program can claim anything.
+
+## Weekly summary
+
+`crates/server/src/digest.rs` sends the weekly notification (ADR-026). It checks every 10 minutes (`ServerConfig::digest_check_interval`) and sends only when all of these hold: the switch is on, it is between 09:00 and 21:00 on this PC, the desktop app asked for `/api/v1/alerts` in the last 10 seconds, and the week that started on Monday at midnight is not done. The week is marked done (`settings.digest_week_ms`) before the alert is queued. Switching the setting on marks the current week done, so the first note comes the next Monday.
+
+Tests: `cargo test -p spiderred-server --test digest` moves a fake clock through all of that. To see a real one, open the database with any SQLite tool while the app is closed, run `UPDATE settings SET weekly_digest = 1, digest_week_ms = NULL`, start the desktop app between 09:00 and 21:00 and wait up to 10 minutes. The text is built by `digest_text` in `crates/core/src/insights.rs`, from the same report as the "Your week" card.
+
+## Welcome
+
+The welcome shows once for each Windows user. The flag is `spiderred.welcome.v1` in the browser storage of the app (`web/src/lib/welcome.ts`). To see it again, press **Show the welcome again** on the Help page, or remove the key in the developer tools of the browser.
+
 ## Where data lives
 
 | Mode | Database path |

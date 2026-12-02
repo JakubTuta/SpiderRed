@@ -88,13 +88,15 @@ Order is forced by ADR-010: the token comes before anything runs elevated, the s
 - [x] Timelines and top-N views
 - [ ] Soak tests; budgets: under ~2% CPU and ~150 MB RAM on a typical home network. Not elevated: 0.14% of one core and 17.6 MB over 30 minutes, a simulated busy year uses 58 MB of the 105 MB cap. Still open: `bun run soak` from an **elevated** shell, where per-program traffic (ETW) runs, and the elevated ETW test (`docs/DEVELOPMENT.md`)
 
-### M4: Translate polish (4–6 weeks)
+### M4: Translate polish (done)
 
 Plain language starts in M0 and continues every milestone. This milestone adds:
 
-- [ ] Service directory (what is "Microsoft Edge Update"? what is a CDN?)
-- [ ] Insights engine, report cards, weekly digest
-- [ ] Onboarding and glossary
+- [x] Service directory (what is "Microsoft Edge Update"? what is a CDN?): hand-written lists of programs and websites, plus what a program file says about itself (ADR-025)
+- [x] Insights engine, report cards, weekly digest: "Your week" at the top of the Overview, "Worth a look", and a weekly Windows notification that is off by default (ADR-026)
+- [x] Onboarding and glossary: a welcome for each Windows user and a Help page with the words explained
+
+Not yet seen on a real PC: the Monday notification with the desktop app in the tray, and file descriptions of programs from several vendors. The rules and the Windows calls are tested.
 
 ### M5: DNS sensor, opt-in and advanced (3–4 weeks)
 
@@ -118,7 +120,7 @@ Plain language starts in M0 and continues every milestone. This milestone adds:
 
 ### Parking lot
 
-Split a merged device again (undo for **Same device as…**) · Suggest merges automatically · Group website names by site (needs the public suffix list) · Pause monitoring · Per-device data use (needs the router or packet capture) · Packet capture (pktmon / Npcap) for SNI, DHCP fingerprints and ARP-spoof detection · Linux/macOS · MCP server · OTLP export · ARP interception (never in the main build).
+Split a merged device again (undo for **Same device as…**) · Suggest merges automatically · Group website names by site for sites that are not in the directory (needs the public suffix list) · Name the services that run inside `svchost` · Check that a program named like a Windows program runs from the Windows folder before trusting its name · A "this week so far" card (today is left out of Your week) · Pause monitoring · Per-device data use (needs the router or packet capture) · Packet capture (pktmon / Npcap) for SNI, DHCP fingerprints and ARP-spoof detection · Linux/macOS · MCP server · OTLP export · ARP interception (never in the main build).
 
 ---
 

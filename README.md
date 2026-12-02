@@ -18,12 +18,15 @@ It answers in everyday language, not in technical terms.
 
 ## What you will see
 
+- **Your week**, at the top of the first page: how much data this PC used in the last seven days, whether that is more or less than the week before, which programs and websites used the most, and any new devices. Below it, **Worth a look** lists up to five things that happened or that you can try. Each one is marked News or Tip. None of them is a warning.
 - **Your network** at a glance: how this PC is connected, your router, and how many devices are around.
 - **Devices**: a list of everything it finds. Many devices tell SpiderRed their own name, like "Living Room TV". You can also give each one a name you recognise. Names are remembered.
-- **Activity**: which programs on this PC are talking to the internet or to other devices right now, how fast each one is going, and which websites they are talking to.
+- **Activity**: which programs on this PC are talking to the internet or to other devices right now, how fast each one is going, and which websites they are talking to. A **What is this?** button next to a program or website explains it in plain words. For example, it says that "Microsoft Edge Update" keeps your browser up to date.
 - **History**: how much data this PC and your whole home used over the last hour, day, week, month or year, which programs and websites used the most, and when each device was online.
-- **Settings**: choices about how SpiderRed works: **Search my network**, **Tell me about new devices**, and how long to **Keep history**. You can also delete all history there.
+- **Settings**: choices about how SpiderRed works: **Search my network**, **Tell me about new devices**, **Send me a weekly summary**, and how long to **Keep history**. You can also delete all history there.
+- **Help**: explains the words SpiderRed uses, like "router" and "IP address", with a box to find a word. It also has a short tour for new people. The tour opens by itself the first time you start SpiderRed, and you can open it again from **Help**.
 - **A message when a new device joins.** Windows shows a small notification, even when the SpiderRed window is closed. You can switch this off in **Settings**.
+- **A weekly summary**, if you switch it on. Once a week, Windows shows a short note about your last seven days. It is off until you turn it on in **Settings**. The same summary is always at the top of the first page.
 
 Later versions will add: what each device talks to, and the option to pause internet access for a device.
 
@@ -36,7 +39,7 @@ Later versions will add: what each device talks to, and the option to pause inte
 
 ## Privacy promise
 
-SpiderRed keeps a small list of devices and which programs connect where. It also keeps a history: how much data was used, by which programs and websites, and when each device was online. It keeps this for one month unless you choose another time in **Settings**, and older history is deleted for good. It does not keep the content of anything. There is no tracking, no advertising and no "phone home". You can delete all its history at any time in **Settings**.
+SpiderRed keeps a small list of devices and which programs connect where. It also keeps a history: how much data was used, by which programs and websites, and when each device was online. It keeps this for one month unless you choose another time in **Settings**, and older history is deleted for good. For programs it does not know, it also saves what the program file says about itself, such as its description, so it can show it next to the history. It does not keep the content of anything. There is no tracking, no advertising and no "phone home". You can delete all its history at any time in **Settings**.
 
 ## Use it only on your own network
 
@@ -67,7 +70,7 @@ SpiderRed is for networks you own or look after, like your home. Please do not u
 
 Click **Finish**.
 
-**6. Use it.** The SpiderRed window opens with five pages: **Overview**, **Devices**, **Activity**, **History** and **Settings**. They update by themselves.
+**6. Use it.** The SpiderRed window opens with six pages: **Overview**, **Devices**, **Activity**, **History**, **Settings** and **Help**. They update by themselves.
 
 ### Opening it again
 
@@ -139,10 +142,22 @@ Every network chip has a maker's code built in. SpiderRed looks the maker up in 
 Three things. How much data this PC used and how much your whole home used, hour by hour or day by day. Which programs and websites used the most. And when each device was online. SpiderRed only writes history down while it runs. Times it was not running show as "not measured", not as zero. Whole home numbers need **Search my network** and a router that shares its counts. How much each program used needs the background helper.
 
 **How long does SpiderRed keep history? How do I delete it?**
-One month, unless you choose one week, three months or one year under **Keep history for** in **Settings**. Choosing a shorter time deletes the older history right away. **Delete history** in **Settings** removes all of it. Your devices and their names stay. History stays on this PC and is never sent anywhere.
+One month, unless you choose one week, three months or one year under **Keep history for** in **Settings**. Whole days count: one week means the seven days before today, and today itself. Choosing a shorter time deletes the older history right away. **Delete history** in **Settings** removes all of it. Your devices and their names stay. History stays on this PC and is never sent anywhere.
 
 **What exactly is saved in the history?**
-For each minute, hour and day: how many bytes were downloaded and uploaded, the names of the programs and websites that used them, and for how long each device was online. It does not save the addresses of websites, and never what was sent or received. The website names are a good guess, like on the **Activity** page.
+For each minute, hour and day: how many bytes were downloaded and uploaded, the names of the programs and websites that used them, and for how long each device was online. For programs SpiderRed does not know, it also saves what the program file says about itself (its description and the name of the company). That text is deleted together with the history. It does not save the addresses of websites, and never what was sent or received. The website names are a good guess, like on the **Activity** page.
+
+**What does the "What is this?" button tell me?**
+SpiderRed has a built-in list of common programs and websites. A person wrote the explanations by hand, in plain words. The list is part of the app. It is never downloaded, so nothing leaves your PC. A program is recognised by the name of its file, and another program could use the same name, so the explanation is a good guess, not a promise. For a program that is not on the list, SpiderRed shows what the program's own file says about itself, with the words "describes itself as". A program can write anything there, and SpiderRed has not checked it. If SpiderRed knows nothing about a program or website, there is no button.
+
+**What is "Your week"?**
+A summary of the seven whole days before today. Today is not counted until it is over. SpiderRed compares this week with the week before only for the time it was really measuring, so a week with the PC switched off is still compared fairly. If SpiderRed did not watch long enough, it says so instead of guessing. You need history for at least two weeks to see a comparison, so **Keep history for** must not be set to one week.
+
+**When does the weekly summary come?**
+Only if you switched on **Send me a weekly summary** in **Settings**. Then it comes once a week, on Monday or on the first day after that when SpiderRed is running, between 9 in the morning and 9 in the evening. It needs the SpiderRed app to be open or in the tray, because Windows shows the note through the app. When you switch it on, the first note comes next week. If SpiderRed watched less than a day of that week, it stays quiet. The same summary is always at the top of the first page.
+
+**Can I see the welcome again?**
+Yes. Open **Help** and press **Show the welcome again**. The welcome shows by itself once for each Windows user.
 
 **What does "Online" mean?**
 SpiderRed saw the device on your network in the last 10 minutes.
@@ -151,6 +166,8 @@ SpiderRed saw the device on your network in the last 10 minutes.
 No. It can see that the phone exists and that it is online. It cannot see inside it.
 
 ## A few words explained
+
+The **Help** page in the app explains many more words.
 
 - **Router**: the box from your internet provider that connects your home to the internet and gives every device an address.
 - **IP address**: a number like `192.168.1.20` that identifies a device on your network, a bit like a house number on a street.
