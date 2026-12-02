@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod connections;
+pub mod device_kind;
 pub mod devices;
 pub mod discovery;
 #[cfg(any(test, feature = "testing"))]
@@ -15,4 +16,5 @@ pub mod live;
 pub mod model;
 pub mod net_source;
 pub mod network;
+pub mod oui;
 pub mod presence;

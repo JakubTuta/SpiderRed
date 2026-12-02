@@ -47,6 +47,8 @@ function device(overrides: Partial<Device> & Pick<Device, 'id' | 'mac' | 'name'>
     userName: null,
     discoveredName: null,
     model: null,
+    vendor: null,
+    kind: 'unknown',
     isRouter: false,
     isThisPc: false,
     usesPrivateAddress: false,

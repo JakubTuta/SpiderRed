@@ -256,6 +256,10 @@ async fn names_devices_from_mdns_netbios_and_the_routers_dns() {
     assert_eq!(tv["name"], "Living Room TV");
     assert_eq!(tv["discoveredName"], "Living Room TV");
     assert_eq!(tv["model"], "Chromecast Ultra");
+    assert_eq!(tv["kind"], "tv");
+    assert_eq!(device(&list, LAPTOP)["kind"], "computer");
+    assert_eq!(device(&list, PRINTER)["kind"], "printer");
+    assert_eq!(device(&list, PC)["kind"], "computer");
     assert_eq!(device(&list, LAPTOP)["name"], "ANNA-LAPTOP");
     assert_eq!(device(&list, PRINTER)["name"], "office-printer");
 }

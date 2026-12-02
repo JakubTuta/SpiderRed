@@ -87,6 +87,37 @@ pub struct UpdateSettingsRequest {
     pub discovery_enabled: Option<bool>,
 }
 
+/// What a device probably is. A guess, see [`crate::device_kind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum DeviceKind {
+    /// The router.
+    Router,
+    /// A desktop or laptop computer.
+    Computer,
+    /// A phone.
+    Phone,
+    /// A tablet.
+    Tablet,
+    /// A TV or a TV stick.
+    Tv,
+    /// A speaker.
+    Speaker,
+    /// A printer.
+    Printer,
+    /// A game console.
+    GameConsole,
+    /// A camera.
+    Camera,
+    /// A smart bulb, plug or other smart-home gadget.
+    SmartHome,
+    /// A network drive.
+    Storage,
+    /// SpiderRed cannot tell.
+    Unknown,
+}
+
 /// A device on the local network.
 #[allow(
     clippy::struct_excessive_bools,
@@ -109,6 +140,11 @@ pub struct Device {
     pub discovered_name: Option<String>,
     /// The model the device reported, if it did.
     pub model: Option<String>,
+    /// Who made the device's network chip, for example "Samsung". `None` for private addresses
+    /// and makers that are not in the bundled list.
+    pub vendor: Option<String>,
+    /// What the device probably is.
+    pub kind: DeviceKind,
     /// This device is the router.
     pub is_router: bool,
     /// This device is the PC running SpiderRed.
@@ -280,6 +316,8 @@ mod tests {
             user_name: None,
             discovered_name: None,
             model: None,
+            vendor: None,
+            kind: DeviceKind::Router,
             is_router: true,
             is_this_pc: false,
             uses_private_address: false,

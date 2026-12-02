@@ -67,6 +67,44 @@ describe('DeviceList', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('says who made a device and what it looks like', async () => {
+    fake.devices = fake.devices.map((d) =>
+      d.id === 3 ? { ...d, name: 'Galaxy S23', vendor: 'Samsung', kind: 'phone' } : d,
+    )
+    renderWithProviders(<DeviceList />)
+
+    const phone = (await screen.findByRole('heading', { name: 'Galaxy S23' })).closest(
+      'li',
+    ) as HTMLElement
+    expect(within(phone).getByText(/Made by Samsung/)).toBeInTheDocument()
+    expect(within(phone).getByText(/Looks like a phone/)).toBeInTheDocument()
+  })
+
+  it('says when it cannot tell what a device is', async () => {
+    renderWithProviders(<DeviceList />)
+
+    const unnamed = (await screen.findByRole('heading', { name: 'Unnamed device' })).closest(
+      'li',
+    ) as HTMLElement
+    expect(within(unnamed).getByText('Type unknown')).toBeInTheDocument()
+
+    const help = within(unnamed).getByRole('button', { name: 'How does SpiderRed guess?' })
+    act(() => {
+      help.focus()
+    })
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/It can be wrong/)
+  })
+
+  it('does not say a router or this PC looks like something', async () => {
+    renderWithProviders(<DeviceList />)
+
+    const router = (await screen.findByRole('heading', { name: 'Your router' })).closest(
+      'li',
+    ) as HTMLElement
+    expect(within(router).queryByText(/Looks like/)).not.toBeInTheDocument()
+    expect(within(router).queryByText('Type unknown')).not.toBeInTheDocument()
+  })
+
   it('explains what online means', async () => {
     renderWithProviders(<DeviceList />)
 

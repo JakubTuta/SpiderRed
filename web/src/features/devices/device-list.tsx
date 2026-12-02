@@ -1,5 +1,3 @@
-import { Router, Monitor, Smartphone } from 'lucide-react'
-
 import type { Device } from '@/api/generated/Device'
 import { HelpTip } from '@/components/layout/help-tip'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/layout/state-views'
@@ -7,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { timeAgo } from '@/lib/format'
 
+import { kindIcons, kindLabels } from './device-kind'
 import { RenameDeviceDialog } from './rename-device-dialog'
 import { useDevices } from './use-devices'
 
@@ -85,6 +84,7 @@ function DeviceCard({ device }: { device: Device }) {
               A device counts as online if SpiderRed saw it on your network in the last 10 minutes.
             </HelpTip>
           </p>
+          <KindLine device={device} />
           {device.model !== null ? (
             <p className="text-sm text-muted-foreground">Model: {device.model}</p>
           ) : null}
@@ -100,6 +100,28 @@ function DeviceCard({ device }: { device: Device }) {
 }
 
 function DeviceIcon({ device }: { device: Device }) {
-  const Icon = device.isRouter ? Router : device.isThisPc ? Monitor : Smartphone
+  const Icon = kindIcons[device.kind]
   return <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+}
+
+/** "Made by Samsung · Looks like a phone": what SpiderRed worked out about the device. */
+function KindLine({ device }: { device: Device }) {
+  const parts: string[] = []
+  if (device.vendor !== null) parts.push(`Made by ${device.vendor}`)
+  if (!device.isRouter && !device.isThisPc) {
+    parts.push(
+      device.kind === 'unknown' ? 'Type unknown' : `Looks like a ${kindLabels[device.kind]}`,
+    )
+  }
+  if (parts.length === 0) return null
+
+  return (
+    <p className="text-sm text-muted-foreground">
+      {parts.join(' · ')}{' '}
+      <HelpTip label="How does SpiderRed guess?">
+        SpiderRed looks at who made the device&apos;s network chip and at what the device says about
+        itself. It can be wrong. You can always rename a device.
+      </HelpTip>
+    </p>
+  )
 }

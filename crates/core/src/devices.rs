@@ -7,9 +7,11 @@ use std::net::IpAddr;
 use jiff::Timestamp;
 
 use crate::api::Device;
+use crate::device_kind::{KindEvidence, guess_kind};
 use crate::discovery::HintSource;
 use crate::model::{DeviceId, IpScope, MacAddress, ip_scope};
 use crate::net_source::{RawNeighbor, RawNetwork};
+use crate::oui;
 use crate::presence::Presence;
 
 /// How many remembered addresses an offline device shows.
@@ -142,6 +144,30 @@ pub fn build_devices(
                 None => remembered_ips(&device.ips),
             };
             let discovered = discovered_name(&device.details);
+            let vendor = oui::vendor_name(device.mac);
+            let names: Vec<&str> = device
+                .user_name
+                .as_deref()
+                .into_iter()
+                .chain(
+                    device
+                        .details
+                        .iter()
+                        .flat_map(|detail| [detail.name.as_deref(), detail.model.as_deref()])
+                        .flatten(),
+                )
+                .collect();
+            let kind = guess_kind(&KindEvidence {
+                is_router,
+                is_this_pc,
+                vendor: vendor.as_deref(),
+                services: &device.services,
+                names: &names,
+                answers_netbios: device
+                    .details
+                    .iter()
+                    .any(|detail| detail.source == HintSource::Netbios),
+            });
             Device {
                 id: device.id.0,
                 mac: device.mac.to_string(),
@@ -154,6 +180,8 @@ pub fn build_devices(
                 user_name: device.user_name.clone(),
                 discovered_name: discovered.map(str::to_owned),
                 model: discovered_model(&device.details).map(str::to_owned),
+                vendor,
+                kind,
                 is_router,
                 is_this_pc,
                 uses_private_address: device.mac.is_locally_administered(),
@@ -252,7 +280,7 @@ fn sort_key(device: &Device) -> (u8, Reverse<Timestamp>, Vec<IpAddr>, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::AdapterKind;
+    use crate::api::{AdapterKind, DeviceKind};
     use crate::net_source::NeighborState;
     use crate::presence::PRESENCE_WINDOW;
 
@@ -434,6 +462,50 @@ mod tests {
         assert_eq!(devices[0].discovered_name.as_deref(), Some("Galaxy S23"));
         assert_eq!(devices[0].model.as_deref(), Some("SM-S911B"));
         assert_eq!(devices[0].user_name, None);
+    }
+
+    #[test]
+    fn shows_the_maker_and_a_guess_of_the_kind() {
+        // A listed Cisco prefix, and a name that says it is a TV.
+        let mut tv = stored(
+            1,
+            MacAddress::new([0x00, 0x00, 0x0c, 1, 2, 3]),
+            None,
+            50,
+            &[],
+        );
+        tv.details = vec![detail(HintSource::Mdns, Some("Living Room TV"), None)];
+        let phone = stored(2, PHONE, None, 50, &[]);
+        let devices = build_devices(&[tv, phone], &[], None, &Presence::new(), ts(NOW_MS));
+
+        let tv = devices.iter().find(|d| d.id == 1).unwrap();
+        assert_eq!(tv.vendor.as_deref(), Some("Cisco"));
+        assert_eq!(tv.kind, DeviceKind::Tv);
+        let phone = devices.iter().find(|d| d.id == 2).unwrap();
+        assert_eq!(phone.vendor, None, "a private address has no maker");
+        assert_eq!(phone.kind, DeviceKind::Unknown);
+    }
+
+    #[test]
+    fn marks_the_router_and_this_pc_by_kind() {
+        let network = net();
+        let seen = sightings(
+            &network,
+            &[neighbor(7, "192.168.1.1", ROUTER, NeighborState::Reachable)],
+        );
+        let rows = [
+            stored(1, ROUTER, None, 50, &["192.168.1.1"]),
+            stored(2, PC, None, 50, &["192.168.1.57"]),
+        ];
+        let devices = build_devices(
+            &rows,
+            &seen,
+            Some(&network),
+            &presence_of(&seen),
+            ts(NOW_MS),
+        );
+        assert_eq!(devices[0].kind, DeviceKind::Router);
+        assert_eq!(devices[1].kind, DeviceKind::Computer);
     }
 
     #[test]

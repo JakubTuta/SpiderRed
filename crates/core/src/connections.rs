@@ -105,6 +105,8 @@ mod tests {
             user_name: None,
             discovered_name: None,
             model: None,
+            vendor: None,
+            kind: crate::api::DeviceKind::Unknown,
             is_router: false,
             is_this_pc: false,
             uses_private_address: false,
