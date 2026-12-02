@@ -132,7 +132,7 @@ All user-visible text follows these rules:
 ## 10. Git and workflow
 
 - **Conventional Commits:** `feat(server): add devices endpoint`. Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`, `chore`. Subject imperative, at most 72 characters.
-- One logical change per commit. After M0, work on short-lived branches and merge when `bun run check` and CI are green.
+- Work directly on `main` (ADR-016). Commit only when `bun run check` is green. One logical change per commit.
 - User-visible change → add a line to `CHANGELOG.md` (Keep a Changelog format, under `Unreleased`).
 - Finishing a roadmap item → tick its checkbox in `docs/ROADMAP.md`.
 - Changing a decision → new ADR in `docs/DECISIONS.md`; never rewrite an accepted ADR except to mark it superseded.

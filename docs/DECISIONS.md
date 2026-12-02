@@ -160,3 +160,15 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - **Data.** Metadata only (addresses, names). Nothing leaves the LAN. ADR-011 still applies to everything else.
 
 **Consequences.** A /24 sweep sends about 254 small ARP packets every 5 minutes. Some security suites may log it. Devices that ignore ARP stay unseen. Any new discovery method or destination class needs a new ADR or an amendment to this one.
+
+---
+
+## ADR-016: Work directly on main
+
+**Status:** Accepted (2026-12-02)
+
+**Context.** SpiderRed has one developer. Short-lived branches (the earlier rule in CLAUDE.md) added merge steps and no review. CI already runs on every push to `main`, so a bad commit is caught there too.
+
+**Decision.** Commit directly to `main`. A commit is made only when `bun run check` passes locally, and it holds one logical change. No feature branches. Pushing is a separate, explicit step.
+
+**Consequences.** `main` can be rolled back with `git revert`. If more people join or a review step is wanted, a new ADR supersedes this one.
