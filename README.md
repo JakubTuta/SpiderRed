@@ -108,6 +108,9 @@ It asks each address on your home network, one by one, whether a device is there
 **Where do the device names come from?**
 The devices tell SpiderRed themselves when it asks, the same way they introduce themselves to a phone app or a printer list. If a device does not answer, it stays "Unnamed device" until you name it. A name you type always wins.
 
+**What is "Whole home internet use"?**
+Your router counts all the data that goes in and out of your home. If it shares that count, SpiderRed asks for it every few seconds and shows how fast the whole household is using the internet, not just this PC. It only asks your own router, and only while **Search my network** is on. Many routers do not share this, and then the Overview page says so. That is normal.
+
 **What do "Made by" and "Looks like a phone" mean?**
 Every network chip has a maker's code built in. SpiderRed looks the maker up in the public list kept by the IEEE, the group that hands out those codes. It also looks at the name and the services a device offers. From that it makes a guess, like "Looks like a TV". It can be wrong, and it says "Type unknown" when it cannot tell. Phones with a private address hide their maker on purpose.
 
