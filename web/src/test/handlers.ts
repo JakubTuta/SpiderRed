@@ -6,6 +6,7 @@ import type { MergeDeviceRequest } from '@/api/generated/MergeDeviceRequest'
 import type { NetworkSummary } from '@/api/generated/NetworkSummary'
 import type { Problem } from '@/api/generated/Problem'
 import type { Settings } from '@/api/generated/Settings'
+import type { TrafficList } from '@/api/generated/TrafficList'
 import type { UpdateSettingsRequest } from '@/api/generated/UpdateSettingsRequest'
 
 /** Full URL of an API path as seen by the tests (see `VITE_API_BASE_URL` in vite.config.ts). */
@@ -126,6 +127,10 @@ export const sampleConnections: Connection[] = [
   },
 ]
 
+export function initialTraffic(): TrafficList {
+  return { available: false, items: [] }
+}
+
 export function initialSettings(): Settings {
   return { discoveryEnabled: false, notifyNewDevices: true }
 }
@@ -136,6 +141,7 @@ export const fake = {
   devices: initialDevices(),
   connections: sampleConnections,
   settings: initialSettings(),
+  traffic: initialTraffic(),
 }
 
 /** The fake server-sent event stream: lets a test push events and see what the app sent. */
@@ -167,6 +173,7 @@ export function resetFake(): void {
   fake.devices = initialDevices()
   fake.connections = sampleConnections
   fake.settings = initialSettings()
+  fake.traffic = initialTraffic()
   endEventStreams()
   eventStream.authorizations = []
 }
@@ -204,6 +211,7 @@ export const handlers = [
   http.get(api('/api/v1/network'), () => HttpResponse.json(fake.network)),
   http.get(api('/api/v1/devices'), () => HttpResponse.json({ items: fake.devices })),
   http.get(api('/api/v1/connections'), () => HttpResponse.json({ items: fake.connections })),
+  http.get(api('/api/v1/traffic'), () => HttpResponse.json(fake.traffic)),
   http.get(api('/api/v1/settings'), () => HttpResponse.json(fake.settings)),
   http.patch(api('/api/v1/settings'), async ({ request }) => {
     const change = (await request.json()) as UpdateSettingsRequest

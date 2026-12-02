@@ -5,6 +5,7 @@ import type { MergeDeviceRequest } from './generated/MergeDeviceRequest'
 import type { NetworkSummary } from './generated/NetworkSummary'
 import type { Problem } from './generated/Problem'
 import type { Settings } from './generated/Settings'
+import type { TrafficList } from './generated/TrafficList'
 import type { UpdateDeviceRequest } from './generated/UpdateDeviceRequest'
 import type { UpdateSettingsRequest } from './generated/UpdateSettingsRequest'
 import { apiFetch } from './connection'
@@ -58,6 +59,10 @@ export async function getDevices(): Promise<Device[]> {
 
 export async function getConnections(): Promise<ConnectionList['items']> {
   return (await request<ConnectionList>('/api/v1/connections')).items
+}
+
+export function getTraffic(): Promise<TrafficList> {
+  return request('/api/v1/traffic')
 }
 
 export function getSettings(): Promise<Settings> {
