@@ -6,6 +6,7 @@ import type { Device } from '@/api/generated/Device'
 import type { DevicePresenceList } from '@/api/generated/DevicePresenceList'
 import type { HistoryRange } from '@/api/generated/HistoryRange'
 import type { HistoryResolution } from '@/api/generated/HistoryResolution'
+import type { InsightReport } from '@/api/generated/InsightReport'
 import type { MergeDeviceRequest } from '@/api/generated/MergeDeviceRequest'
 import type { NamedUsageList } from '@/api/generated/NamedUsageList'
 import type { NetworkSummary } from '@/api/generated/NetworkSummary'
@@ -142,6 +143,26 @@ export function initialSettings(): Settings {
   return { discoveryEnabled: false, notifyNewDevices: true, historyDays: 30 }
 }
 
+/** A week in which SpiderRed has not watched yet, with nothing to say. */
+export function initialInsights(): InsightReport {
+  const nothing = { receivedBytes: 0, sentBytes: 0, measuredSeconds: 0 }
+  return {
+    week: {
+      // Midnight on this PC, as the server sends it, whatever the time zone of the test run.
+      from: new Date(2026, 10, 25).toISOString(),
+      to: new Date(2026, 11, 2).toISOString(),
+      thisWeek: { watchedSeconds: 0, thisPc: nothing, home: nothing },
+      weekBefore: null,
+      comparison: { kind: 'tooLittleMeasured' },
+      topPrograms: [],
+      topWebsites: [],
+      newDevices: [],
+      newDeviceCount: 0,
+    },
+    items: [],
+  }
+}
+
 /** What the fake history endpoints answer, without the range, which comes from the request. */
 export interface FakeHistory {
   usage: UsageBucket[]
@@ -194,6 +215,7 @@ export const fake = {
   settings: initialSettings(),
   traffic: initialTraffic(),
   history: initialHistory(),
+  insights: initialInsights(),
 }
 
 /** The fake server-sent event stream: lets a test push events and see what the app sent. */
@@ -228,6 +250,7 @@ export function resetFake(): void {
   fake.settings = initialSettings()
   fake.traffic = initialTraffic()
   fake.history = initialHistory()
+  fake.insights = initialInsights()
   endEventStreams()
   eventStream.authorizations = []
 }
@@ -268,6 +291,7 @@ export const handlers = [
     HttpResponse.json({ items: fake.connections, about: fake.connectionAbout }),
   ),
   http.get(api('/api/v1/traffic'), () => HttpResponse.json(fake.traffic)),
+  http.get(api('/api/v1/insights'), () => HttpResponse.json(fake.insights)),
   http.get(api('/api/v1/history/usage'), ({ request }) => {
     const range = rangeOf(request)
     return HttpResponse.json({

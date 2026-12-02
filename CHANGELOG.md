@@ -6,6 +6,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+- **Your week** at the top of the Overview. It sums up the last seven days in plain words: how much data this PC used, whether that is more or less than the week before, the programs and websites that used the most, and any new devices. Below it, **Worth a look** lists up to five things that happened or that you can do, each marked News or Tip. Nothing there is a warning. SpiderRed keeps its own words, so no data leaves your PC.
 - **What is this?** buttons next to programs and websites in Activity and History. SpiderRed explains common ones in plain words, for example that Microsoft Edge Update keeps Edge up to date. For a program it does not know, it shows what the program file says about itself, marked as not checked. These descriptions are saved with your history and deleted with it. In History, the many servers of one site, such as YouTube, now count as one site.
 - A **Help** page that explains the words SpiderRed uses ("router", "IP address", "name server" and more) in plain language, with a box to find a word. The small "?" buttons next to those words show the same explanations.
 - A **History** page. It shows how much data this PC and your whole home used over the last hour, day, week, month or year, which programs and websites used the most, and when each device was online. It fills in while SpiderRed runs. Time SpiderRed was not running shows as "not measured", never as zero.

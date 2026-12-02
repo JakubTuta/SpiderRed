@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatBucket, formatBytes, formatDuration, formatRate, plural, timeAgo } from './format'
+import {
+  formatBucket,
+  formatBytes,
+  formatChange,
+  formatDayRange,
+  formatDuration,
+  formatRate,
+  plural,
+  timeAgo,
+} from './format'
 
 const now = new Date('2026-12-01T12:00:00Z')
 
@@ -75,6 +84,33 @@ describe('formatBucket', () => {
 
   it('is honest about unreadable times', () => {
     expect(formatBucket('not a date', 'hour')).toBe('unknown time')
+  })
+})
+
+describe('formatDayRange', () => {
+  it('names the first and the last day of a week', () => {
+    expect(formatDayRange('2026-11-25T00:00:00Z', '2026-12-02T00:00:00Z', 'UTC')).toBe(
+      '25 Nov – 1 Dec',
+    )
+  })
+
+  it('uses the time zone it is given', () => {
+    // Midnight in Warsaw is 23:00 the evening before.
+    expect(formatDayRange('2026-11-24T23:00:00Z', '2026-12-01T23:00:00Z', 'Europe/Warsaw')).toBe(
+      '25 Nov – 1 Dec',
+    )
+  })
+
+  it('is honest about unreadable times', () => {
+    expect(formatDayRange('nope', '2026-12-02T00:00:00Z')).toBe('unknown days')
+  })
+})
+
+describe('formatChange', () => {
+  it('says more, less or the same, in whole percent', () => {
+    expect(formatChange(40)).toBe('That is about 40% more than the week before.')
+    expect(formatChange(-25)).toBe('That is about 25% less than the week before.')
+    expect(formatChange(0)).toBe('That is about the same as the week before.')
   })
 })
 

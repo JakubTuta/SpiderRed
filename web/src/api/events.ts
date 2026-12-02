@@ -6,13 +6,17 @@ import { apiFetch } from './connection'
 import { queryKeys } from './query-keys'
 import { SseParser } from './sse'
 
-/** Server-sent event name → the query it makes stale. */
+/**
+ * Server-sent event name → the queries it makes stale. The week report is built from devices
+ * and history, so it follows both. `network.changed` and `traffic.changed` are far too frequent
+ * for it.
+ */
 const EVENT_KEYS = {
-  'network.changed': queryKeys.network,
-  'devices.changed': queryKeys.devices,
-  'connections.changed': queryKeys.connections,
-  'traffic.changed': queryKeys.traffic,
-  'history.changed': queryKeys.history,
+  'network.changed': [queryKeys.network],
+  'devices.changed': [queryKeys.devices, queryKeys.insights],
+  'connections.changed': [queryKeys.connections],
+  'traffic.changed': [queryKeys.traffic],
+  'history.changed': [queryKeys.history, queryKeys.insights],
 } as const
 
 /** How long to wait before asking for the stream again, doubling up to the longest. */
@@ -86,8 +90,8 @@ function handleEvent(queryClient: QueryClient, name: string): void {
     void queryClient.invalidateQueries()
     return
   }
-  const key = (EVENT_KEYS as Record<string, readonly string[] | undefined>)[name]
-  if (key !== undefined) void queryClient.invalidateQueries({ queryKey: key })
+  const keys = (EVENT_KEYS as Record<string, readonly (readonly string[])[] | undefined>)[name]
+  for (const queryKey of keys ?? []) void queryClient.invalidateQueries({ queryKey })
 }
 
 /** Reads the stream until it ends or `signal` aborts. */

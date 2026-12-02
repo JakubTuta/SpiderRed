@@ -8,6 +8,7 @@ export const queryKeys = {
   traffic: ['traffic'] as const,
   settings: ['settings'] as const,
   history: ['history'] as const,
+  insights: ['insights'] as const,
 }
 
 /** The history queries. All start with `queryKeys.history`, so one event makes them all stale. */

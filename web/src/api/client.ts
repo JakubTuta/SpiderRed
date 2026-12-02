@@ -2,6 +2,7 @@ import type { ConnectionList } from './generated/ConnectionList'
 import type { Device } from './generated/Device'
 import type { DeviceList } from './generated/DeviceList'
 import type { DevicePresenceList } from './generated/DevicePresenceList'
+import type { InsightReport } from './generated/InsightReport'
 import type { HistoryRange } from './generated/HistoryRange'
 import type { MergeDeviceRequest } from './generated/MergeDeviceRequest'
 import type { NamedUsageList } from './generated/NamedUsageList'
@@ -69,6 +70,10 @@ export async function getDevices(): Promise<Device[]> {
 
 export function getConnections(): Promise<ConnectionList> {
   return request('/api/v1/connections')
+}
+
+export function getInsights(): Promise<InsightReport> {
+  return request('/api/v1/insights')
 }
 
 export function getTraffic(): Promise<TrafficList> {

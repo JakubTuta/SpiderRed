@@ -90,6 +90,26 @@ export function formatBucket(
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone })
 }
 
+/**
+ * The days of a week as a range: "25 Nov – 1 Dec". `from` is the start of the first day and `to`
+ * the start of the day after the last one, as the server sends them. `timeZone` is for tests.
+ */
+export function formatDayRange(from: string, to: string, timeZone?: string): string {
+  const first = new Date(from)
+  const last = new Date(new Date(to).getTime() - 1)
+  if (Number.isNaN(first.getTime()) || Number.isNaN(last.getTime())) return 'unknown days'
+  const day = (date: Date) =>
+    date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone })
+  return `${day(first)} – ${day(last)}`
+}
+
+/** A change in percent as a sentence about the week before: "That is about 40% more …". */
+export function formatChange(percent: number): string {
+  if (percent === 0) return 'That is about the same as the week before.'
+  const word = percent > 0 ? 'more' : 'less'
+  return `That is about ${Math.abs(percent)}% ${word} than the week before.`
+}
+
 /** `plural(1, 'device')` gives "1 device", `plural(3, 'device')` gives "3 devices". */
 export function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`

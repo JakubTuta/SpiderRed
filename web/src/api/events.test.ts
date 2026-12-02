@@ -44,6 +44,30 @@ describe('connectEvents', () => {
     expect(isStale(queryKeys.connections)).toBe(false)
   })
 
+  it('asks for the week report again when devices or history change, but not for every poll', async () => {
+    const { client, isStale } = await setup()
+
+    emitEvent('network.changed')
+    emitEvent('traffic.changed')
+    emitEvent('connections.changed')
+    await waitFor(() => {
+      expect(isStale(queryKeys.connections)).toBe(true)
+    })
+    expect(isStale(queryKeys.insights)).toBe(false)
+
+    emitEvent('devices.changed')
+    await waitFor(() => {
+      expect(isStale(queryKeys.insights)).toBe(true)
+    })
+    client.setQueryData(queryKeys.insights, [])
+    expect(isStale(queryKeys.insights)).toBe(false)
+
+    emitEvent('history.changed')
+    await waitFor(() => {
+      expect(isStale(queryKeys.insights)).toBe(true)
+    })
+  })
+
   it('makes every history query stale when the history changed', async () => {
     const { client, isStale } = await setup()
     client.setQueryData(historyKeys.usage('day'), [])
