@@ -7,7 +7,8 @@ use jiff::Timestamp;
 use rusqlite::{Connection, params};
 use rusqlite_migration::{M, Migrations};
 use spiderred_core::api::{Settings, UpdateSettingsRequest};
-use spiderred_core::devices::{Sighting, StoredDevice, StoredIp};
+use spiderred_core::devices::{Sighting, StoredDetail, StoredDevice, StoredIp};
+use spiderred_core::discovery::{DeviceHint, HintSource};
 use spiderred_core::model::{DeviceId, DeviceName, MacAddress};
 
 use crate::error::StoreError;
@@ -18,6 +19,7 @@ const LAST_SEEN_WRITE_INTERVAL_MS: i64 = 60_000;
 const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0001_init.sql")),
     M::up(include_str!("../migrations/0002_settings.sql")),
+    M::up(include_str!("../migrations/0003_device_details.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 
@@ -121,7 +123,65 @@ impl Store {
         Ok(())
     }
 
-    /// All devices with their remembered addresses, oldest first.
+    /// Saves what devices said about themselves, in one transaction. Each hint belongs to the
+    /// device with the given hardware address; hints for unknown devices are skipped.
+    ///
+    /// A source that sends a new name replaces its old one. A source that sends no name keeps
+    /// the old one.
+    pub fn record_hints(
+        &self,
+        hints: &[(MacAddress, DeviceHint)],
+        now: Timestamp,
+    ) -> Result<(), StoreError> {
+        let now_ms = now.as_millisecond();
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        for (mac, hint) in hints {
+            let device_id: Option<i64> = transaction
+                .prepare_cached("SELECT id FROM devices WHERE mac = ?1")?
+                .query_row([mac.to_string()], |row| row.get(0))
+                .map(Some)
+                .or_else(|error| match error {
+                    rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                    other => Err(other),
+                })?;
+            let Some(device_id) = device_id else {
+                continue;
+            };
+
+            if hint.name.is_some() || hint.model.is_some() {
+                transaction
+                    .prepare_cached(
+                        "INSERT INTO device_details (device_id, source, name, model, seen_ms) \
+                         VALUES (?1, ?2, ?3, ?4, ?5) \
+                         ON CONFLICT (device_id, source) DO UPDATE SET \
+                         name = COALESCE(excluded.name, name), \
+                         model = COALESCE(excluded.model, model), \
+                         seen_ms = excluded.seen_ms",
+                    )?
+                    .execute(params![
+                        device_id,
+                        hint.source.as_str(),
+                        hint.name,
+                        hint.model,
+                        now_ms
+                    ])?;
+            }
+            for service in &hint.services {
+                transaction
+                    .prepare_cached(
+                        "INSERT INTO device_services (device_id, service, seen_ms) \
+                         VALUES (?1, ?2, ?3) \
+                         ON CONFLICT (device_id, service) DO UPDATE SET seen_ms = excluded.seen_ms",
+                    )?
+                    .execute(params![device_id, service, now_ms])?;
+            }
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// All devices with their remembered addresses and details, oldest first.
     pub fn list_devices(&self) -> Result<Vec<StoredDevice>, StoreError> {
         let connection = self.connection();
         read_devices(&connection, None)
@@ -217,6 +277,49 @@ fn read_devices(
         });
     }
 
+    let mut details_by_device: HashMap<i64, Vec<StoredDetail>> = HashMap::new();
+    let mut statement = connection.prepare_cached(
+        "SELECT device_id, source, name, model FROM device_details \
+         WHERE (?1 IS NULL OR device_id = ?1) ORDER BY device_id, source",
+    )?;
+    let detail_rows = statement.query_map([filter], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            row.get::<_, Option<String>>(3)?,
+        ))
+    })?;
+    for detail_row in detail_rows {
+        let (device_id, source_text, name, model) = detail_row?;
+        let source = HintSource::parse(&source_text)
+            .ok_or_else(|| StoreError::Corrupt(format!("bad hint source {source_text:?}")))?;
+        details_by_device
+            .entry(device_id)
+            .or_default()
+            .push(StoredDetail {
+                source,
+                name,
+                model,
+            });
+    }
+
+    let mut services_by_device: HashMap<i64, Vec<String>> = HashMap::new();
+    let mut statement = connection.prepare_cached(
+        "SELECT device_id, service FROM device_services \
+         WHERE (?1 IS NULL OR device_id = ?1) ORDER BY device_id, service",
+    )?;
+    let service_rows = statement.query_map([filter], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+    })?;
+    for service_row in service_rows {
+        let (device_id, service) = service_row?;
+        services_by_device
+            .entry(device_id)
+            .or_default()
+            .push(service);
+    }
+
     rows.into_iter()
         .map(|row| {
             Ok(StoredDevice {
@@ -229,6 +332,8 @@ fn read_devices(
                 first_seen: timestamp(row.first_seen_ms)?,
                 last_seen: timestamp(row.last_seen_ms)?,
                 ips: ips_by_device.remove(&row.id).unwrap_or_default(),
+                details: details_by_device.remove(&row.id).unwrap_or_default(),
+                services: services_by_device.remove(&row.id).unwrap_or_default(),
             })
         })
         .collect()
@@ -381,5 +486,93 @@ mod tests {
             .update_settings(&UpdateSettingsRequest::default())
             .unwrap();
         assert!(result.discovery_enabled);
+    }
+
+    fn hint(source: HintSource, name: Option<&str>, model: Option<&str>) -> DeviceHint {
+        DeviceHint {
+            ip: "192.168.1.20".parse().unwrap(),
+            source,
+            name: name.map(str::to_owned),
+            model: model.map(str::to_owned),
+            services: vec!["_googlecast._tcp".to_owned()],
+        }
+    }
+
+    fn store_with_phone() -> Store {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .record_sightings(&[sighting(PHONE, &["192.168.1.20"], true)], ts(0))
+            .unwrap();
+        store
+    }
+
+    #[test]
+    fn saves_what_a_device_said_about_itself() {
+        let store = store_with_phone();
+        store
+            .record_hints(
+                &[
+                    (
+                        PHONE,
+                        hint(HintSource::Mdns, Some("Galaxy S23"), Some("SM-S911B")),
+                    ),
+                    (PHONE, hint(HintSource::Netbios, Some("GALAXY"), None)),
+                ],
+                ts(5_000),
+            )
+            .unwrap();
+
+        let device = &store.list_devices().unwrap()[0];
+        assert_eq!(device.details.len(), 2);
+        let mdns = device
+            .details
+            .iter()
+            .find(|d| d.source == HintSource::Mdns)
+            .unwrap();
+        assert_eq!(mdns.name.as_deref(), Some("Galaxy S23"));
+        assert_eq!(mdns.model.as_deref(), Some("SM-S911B"));
+        assert_eq!(device.services, ["_googlecast._tcp"]);
+    }
+
+    #[test]
+    fn a_new_name_replaces_the_old_one_but_a_missing_one_keeps_it() {
+        let store = store_with_phone();
+        let save =
+            |hint: DeviceHint, at: i64| store.record_hints(&[(PHONE, hint)], ts(at)).unwrap();
+        save(hint(HintSource::Mdns, Some("Old name"), Some("Model A")), 1);
+        save(hint(HintSource::Mdns, None, Some("Model B")), 2);
+
+        let detail = store.list_devices().unwrap()[0].details[0].clone();
+        assert_eq!(detail.name.as_deref(), Some("Old name"));
+        assert_eq!(detail.model.as_deref(), Some("Model B"));
+
+        save(hint(HintSource::Mdns, Some("New name"), None), 3);
+        let detail = store.list_devices().unwrap()[0].details[0].clone();
+        assert_eq!(detail.name.as_deref(), Some("New name"));
+    }
+
+    #[test]
+    fn skips_hints_for_unknown_devices_and_empty_hints() {
+        let store = store_with_phone();
+        store
+            .record_hints(
+                &[
+                    (ROUTER, hint(HintSource::Mdns, Some("Ghost"), None)),
+                    (PHONE, hint(HintSource::Dns, None, None)),
+                ],
+                ts(1),
+            )
+            .unwrap();
+        let devices = store.list_devices().unwrap();
+        assert_eq!(devices.len(), 1);
+        assert!(
+            devices[0].details.is_empty(),
+            "a hint with no name or model is not saved"
+        );
+        assert_eq!(
+            devices[0].services,
+            ["_googlecast._tcp"],
+            "but its services are"
+        );
     }
 }
