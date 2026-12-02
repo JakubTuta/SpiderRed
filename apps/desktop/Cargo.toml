@@ -14,6 +14,8 @@ tauri-build.workspace = true
 [dependencies]
 anyhow.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+spiderred-core.workspace = true
 spiderred-server.workspace = true
 spiderred-store.workspace = true
 spiderred-winnet.workspace = true
@@ -24,6 +26,10 @@ tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[dev-dependencies]
+jiff.workspace = true
+spiderred-core = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

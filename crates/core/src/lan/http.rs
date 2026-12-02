@@ -114,6 +114,22 @@ pub fn get_request(url: &HttpUrl) -> Vec<u8> {
     .into_bytes()
 }
 
+/// A `GET` request with `Authorization: Bearer <token>`, for the backend's own API on this PC
+/// (ADR-019). Anything in `token` that is not a visible ASCII character is dropped, so it
+/// cannot add headers.
+pub fn authorized_get_request(url: &HttpUrl, token: &str) -> Vec<u8> {
+    let token: String = token.chars().filter(char::is_ascii_graphic).collect();
+    format!(
+        "GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUser-Agent: SpiderRed\r\n\
+         Authorization: Bearer {token}\r\nAccept: application/json\r\n\
+         Connection: close\r\n\r\n",
+        path = url.path,
+        host = url.host,
+        port = url.port,
+    )
+    .into_bytes()
+}
+
 /// A `POST` request with a SOAP body, as UPnP control calls use.
 pub fn soap_request(url: &HttpUrl, soap_action: &str, body: &str) -> Vec<u8> {
     format!(
@@ -215,6 +231,27 @@ mod tests {
 
     fn url(text: &str) -> HttpUrl {
         parse_http_url(text).unwrap()
+    }
+
+    #[test]
+    fn asks_with_a_token_and_cannot_be_made_to_add_headers() {
+        let target = url("http://127.0.0.1:47821/api/v1/health");
+        let text = String::from_utf8(authorized_get_request(&target, "abc123")).unwrap();
+        assert!(
+            text.starts_with("GET /api/v1/health HTTP/1.1\r\n"),
+            "{text}"
+        );
+        assert!(text.contains("\r\nHost: 127.0.0.1:47821\r\n"), "{text}");
+        assert!(
+            text.contains("\r\nAuthorization: Bearer abc123\r\n"),
+            "{text}"
+        );
+        assert!(text.ends_with("\r\n\r\n"), "{text}");
+
+        let sneaky = authorized_get_request(&target, "abc\r\nX-Evil: 1");
+        let text = String::from_utf8(sneaky).unwrap();
+        assert!(text.contains("Bearer abcX-Evil:1\r\n"), "{text}");
+        assert!(!text.contains("\r\nX-Evil"), "{text}");
     }
 
     #[test]

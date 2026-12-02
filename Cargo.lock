@@ -3468,7 +3468,10 @@ name = "spiderred-desktop"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "jiff 0.2.46",
  "serde",
+ "serde_json",
+ "spiderred-core",
  "spiderred-server",
  "spiderred-store",
  "spiderred-winnet",

@@ -1,71 +1,161 @@
-//! Starts the `SpiderRed` backend inside the desktop app.
+//! Where the `SpiderRed` backend runs: as the Windows Service when it is there, otherwise inside
+//! this app (ADR-020).
 
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
-use spiderred_server::{ApiToken, App, NewDeviceAlert, ServerConfig};
+use spiderred_server::{ApiToken, App, ServerConfig};
 use spiderred_store::Store;
 use spiderred_winnet::WinNetSource;
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Manager};
-use tauri_plugin_notification::NotificationExt;
 use tokio::net::TcpListener;
-use tokio::sync::broadcast::Receiver;
-use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
+
+use crate::connect::{self, Connection};
 
 /// Origin of the Vite dev server, allowed in debug builds only.
 const DEV_ORIGIN: &str = "http://localhost:5173";
 
-/// Handle to the running backend, kept in Tauri's managed state.
+/// Set this to `1` to make a debug build use the installed service. Release builds always try.
+const USE_SERVICE_VARIABLE: &str = "SPIDERRED_USE_SERVICE";
+
+/// How often a service that stopped answering is asked again before the app gives up on it.
+const SERVICE_RETRIES: u32 = 3;
+
+/// How long to wait between those questions. A service that crashed comes back within seconds.
+const SERVICE_RETRY_PAUSE: Duration = Duration::from_millis(1500);
+
+/// Which backend the app talks to.
+enum Current {
+    /// The Windows Service. Its address changes whenever it restarts, so it is looked up again
+    /// each time.
+    Service,
+    /// A backend started inside this app. It stays until the app quits.
+    InProcess(Running),
+}
+
+/// A backend running inside this app.
+struct Running {
+    connection: Connection,
+    task: JoinHandle<()>,
+}
+
+/// The backend this app uses, kept in Tauri's managed state.
 pub(crate) struct Backend {
-    base_url: String,
-    token: ApiToken,
+    /// Where the in-process backend keeps its database.
+    data_dir: PathBuf,
+    current: Mutex<Current>,
+    /// Cancelled when the app quits. Stops the in-process backend and the alert watcher.
     shutdown: CancellationToken,
-    task: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Backend {
-    /// Address of the API, for example `http://127.0.0.1:51234`.
-    pub(crate) fn base_url(&self) -> &str {
-        &self.base_url
+    /// Uses the service if it answers (always in release builds, in debug builds only when
+    /// `SPIDERRED_USE_SERVICE=1`), otherwise starts a backend inside the app.
+    pub(crate) async fn start(app: &AppHandle) -> anyhow::Result<Self> {
+        let data_dir = app
+            .path()
+            .app_local_data_dir()
+            .context("could not find the folder for SpiderRed's data")?;
+        let shutdown = CancellationToken::new();
+
+        let current = if let Some(connection) = find_service_if_wanted().await {
+            tracing::info!(port = connection.port, "using the SpiderRed service");
+            Current::Service
+        } else {
+            tracing::info!("the SpiderRed service is not available; running inside the app");
+            Current::InProcess(start_in_process(&data_dir, shutdown.clone()).await?)
+        };
+        Ok(Self {
+            data_dir,
+            current: Mutex::new(current),
+            shutdown,
+        })
     }
 
-    /// The token every request to the API must carry (ADR-019).
-    pub(crate) fn token(&self) -> &ApiToken {
-        &self.token
+    /// How to reach the backend right now.
+    ///
+    /// When the service stopped answering it gets a few seconds to come back (Windows restarts
+    /// it after a crash). If it does not, the app starts its own backend and keeps it until it
+    /// quits (fail open: the app works, only what needs the service is missing).
+    pub(crate) async fn connection(&self) -> anyhow::Result<Connection> {
+        let mut current = self.current.lock().await;
+        let service = match &*current {
+            Current::InProcess(running) => return Ok(running.connection.clone()),
+            Current::Service => {
+                let mut found = None;
+                for attempt in 0..SERVICE_RETRIES {
+                    if attempt > 0 {
+                        tokio::time::sleep(SERVICE_RETRY_PAUSE).await;
+                    }
+                    found = connect::find_service().await;
+                    if found.is_some() {
+                        break;
+                    }
+                }
+                found
+            }
+        };
+        if let Some(connection) = service {
+            return Ok(connection);
+        }
+        tracing::warn!("the SpiderRed service stopped answering; running inside the app");
+        let running = start_in_process(&self.data_dir, self.shutdown.clone()).await?;
+        let connection = running.connection.clone();
+        *current = Current::InProcess(running);
+        Ok(connection)
     }
 
-    /// Asks the backend to stop and waits up to `grace` for it to finish.
+    /// Cancelled when the app quits.
+    pub(crate) fn shutdown_token(&self) -> CancellationToken {
+        self.shutdown.clone()
+    }
+
+    /// Stops what the app started and waits up to `grace` for it. The service is left running.
     pub(crate) fn stop(&self, grace: Duration) {
         self.shutdown.cancel();
-        let task = self
-            .task
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some(task) = task {
-            let waited = tauri::async_runtime::block_on(tokio::time::timeout(grace, task));
-            if waited.is_err() {
+        tauri::async_runtime::block_on(async {
+            let mut current = self.current.lock().await;
+            if let Current::InProcess(running) = &mut *current
+                && tokio::time::timeout(grace, &mut running.task)
+                    .await
+                    .is_err()
+            {
                 tracing::warn!("the backend did not stop in time");
             }
-        }
+        });
+    }
+}
+
+async fn find_service_if_wanted() -> Option<Connection> {
+    let wanted =
+        !cfg!(debug_assertions) || std::env::var(USE_SERVICE_VARIABLE).is_ok_and(|v| v == "1");
+    if wanted {
+        connect::find_service().await
+    } else {
+        None
     }
 }
 
 /// Opens the database, binds a random loopback port and starts serving.
-pub(crate) fn start(app: &AppHandle) -> anyhow::Result<Backend> {
-    let data_dir = app
-        .path()
-        .app_local_data_dir()
-        .context("could not find the folder for SpiderRed's data")?;
+async fn start_in_process(
+    data_dir: &std::path::Path,
+    shutdown: CancellationToken,
+) -> anyhow::Result<Running> {
     let db_path = data_dir.join("spiderred.db");
     tracing::info!(path = %db_path.display(), "opening database");
-    let store = Arc::new(Store::open(&db_path).context("could not open the database")?);
+    let store = tokio::task::spawn_blocking(move || Store::open(&db_path))
+        .await
+        .context("the database task failed")?
+        .context("could not open the database")?;
 
-    let listener = tauri::async_runtime::block_on(TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
         .context("could not open a local port for the backend")?;
     let port = listener
         .local_addr()
@@ -78,74 +168,19 @@ pub(crate) fn start(app: &AppHandle) -> anyhow::Result<Backend> {
         config.allowed_origins.push(DEV_ORIGIN.to_owned());
     }
 
-    let shutdown = CancellationToken::new();
-    let task = tauri::async_runtime::spawn({
-        let shutdown = shutdown.clone();
-        let handle = app.clone();
-        async move {
-            let local_addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-            let source = Arc::new(WinNetSource::new());
-            let server = match App::new(local_addr, config, source, store, shutdown.clone()).await {
-                Ok(server) => server,
-                Err(error) => {
-                    tracing::error!(%error, "the backend could not start");
-                    return;
-                }
-            };
-            // Subscribe before serving, so no alert is missed.
-            tauri::async_runtime::spawn(show_alerts(
-                handle,
-                server.new_device_alerts(),
-                shutdown.clone(),
-            ));
-            tracing::info!(address = %local_addr, "API listening");
-            if let Err(error) = server.serve(listener).await {
-                tracing::error!(%error, "the backend stopped with an error");
-            }
+    let local_addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let source = Arc::new(WinNetSource::new());
+    let server = App::new(local_addr, config, source, Arc::new(store), shutdown)
+        .await
+        .context("the backend could not start")?;
+    let task = tauri::async_runtime::spawn(async move {
+        tracing::info!(address = %local_addr, "API listening");
+        if let Err(error) = server.serve(listener).await {
+            tracing::error!(%error, "the backend stopped with an error");
         }
     });
-
-    Ok(Backend {
-        base_url: format!("http://127.0.0.1:{port}"),
-        token,
-        shutdown,
-        task: Mutex::new(Some(task)),
+    Ok(Running {
+        connection: Connection { port, token },
+        task,
     })
-}
-
-/// Shows a Windows notification for every alert about a device that just joined, until the
-/// backend stops. Whether alerts are wanted is decided by the backend (the setting), not here.
-async fn show_alerts(
-    app: AppHandle,
-    mut alerts: Receiver<NewDeviceAlert>,
-    shutdown: CancellationToken,
-) {
-    let mut warned = false;
-    loop {
-        let alert = tokio::select! {
-            () = shutdown.cancelled() => break,
-            received = alerts.recv() => match received {
-                Ok(alert) => alert,
-                // Alerts are rare. Missing some is not worth more than carrying on.
-                Err(RecvError::Lagged(_)) => continue,
-                Err(RecvError::Closed) => break,
-            },
-        };
-        let Some(text) = alert.toast_text() else {
-            continue;
-        };
-        let shown = app
-            .notification()
-            .builder()
-            .title(text.title)
-            .body(text.body)
-            .show();
-        if let Err(error) = shown
-            && !warned
-        {
-            // Say it once: a notification that cannot be shown will keep failing.
-            warned = true;
-            tracing::warn!(%error, "could not show a notification");
-        }
-    }
 }

@@ -1,13 +1,16 @@
 //! `SpiderRed` desktop app.
 //!
-//! A Tauri window around the React UI. The backend (`spiderred-server`) runs inside this process
-//! on a random loopback port, which the UI learns through the `api_connection` command together
-//! with the API token (ADR-019). Closing the
+//! A Tauri window around the React UI. The backend (`spiderred-server`) is the Windows Service
+//! when it is installed and answering. Otherwise it runs inside this process (ADR-020). Either
+//! way the UI learns where it listens through the `api_connection` command, together with the
+//! API token (ADR-019). Closing the
 //! window hides it to the tray; "Quit" in the tray menu exits.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
+mod alerts;
 mod backend;
+mod connect;
 mod tray;
 
 use std::time::Duration;
@@ -35,15 +38,15 @@ struct ApiConnection {
 
 /// Tells the UI where the backend listens and which token it needs.
 #[tauri::command]
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "Tauri hands command state over by value"
-)]
-fn api_connection(backend: tauri::State<'_, Backend>) -> ApiConnection {
-    ApiConnection {
-        base_url: backend.base_url().to_owned(),
-        token: backend.token().as_str().to_owned(),
-    }
+async fn api_connection(backend: tauri::State<'_, Backend>) -> Result<ApiConnection, String> {
+    let connection = backend.connection().await.map_err(|error| {
+        tracing::error!(error = %format!("{error:#}"), "no backend to connect to");
+        "SpiderRed's background service is not answering.".to_owned()
+    })?;
+    Ok(ApiConnection {
+        base_url: connection.base_url(),
+        token: connection.token.as_str().to_owned(),
+    })
 }
 
 /// Brings the main window to the front, showing it if it was hidden in the tray.
@@ -71,7 +74,9 @@ fn main() -> anyhow::Result<()> {
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![api_connection])
         .setup(|app| {
-            app.manage(backend::start(app.handle())?);
+            let backend = tauri::async_runtime::block_on(Backend::start(app.handle()))?;
+            alerts::watch(app.handle().clone(), backend.shutdown_token());
+            app.manage(backend);
             tray::create(app.handle())?;
             // Started by Windows at sign-in: stay in the tray instead of opening the window.
             if !std::env::args().any(|arg| arg == START_MINIMIZED_FLAG) {
