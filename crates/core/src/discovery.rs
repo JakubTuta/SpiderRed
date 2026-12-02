@@ -2,7 +2,7 @@
 //!
 //! The limits here are the ones approved in ADR-015.
 
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
 
 use jiff::Timestamp;
 
@@ -31,34 +31,178 @@ pub struct DiscoveryStatus {
 /// Empty when there is no IPv4 address, when the address is not a private (LAN) one, or when the
 /// subnet has no other hosts (prefix 31 or 32).
 pub fn sweep_targets(net: &RawNetwork) -> Vec<Ipv4Addr> {
-    let own: Vec<Ipv4Addr> = net
-        .local_ips
-        .iter()
-        .filter_map(|ip| match ip {
-            IpAddr::V4(v4) => Some(*v4),
-            IpAddr::V6(_) => None,
-        })
-        .collect();
-    let (Some(&first), Some(prefix_len)) = (own.first(), net.ipv4_prefix_len) else {
+    let Some(range) = SubnetRange::of(net) else {
         return Vec::new();
     };
-    if ip_scope(IpAddr::V4(first)) != IpScope::Lan || !(1..=30).contains(&prefix_len) {
-        return Vec::new();
+    (range.network + 1..range.broadcast)
+        .map(Ipv4Addr::from)
+        .filter(|ip| !range.own.contains(ip) && ip_scope(IpAddr::V4(*ip)) == IpScope::Lan)
+        .collect()
+}
+
+/// Where a hint about a device came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum HintSource {
+    /// mDNS and DNS-SD (Apple, Google, printers, many smart devices).
+    Mdns,
+    /// UPnP device description found through SSDP.
+    Ssdp,
+    /// NetBIOS node status (Windows PCs, NAS boxes, printers).
+    Netbios,
+    /// A reverse DNS lookup on the router or another LAN DNS server.
+    Dns,
+}
+
+impl HintSource {
+    /// The text saved in the database.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Mdns => "mdns",
+            Self::Ssdp => "ssdp",
+            Self::Netbios => "netbios",
+            Self::Dns => "dns",
+        }
     }
 
-    let prefix_len = if prefix_len < WIDEST_PREFIX {
-        FALLBACK_PREFIX
-    } else {
-        prefix_len
-    };
-    let mask = u32::MAX << (32 - u32::from(prefix_len));
-    let network = u32::from(first) & mask;
-    let broadcast = network | !mask;
+    /// The source for a saved text, if it is one of ours.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Mdns, Self::Ssdp, Self::Netbios, Self::Dns]
+            .into_iter()
+            .find(|source| source.as_str() == text)
+    }
+}
 
-    (network + 1..broadcast)
-        .map(Ipv4Addr::from)
-        .filter(|ip| !own.contains(ip) && ip_scope(IpAddr::V4(*ip)) == IpScope::Lan)
-        .collect()
+/// Something a device said about itself when asked, tied to its network address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceHint {
+    /// The address that answered.
+    pub ip: IpAddr,
+    /// How it was found out.
+    pub source: HintSource,
+    /// What the device calls itself.
+    pub name: Option<String>,
+    /// Its model, as it says.
+    pub model: Option<String>,
+    /// Services it offers, such as `_googlecast._tcp`.
+    pub services: Vec<String>,
+}
+
+/// Most services kept for one device.
+const MAX_SERVICES_PER_DEVICE: usize = 16;
+
+/// Joins hints of the same address and source into one: the first name and model win, services
+/// are combined. The order of first appearance is kept.
+pub fn merge_hints(hints: Vec<DeviceHint>) -> Vec<DeviceHint> {
+    let mut merged: Vec<DeviceHint> = Vec::new();
+    for hint in hints {
+        let Some(existing) = merged
+            .iter_mut()
+            .find(|known| known.ip == hint.ip && known.source == hint.source)
+        else {
+            merged.push(hint);
+            continue;
+        };
+        if existing.name.is_none() {
+            existing.name = hint.name;
+        }
+        if existing.model.is_none() {
+            existing.model = hint.model;
+        }
+        for service in hint.services {
+            if !existing.services.contains(&service)
+                && existing.services.len() < MAX_SERVICES_PER_DEVICE
+            {
+                existing.services.push(service);
+            }
+        }
+    }
+    merged
+}
+
+/// The UDP ports SpiderRed may talk to on one device of the local network.
+const DEVICE_UDP_PORTS: [u16; 2] = [137, 5353];
+
+/// The DNS port.
+const DNS_PORT: u16 = 53;
+
+/// Whether SpiderRed may send a UDP packet to `target` (ADR-015). Allowed:
+///
+/// - the mDNS group `224.0.0.251:5353`,
+/// - the SSDP group `239.255.255.250:1900`,
+/// - a device in this PC's own subnet, on a name-service port (NetBIOS or mDNS),
+/// - a DNS server inside the LAN, on port 53.
+///
+/// Everything else, and in particular every internet address, is refused.
+pub fn allowed_udp_target(target: SocketAddrV4, net: &RawNetwork) -> bool {
+    let (ip, port) = (*target.ip(), target.port());
+    if ip == MDNS_GROUP {
+        return port == MDNS_PORT;
+    }
+    if ip == SSDP_GROUP {
+        return port == SSDP_PORT;
+    }
+    if port == DNS_PORT {
+        return net.dns_servers.contains(&IpAddr::V4(ip))
+            && ip_scope(IpAddr::V4(ip)) == IpScope::Lan;
+    }
+    DEVICE_UDP_PORTS.contains(&port) && in_own_subnet(ip, net)
+}
+
+/// The mDNS group address and port (RFC 6762).
+const MDNS_GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 251);
+const MDNS_PORT: u16 = 5353;
+/// The SSDP group address and port.
+const SSDP_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 250);
+const SSDP_PORT: u16 = 1900;
+
+/// Whether `ip` is another device of this PC's own private subnet: one of the addresses a
+/// sweep asks. False for this PC, the network address and the broadcast address.
+pub fn in_own_subnet(ip: Ipv4Addr, net: &RawNetwork) -> bool {
+    let Some(range) = SubnetRange::of(net) else {
+        return false;
+    };
+    let value = u32::from(ip);
+    value > range.network
+        && value < range.broadcast
+        && !range.own.contains(&ip)
+        && ip_scope(IpAddr::V4(ip)) == IpScope::Lan
+}
+
+/// The host range of this PC's own subnet.
+struct SubnetRange {
+    own: Vec<Ipv4Addr>,
+    network: u32,
+    broadcast: u32,
+}
+
+impl SubnetRange {
+    /// `None` without a private IPv4 address and a usable prefix.
+    fn of(net: &RawNetwork) -> Option<Self> {
+        let own: Vec<Ipv4Addr> = net
+            .local_ips
+            .iter()
+            .filter_map(|ip| match ip {
+                IpAddr::V4(v4) => Some(*v4),
+                IpAddr::V6(_) => None,
+            })
+            .collect();
+        let (&first, prefix_len) = (own.first()?, net.ipv4_prefix_len?);
+        if ip_scope(IpAddr::V4(first)) != IpScope::Lan || !(1..=30).contains(&prefix_len) {
+            return None;
+        }
+        let prefix_len = if prefix_len < WIDEST_PREFIX {
+            FALLBACK_PREFIX
+        } else {
+            prefix_len
+        };
+        let mask = u32::MAX << (32 - u32::from(prefix_len));
+        let network = u32::from(first) & mask;
+        Some(Self {
+            own,
+            network,
+            broadcast: network | !mask,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -157,5 +301,113 @@ mod tests {
         assert!(sweep_targets(&net(&["fe80::1"], Some(64))).is_empty());
         assert!(sweep_targets(&net(&["192.168.1.5"], None)).is_empty());
         assert!(sweep_targets(&net(&[], Some(24))).is_empty());
+    }
+
+    fn net_with_dns(dns: &[&str]) -> RawNetwork {
+        RawNetwork {
+            dns_servers: dns.iter().map(|text| text.parse().unwrap()).collect(),
+            gateways: vec!["192.168.1.1".parse().unwrap()],
+            ..net(&["192.168.1.57"], Some(24))
+        }
+    }
+
+    fn target(text: &str) -> SocketAddrV4 {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn allows_the_two_multicast_groups_only_on_their_own_ports() {
+        let net = net_with_dns(&[]);
+        assert!(allowed_udp_target(target("224.0.0.251:5353"), &net));
+        assert!(allowed_udp_target(target("239.255.255.250:1900"), &net));
+        assert!(!allowed_udp_target(target("224.0.0.251:80"), &net));
+        assert!(!allowed_udp_target(target("239.255.255.250:5353"), &net));
+        assert!(!allowed_udp_target(target("224.0.0.252:5353"), &net));
+        assert!(!allowed_udp_target(target("255.255.255.255:137"), &net));
+    }
+
+    #[test]
+    fn allows_name_service_ports_on_devices_in_the_own_subnet() {
+        let net = net_with_dns(&[]);
+        assert!(allowed_udp_target(target("192.168.1.30:137"), &net));
+        assert!(allowed_udp_target(target("192.168.1.30:5353"), &net));
+        assert!(allowed_udp_target(target("192.168.1.1:5353"), &net));
+        assert!(!allowed_udp_target(target("192.168.1.30:80"), &net));
+        assert!(!allowed_udp_target(target("192.168.1.30:53"), &net));
+        assert!(
+            !allowed_udp_target(target("192.168.1.255:137"), &net),
+            "broadcast"
+        );
+        assert!(
+            !allowed_udp_target(target("192.168.1.57:137"), &net),
+            "this PC"
+        );
+        assert!(
+            !allowed_udp_target(target("192.168.2.30:137"), &net),
+            "another subnet"
+        );
+        assert!(!allowed_udp_target(target("8.8.8.8:137"), &net));
+    }
+
+    #[test]
+    fn allows_dns_only_to_lan_servers_of_this_pc() {
+        let net = net_with_dns(&["192.168.1.1", "8.8.8.8"]);
+        assert!(allowed_udp_target(target("192.168.1.1:53"), &net));
+        assert!(
+            !allowed_udp_target(target("8.8.8.8:53"), &net),
+            "public resolver"
+        );
+        assert!(
+            !allowed_udp_target(target("192.168.1.9:53"), &net),
+            "not this PC's server"
+        );
+    }
+
+    #[test]
+    fn allows_nothing_without_a_private_network() {
+        let net = net(&["8.8.8.8"], Some(24));
+        assert!(!allowed_udp_target(target("8.8.8.9:137"), &net));
+        assert!(allowed_udp_target(target("224.0.0.251:5353"), &net));
+    }
+
+    #[test]
+    fn names_hint_sources_for_the_database_and_back() {
+        for source in [
+            HintSource::Mdns,
+            HintSource::Ssdp,
+            HintSource::Netbios,
+            HintSource::Dns,
+        ] {
+            assert_eq!(HintSource::parse(source.as_str()), Some(source));
+        }
+        assert_eq!(HintSource::parse("other"), None);
+    }
+
+    fn hint(source: HintSource, name: Option<&str>, services: &[&str]) -> DeviceHint {
+        DeviceHint {
+            ip: "192.168.1.30".parse().unwrap(),
+            source,
+            name: name.map(str::to_owned),
+            model: None,
+            services: services.iter().map(|s| (*s).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn merges_hints_of_the_same_address_and_source() {
+        let merged = merge_hints(vec![
+            hint(HintSource::Mdns, None, &["_ipp._tcp"]),
+            hint(
+                HintSource::Mdns,
+                Some("Printer"),
+                &["_ipp._tcp", "_printer._tcp"],
+            ),
+            hint(HintSource::Mdns, Some("Other"), &[]),
+            hint(HintSource::Netbios, Some("PC"), &[]),
+        ]);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].name.as_deref(), Some("Printer"));
+        assert_eq!(merged[0].services, ["_ipp._tcp", "_printer._tcp"]);
+        assert_eq!(merged[1].source, HintSource::Netbios);
     }
 }

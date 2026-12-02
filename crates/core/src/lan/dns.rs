@@ -1,0 +1,540 @@
+//! The DNS wire format (RFC 1035), as far as mDNS (RFC 6762), DNS-SD (RFC 6763) and reverse
+//! lookups need it.
+
+use std::net::Ipv4Addr;
+
+const HEADER_LEN: usize = 12;
+/// Longest name on the wire, including length bytes (RFC 1035).
+const MAX_NAME_BYTES: usize = 255;
+const MAX_LABEL_BYTES: usize = 63;
+/// How many compression pointers one name may follow. Stops pointer loops.
+const MAX_POINTER_JUMPS: usize = 16;
+/// Records read from one message. Anything after that is ignored.
+const MAX_RECORDS: usize = 256;
+const MAX_TXT_ENTRIES: usize = 32;
+/// The "unicast response wanted" bit in the class field of an mDNS question.
+const UNICAST_BIT: u16 = 0x8000;
+const CLASS_IN: u16 = 1;
+
+/// The record types SpiderRed asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueryType {
+    /// IPv4 address.
+    A,
+    /// Pointer: a service type to its instances, or an address to a name.
+    Ptr,
+    /// Key and value pairs describing a service.
+    Txt,
+    /// Host and port of a service.
+    Srv,
+}
+
+impl QueryType {
+    const fn code(self) -> u16 {
+        match self {
+            Self::A => 1,
+            Self::Ptr => 12,
+            Self::Txt => 16,
+            Self::Srv => 33,
+        }
+    }
+}
+
+/// A domain name as its labels. Labels may contain dots and spaces (DNS-SD instance names do).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Name {
+    labels: Vec<String>,
+}
+
+impl Name {
+    /// Builds a name from its labels.
+    pub fn from_labels<I, S>(labels: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Self {
+            labels: labels.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// The labels, left to right.
+    pub fn labels(&self) -> &[String] {
+        &self.labels
+    }
+
+    /// The first label, for example the instance name of `Living room._googlecast._tcp.local`.
+    pub fn first_label(&self) -> Option<&str> {
+        self.labels.first().map(String::as_str)
+    }
+
+    /// The labels joined with dots.
+    pub fn text(&self) -> String {
+        self.labels.join(".")
+    }
+
+    /// Whether the name ends with `suffix` (labels separated by dots), ignoring case.
+    pub fn ends_with(&self, suffix: &str) -> bool {
+        let wanted: Vec<&str> = suffix.split('.').collect();
+        let Some(start) = self.labels.len().checked_sub(wanted.len()) else {
+            return false;
+        };
+        self.labels
+            .iter()
+            .skip(start)
+            .zip(&wanted)
+            .all(|(label, want)| label.eq_ignore_ascii_case(want))
+    }
+
+    /// Whether the name is exactly `text` (labels separated by dots), ignoring case.
+    pub fn is(&self, text: &str) -> bool {
+        self.labels.len() == text.split('.').count() && self.ends_with(text)
+    }
+
+    /// The name without its first label.
+    #[must_use]
+    pub fn parent(&self) -> Self {
+        Self {
+            labels: self.labels.iter().skip(1).cloned().collect(),
+        }
+    }
+}
+
+/// What a record says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecordData {
+    /// An IPv4 address.
+    A(Ipv4Addr),
+    /// A pointer to another name.
+    Ptr(Name),
+    /// A service's host and port.
+    Srv {
+        /// The host that runs the service.
+        target: Name,
+        /// The port.
+        port: u16,
+    },
+    /// A service's properties. Keys are lowercase.
+    Txt(Vec<(String, String)>),
+    /// Any other record type. Ignored.
+    Other,
+}
+
+/// One resource record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Record {
+    /// The name the record is about.
+    pub name: Name,
+    /// What it says.
+    pub data: RecordData,
+}
+
+/// One question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    /// The name asked about.
+    pub name: Name,
+    /// The record type asked for, as its number.
+    pub kind: u16,
+}
+
+/// A parsed DNS message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    /// Query id.
+    pub id: u16,
+    /// This is an answer, not a question.
+    pub is_response: bool,
+    /// The questions.
+    pub questions: Vec<Question>,
+    /// Answer, authority and additional records together.
+    pub records: Vec<Record>,
+}
+
+/// The name that holds the PTR records of an address: `4.3.2.1.in-addr.arpa` for `1.2.3.4`.
+pub fn reverse_name(ip: Ipv4Addr) -> String {
+    let [a, b, c, d] = ip.octets();
+    format!("{d}.{c}.{b}.{a}.in-addr.arpa")
+}
+
+/// Builds a query for one name. With `unicast_response` the mDNS "QU" bit is set, which asks
+/// devices to answer this PC directly instead of the whole network.
+///
+/// `None` when `name` is empty, has an empty label or a label longer than 63 bytes, or is longer
+/// than 255 bytes.
+pub fn build_query(
+    id: u16,
+    name: &str,
+    kind: QueryType,
+    unicast_response: bool,
+) -> Option<Vec<u8>> {
+    let mut packet = Vec::with_capacity(HEADER_LEN + name.len() + 6);
+    packet.extend_from_slice(&id.to_be_bytes());
+    packet.extend_from_slice(&[0, 0]); // flags: a standard query
+    packet.extend_from_slice(&1u16.to_be_bytes()); // one question
+    packet.extend_from_slice(&[0; 6]); // no other sections
+
+    let mut wire_len = 1; // the final zero byte
+    for label in name.trim_end_matches('.').split('.') {
+        let bytes = label.as_bytes();
+        if bytes.is_empty() || bytes.len() > MAX_LABEL_BYTES {
+            return None;
+        }
+        wire_len += bytes.len() + 1;
+        if wire_len > MAX_NAME_BYTES {
+            return None;
+        }
+        packet.push(u8::try_from(bytes.len()).ok()?);
+        packet.extend_from_slice(bytes);
+    }
+    packet.push(0);
+    packet.extend_from_slice(&kind.code().to_be_bytes());
+    let class = if unicast_response {
+        CLASS_IN | UNICAST_BIT
+    } else {
+        CLASS_IN
+    };
+    packet.extend_from_slice(&class.to_be_bytes());
+    Some(packet)
+}
+
+/// Parses a message. `None` when it is too short or broken before its first record.
+///
+/// A record that cannot be read ends the parse; the records before it are kept.
+pub fn parse_message(bytes: &[u8]) -> Option<Message> {
+    if bytes.len() < HEADER_LEN {
+        return None;
+    }
+    let id = u16_at(bytes, 0)?;
+    let flags = u16_at(bytes, 2)?;
+    let question_count = usize::from(u16_at(bytes, 4)?);
+    let record_count = [6, 8, 10]
+        .into_iter()
+        .map(|at| u16_at(bytes, at).map_or(0, usize::from))
+        .sum::<usize>()
+        .min(MAX_RECORDS);
+
+    let mut position = HEADER_LEN;
+    let mut questions = Vec::new();
+    for _ in 0..question_count.min(MAX_RECORDS) {
+        let (name, next) = read_name(bytes, position)?;
+        let kind = u16_at(bytes, next)?;
+        position = next.checked_add(4)?;
+        questions.push(Question { name, kind });
+    }
+
+    let mut records = Vec::new();
+    for _ in 0..record_count {
+        let Some((record, next)) = read_record(bytes, position) else {
+            break;
+        };
+        records.push(record);
+        position = next;
+    }
+    Some(Message {
+        id,
+        is_response: flags & 0x8000 != 0,
+        questions,
+        records,
+    })
+}
+
+fn read_record(bytes: &[u8], position: usize) -> Option<(Record, usize)> {
+    let (name, next) = read_name(bytes, position)?;
+    let kind = u16_at(bytes, next)?;
+    let length = usize::from(u16_at(bytes, next.checked_add(8)?)?);
+    let start = next.checked_add(10)?;
+    let end = start.checked_add(length)?;
+    let data = bytes.get(start..end)?;
+    let data = match kind {
+        1 => <[u8; 4]>::try_from(data)
+            .ok()
+            .map_or(RecordData::Other, |octets| RecordData::A(octets.into())),
+        12 => {
+            read_name(bytes, start).map_or(RecordData::Other, |(target, _)| RecordData::Ptr(target))
+        }
+        16 => RecordData::Txt(read_txt(data)),
+        33 => read_srv(bytes, start, data).unwrap_or(RecordData::Other),
+        _ => RecordData::Other,
+    };
+    Some((Record { name, data }, end))
+}
+
+fn read_srv(bytes: &[u8], start: usize, data: &[u8]) -> Option<RecordData> {
+    // Priority and weight come first; they do not matter here.
+    let port = u16_at(data, 4)?;
+    let (target, _) = read_name(bytes, start.checked_add(6)?)?;
+    Some(RecordData::Srv { target, port })
+}
+
+fn read_txt(data: &[u8]) -> Vec<(String, String)> {
+    let mut entries = Vec::new();
+    let mut rest = data;
+    while let Some((&length, tail)) = rest.split_first() {
+        let length = usize::from(length);
+        let (Some(entry), Some(next)) = (tail.get(..length), tail.get(length..)) else {
+            break;
+        };
+        rest = next;
+        let text = String::from_utf8_lossy(entry);
+        let (key, value) = text.split_once('=').unwrap_or((&text, ""));
+        if !key.is_empty() && entries.len() < MAX_TXT_ENTRIES {
+            entries.push((key.to_ascii_lowercase(), value.to_owned()));
+        }
+    }
+    entries
+}
+
+/// Reads a possibly compressed name that starts at `start`. Returns the name and the position
+/// right after it in the message (not after the place a pointer led to).
+fn read_name(bytes: &[u8], start: usize) -> Option<(Name, usize)> {
+    let mut labels = Vec::new();
+    let mut position = start;
+    let mut after = None;
+    let mut jumps = 0;
+    let mut wire_len = 1;
+    loop {
+        let length = *bytes.get(position)?;
+        match length {
+            0 => {
+                let end = match after {
+                    Some(end) => end,
+                    None => position.checked_add(1)?,
+                };
+                return Some((Name { labels }, end));
+            }
+            l if l & 0xC0 == 0xC0 => {
+                let low = *bytes.get(position.checked_add(1)?)?;
+                after.get_or_insert(position.checked_add(2)?);
+                jumps += 1;
+                if jumps > MAX_POINTER_JUMPS {
+                    return None;
+                }
+                position = (usize::from(l & 0x3F) << 8) | usize::from(low);
+            }
+            l if l & 0xC0 == 0 => {
+                let length = usize::from(l);
+                let from = position.checked_add(1)?;
+                let to = from.checked_add(length)?;
+                let label = bytes.get(from..to)?;
+                wire_len += length + 1;
+                if wire_len > MAX_NAME_BYTES {
+                    return None;
+                }
+                labels.push(String::from_utf8_lossy(label).into_owned());
+                position = to;
+            }
+            _ => return None,
+        }
+    }
+}
+
+fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
+    let end = at.checked_add(2)?;
+    let pair: [u8; 2] = bytes.get(at..end)?.try_into().ok()?;
+    Some(u16::from_be_bytes(pair))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Writes a name without compression.
+    fn wire_name(name: &str) -> Vec<u8> {
+        let mut out = Vec::new();
+        for label in name.split('.') {
+            out.push(u8::try_from(label.len()).unwrap());
+            out.extend_from_slice(label.as_bytes());
+        }
+        out.push(0);
+        out
+    }
+
+    fn header(answers: u16) -> Vec<u8> {
+        let mut out = vec![0x12, 0x34, 0x84, 0x00, 0, 0];
+        out.extend_from_slice(&answers.to_be_bytes());
+        out.extend_from_slice(&[0; 4]);
+        out
+    }
+
+    fn record(name: &[u8], kind: u16, data: &[u8]) -> Vec<u8> {
+        let mut out = name.to_vec();
+        out.extend_from_slice(&kind.to_be_bytes());
+        out.extend_from_slice(&[0x80, 0x01, 0, 0, 0, 120]);
+        out.extend_from_slice(&u16::try_from(data.len()).unwrap().to_be_bytes());
+        out.extend_from_slice(data);
+        out
+    }
+
+    #[test]
+    fn builds_an_mdns_query_with_the_unicast_bit() {
+        let packet = build_query(7, "_services._dns-sd._udp.local", QueryType::Ptr, true).unwrap();
+        assert_eq!(&packet[..2], &[0, 7]);
+        assert_eq!(&packet[4..6], &[0, 1], "one question");
+        let message = parse_message(&packet).unwrap();
+        assert_eq!(message.questions.len(), 1);
+        assert_eq!(
+            message.questions[0].name.text(),
+            "_services._dns-sd._udp.local"
+        );
+        assert_eq!(message.questions[0].kind, 12);
+        assert_eq!(&packet[packet.len() - 2..], &[0x80, 0x01]);
+    }
+
+    #[test]
+    fn leaves_the_unicast_bit_off_when_not_asked() {
+        let packet = build_query(1, "host.local", QueryType::A, false).unwrap();
+        assert_eq!(&packet[packet.len() - 2..], &[0x00, 0x01]);
+    }
+
+    #[test]
+    fn refuses_names_that_cannot_be_encoded() {
+        assert!(build_query(1, "", QueryType::A, false).is_none());
+        assert!(build_query(1, "a..b", QueryType::A, false).is_none());
+        let long_label = "x".repeat(64);
+        assert!(build_query(1, &long_label, QueryType::A, false).is_none());
+        let long_name = vec!["abcdefgh"; 40].join(".");
+        assert!(build_query(1, &long_name, QueryType::A, false).is_none());
+    }
+
+    #[test]
+    fn builds_the_reverse_name_of_an_address() {
+        assert_eq!(
+            reverse_name(Ipv4Addr::new(192, 168, 1, 30)),
+            "30.1.168.192.in-addr.arpa"
+        );
+    }
+
+    #[test]
+    fn reads_a_ptr_record_with_a_compressed_target() {
+        // "_googlecast._tcp.local" PTR "Living room._googlecast._tcp.local", where the target
+        // reuses the service name through a compression pointer.
+        let mut packet = header(1);
+        let service_at = packet.len();
+        packet.extend_from_slice(&wire_name("_googlecast._tcp.local"));
+        let mut target = vec![11];
+        target.extend_from_slice(b"Living room");
+        target.extend_from_slice(&[0xC0, u8::try_from(service_at).unwrap()]);
+        packet.extend_from_slice(&[0, 12, 0x80, 0x01, 0, 0, 0, 120]);
+        packet.extend_from_slice(&u16::try_from(target.len()).unwrap().to_be_bytes());
+        packet.extend_from_slice(&target);
+
+        let message = parse_message(&packet).unwrap();
+        assert!(message.is_response);
+        let [record] = message.records.as_slice() else {
+            panic!("one record expected");
+        };
+        assert_eq!(record.name.text(), "_googlecast._tcp.local");
+        let RecordData::Ptr(target) = &record.data else {
+            panic!("a PTR record expected");
+        };
+        assert_eq!(target.first_label(), Some("Living room"));
+        assert!(target.ends_with("_GOOGLECAST._tcp.local"));
+    }
+
+    #[test]
+    fn reads_srv_txt_and_a_records() {
+        let mut packet = header(3);
+        let instance = wire_name("Kitchen._airplay._tcp.local");
+        let host = wire_name("kitchen.local");
+
+        let mut srv = vec![0, 0, 0, 0, 0x1B, 0x58]; // priority, weight, port 7000
+        srv.extend_from_slice(&host);
+        packet.extend_from_slice(&record(&instance, 33, &srv));
+
+        let txt: Vec<u8> = [&b"model=AppleTV6,2"[..], b"FN=Kitchen TV", b"flag"]
+            .iter()
+            .flat_map(|entry| {
+                let mut out = vec![u8::try_from(entry.len()).unwrap()];
+                out.extend_from_slice(entry);
+                out
+            })
+            .collect();
+        packet.extend_from_slice(&record(&instance, 16, &txt));
+        packet.extend_from_slice(&record(&host, 1, &[192, 168, 1, 30]));
+
+        let message = parse_message(&packet).unwrap();
+        assert_eq!(message.records.len(), 3);
+        assert_eq!(
+            message.records[0].data,
+            RecordData::Srv {
+                target: Name::from_labels(["kitchen", "local"]),
+                port: 7000
+            }
+        );
+        assert_eq!(
+            message.records[1].data,
+            RecordData::Txt(vec![
+                ("model".into(), "AppleTV6,2".into()),
+                ("fn".into(), "Kitchen TV".into()),
+                ("flag".into(), String::new()),
+            ])
+        );
+        assert_eq!(
+            message.records[2].data,
+            RecordData::A(Ipv4Addr::new(192, 168, 1, 30))
+        );
+    }
+
+    #[test]
+    fn stops_at_a_pointer_loop() {
+        let mut packet = header(1);
+        let at = packet.len();
+        packet.extend_from_slice(&[0xC0, u8::try_from(at).unwrap()]); // points at itself
+        packet.extend_from_slice(&[0, 1, 0, 1, 0, 0, 0, 1, 0, 4, 1, 2, 3, 4]);
+        let message = parse_message(&packet).unwrap();
+        assert!(message.records.is_empty());
+    }
+
+    #[test]
+    fn keeps_earlier_records_when_a_later_one_is_cut_off() {
+        let mut packet = header(2);
+        let host = wire_name("a.local");
+        packet.extend_from_slice(&record(&host, 1, &[10, 0, 0, 1]));
+        packet.extend_from_slice(&record(&host, 1, &[10, 0, 0, 2])[..12]);
+        let message = parse_message(&packet).unwrap();
+        assert_eq!(message.records.len(), 1);
+    }
+
+    #[test]
+    fn ignores_records_it_does_not_know() {
+        let mut packet = header(1);
+        packet.extend_from_slice(&record(&wire_name("a.local"), 28, &[0; 16]));
+        let message = parse_message(&packet).unwrap();
+        assert_eq!(message.records[0].data, RecordData::Other);
+    }
+
+    #[test]
+    fn rejects_garbage_and_short_packets() {
+        assert!(parse_message(&[]).is_none());
+        assert!(parse_message(&[0; 11]).is_none());
+        // Claims one question but ends right after the header.
+        assert!(parse_message(&[0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]).is_none());
+    }
+
+    #[test]
+    fn does_not_panic_on_pseudo_random_bytes() {
+        let mut seed = 0x1234_5678_u32;
+        for length in 0..200 {
+            let bytes: Vec<u8> = (0..length)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    seed.to_be_bytes()[0]
+                })
+                .collect();
+            let _ = parse_message(&bytes);
+        }
+    }
+
+    #[test]
+    fn matches_name_suffixes_without_regard_to_case() {
+        let name = Name::from_labels(["x", "_Tcp", "Local"]);
+        assert!(name.ends_with("_tcp.local"));
+        assert!(name.ends_with("local"));
+        assert!(!name.ends_with("_udp.local"));
+        assert!(!name.ends_with("a.b.c.d"));
+        assert!(!name.is("_tcp.local"));
+        assert!(name.is("X._tcp.LOCAL"));
+        assert_eq!(name.parent().text(), "_Tcp.Local");
+    }
+}

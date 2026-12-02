@@ -7,6 +7,7 @@ use std::net::IpAddr;
 use jiff::Timestamp;
 
 use crate::api::Device;
+use crate::discovery::HintSource;
 use crate::model::{DeviceId, IpScope, MacAddress, ip_scope};
 use crate::net_source::{RawNeighbor, RawNetwork};
 use crate::presence::Presence;
@@ -36,6 +37,17 @@ pub struct StoredIp {
     pub last_seen: Timestamp,
 }
 
+/// What one source told us about a device, as saved in the database.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredDetail {
+    /// Who told us.
+    pub source: HintSource,
+    /// The name the device gave itself.
+    pub name: Option<String>,
+    /// Its model.
+    pub model: Option<String>,
+}
+
 /// A device as saved in the database.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredDevice {
@@ -51,6 +63,10 @@ pub struct StoredDevice {
     pub last_seen: Timestamp,
     /// Remembered addresses.
     pub ips: Vec<StoredIp>,
+    /// What the network told us about the device, one entry per source.
+    pub details: Vec<StoredDetail>,
+    /// Services the device offers, such as `_googlecast._tcp`.
+    pub services: Vec<String>,
 }
 
 /// Groups neighbor-table entries by hardware address and adds this PC.
@@ -125,11 +141,19 @@ pub fn build_devices(
                 Some(s) => s.ips.clone(),
                 None => remembered_ips(&device.ips),
             };
+            let discovered = discovered_name(&device.details);
             Device {
                 id: device.id.0,
                 mac: device.mac.to_string(),
-                name: display_name(device.user_name.as_deref(), is_router, is_this_pc),
+                name: display_name(
+                    device.user_name.as_deref(),
+                    is_router,
+                    is_this_pc,
+                    discovered,
+                ),
                 user_name: device.user_name.clone(),
+                discovered_name: discovered.map(str::to_owned),
+                model: discovered_model(&device.details).map(str::to_owned),
                 is_router,
                 is_this_pc,
                 uses_private_address: device.mac.is_locally_administered(),
@@ -145,17 +169,54 @@ pub fn build_devices(
     devices
 }
 
-/// Name precedence: the user's name, then "Your router", then "This PC", then "Unnamed device".
-pub fn display_name(user_name: Option<&str>, is_router: bool, is_this_pc: bool) -> String {
+/// Name precedence: the user's name, then "Your router", then "This PC", then the name the
+/// device gave itself, then "Unnamed device".
+pub fn display_name(
+    user_name: Option<&str>,
+    is_router: bool,
+    is_this_pc: bool,
+    discovered: Option<&str>,
+) -> String {
     if let Some(name) = user_name {
         name.to_owned()
     } else if is_router {
         "Your router".to_owned()
     } else if is_this_pc {
         "This PC".to_owned()
+    } else if let Some(name) = discovered {
+        name.to_owned()
     } else {
         "Unnamed device".to_owned()
     }
+}
+
+/// Sources in the order their names are trusted: a UPnP description names the product, mDNS
+/// names the device the way its owner sees it, NetBIOS and DNS give the host name.
+const SOURCE_RANK: [HintSource; 4] = [
+    HintSource::Ssdp,
+    HintSource::Mdns,
+    HintSource::Netbios,
+    HintSource::Dns,
+];
+
+/// The best name the device gave itself.
+pub fn discovered_name(details: &[StoredDetail]) -> Option<&str> {
+    SOURCE_RANK.iter().find_map(|source| {
+        details
+            .iter()
+            .find(|detail| detail.source == *source)
+            .and_then(|detail| detail.name.as_deref())
+    })
+}
+
+/// The best model the device reported.
+pub fn discovered_model(details: &[StoredDetail]) -> Option<&str> {
+    SOURCE_RANK.iter().find_map(|source| {
+        details
+            .iter()
+            .find(|detail| detail.source == *source)
+            .and_then(|detail| detail.model.as_deref())
+    })
 }
 
 fn remembered_ips(ips: &[StoredIp]) -> Vec<IpAddr> {
@@ -258,6 +319,16 @@ mod tests {
                     last_seen: ts(last_seen),
                 })
                 .collect(),
+            details: Vec::new(),
+            services: Vec::new(),
+        }
+    }
+
+    fn detail(source: HintSource, name: Option<&str>, model: Option<&str>) -> StoredDetail {
+        StoredDetail {
+            source,
+            name: name.map(str::to_owned),
+            model: model.map(str::to_owned),
         }
     }
 
@@ -321,10 +392,57 @@ mod tests {
 
     #[test]
     fn names_follow_precedence() {
-        assert_eq!(display_name(Some("Kitchen"), true, true), "Kitchen");
-        assert_eq!(display_name(None, true, true), "Your router");
-        assert_eq!(display_name(None, false, true), "This PC");
-        assert_eq!(display_name(None, false, false), "Unnamed device");
+        assert_eq!(
+            display_name(Some("Kitchen"), true, true, Some("TV")),
+            "Kitchen"
+        );
+        assert_eq!(display_name(None, true, true, Some("TV")), "Your router");
+        assert_eq!(display_name(None, false, true, Some("TV")), "This PC");
+        assert_eq!(display_name(None, false, false, Some("TV")), "TV");
+        assert_eq!(display_name(None, false, false, None), "Unnamed device");
+    }
+
+    #[test]
+    fn trusts_upnp_then_mdns_then_netbios_then_dns_for_names() {
+        let details = [
+            detail(HintSource::Dns, Some("from-dns"), None),
+            detail(HintSource::Netbios, Some("FROM-NETBIOS"), None),
+            detail(HintSource::Mdns, Some("From mDNS"), Some("Model M")),
+            detail(HintSource::Ssdp, None, Some("Model S")),
+        ];
+        assert_eq!(
+            discovered_name(&details),
+            Some("From mDNS"),
+            "SSDP has no name"
+        );
+        assert_eq!(discovered_model(&details), Some("Model S"));
+        assert_eq!(discovered_name(&details[..2]), Some("FROM-NETBIOS"));
+        assert_eq!(discovered_name(&[]), None);
+        assert_eq!(discovered_model(&details[..2]), None);
+    }
+
+    #[test]
+    fn shows_the_discovered_name_and_model_of_a_device() {
+        let mut phone = stored(1, PHONE, None, 50, &["192.168.1.20"]);
+        phone.details = vec![detail(
+            HintSource::Mdns,
+            Some("Galaxy S23"),
+            Some("SM-S911B"),
+        )];
+        let devices = build_devices(&[phone], &[], None, &Presence::new(), ts(NOW_MS));
+        assert_eq!(devices[0].name, "Galaxy S23");
+        assert_eq!(devices[0].discovered_name.as_deref(), Some("Galaxy S23"));
+        assert_eq!(devices[0].model.as_deref(), Some("SM-S911B"));
+        assert_eq!(devices[0].user_name, None);
+    }
+
+    #[test]
+    fn keeps_the_users_name_over_a_discovered_one() {
+        let mut phone = stored(1, PHONE, Some("Mom's phone"), 50, &[]);
+        phone.details = vec![detail(HintSource::Mdns, Some("Galaxy S23"), None)];
+        let devices = build_devices(&[phone], &[], None, &Presence::new(), ts(NOW_MS));
+        assert_eq!(devices[0].name, "Mom's phone");
+        assert_eq!(devices[0].discovered_name.as_deref(), Some("Galaxy S23"));
     }
 
     #[test]

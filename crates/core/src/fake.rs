@@ -5,7 +5,12 @@ use std::net::Ipv4Addr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::model::MacAddress;
-use crate::net_source::{NetSource, NetSourceError, RawConnection, RawNeighbor, RawNetwork};
+use crate::net_source::{
+    NetSource, NetSourceError, RawConnection, RawNeighbor, RawNetwork, UdpQuery, UdpReply,
+};
+
+/// Answers a UDP query the way the network would.
+pub type UdpResponder = Box<dyn Fn(&UdpQuery) -> Vec<UdpReply> + Send + Sync>;
 
 #[derive(Default)]
 struct State {
@@ -14,6 +19,8 @@ struct State {
     connections: Vec<RawConnection>,
     arp_replies: HashMap<Ipv4Addr, MacAddress>,
     probed: Vec<Ipv4Addr>,
+    udp_responder: Option<UdpResponder>,
+    udp_sent: Vec<UdpQuery>,
     fail: bool,
 }
 
@@ -58,6 +65,19 @@ impl FakeNetSource {
         self.state().probed.clone()
     }
 
+    /// Sets how the network answers UDP queries. Without one, nobody answers.
+    pub fn set_udp_responder(
+        &self,
+        responder: impl Fn(&UdpQuery) -> Vec<UdpReply> + Send + Sync + 'static,
+    ) {
+        self.state().udp_responder = Some(Box::new(responder));
+    }
+
+    /// Every UDP query that was sent so far, in order.
+    pub fn udp_sent(&self) -> Vec<UdpQuery> {
+        self.state().udp_sent.clone()
+    }
+
     /// Makes every call fail (or succeed again).
     pub fn set_failing(&self, fail: bool) {
         self.state().fail = fail;
@@ -96,5 +116,18 @@ impl NetSource for FakeNetSource {
         Self::check(&state)?;
         state.probed.push(target);
         Ok(state.arp_replies.get(&target).copied())
+    }
+
+    fn udp_exchange(&self, query: &UdpQuery) -> Result<Vec<UdpReply>, NetSourceError> {
+        let mut state = self.state();
+        Self::check(&state)?;
+        state.udp_sent.push(query.clone());
+        let mut replies = state
+            .udp_responder
+            .as_ref()
+            .map(|respond| respond(query))
+            .unwrap_or_default();
+        replies.truncate(query.max_replies);
+        Ok(replies)
     }
 }

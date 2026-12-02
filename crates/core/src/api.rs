@@ -100,10 +100,15 @@ pub struct Device {
     pub id: i64,
     /// Hardware address, lowercase `aa:bb:cc:dd:ee:ff`.
     pub mac: String,
-    /// Name to show: the user's name, else "Your router" / "This PC" / "Unnamed device".
+    /// Name to show: the user's name, else "Your router" / "This PC", else the name the device
+    /// gave itself, else "Unnamed device".
     pub name: String,
     /// The name the user gave, if any.
     pub user_name: Option<String>,
+    /// The name the device gave itself when asked (needs "Search my network").
+    pub discovered_name: Option<String>,
+    /// The model the device reported, if it did.
+    pub model: Option<String>,
     /// This device is the router.
     pub is_router: bool,
     /// This device is the PC running SpiderRed.
@@ -273,6 +278,8 @@ mod tests {
             mac: "aa:bb:cc:dd:ee:ff".into(),
             name: "Your router".into(),
             user_name: None,
+            discovered_name: None,
+            model: None,
             is_router: true,
             is_this_pc: false,
             uses_private_address: false,

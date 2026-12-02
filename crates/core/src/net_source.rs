@@ -4,7 +4,8 @@
 //! [`crate::fake::FakeNetSource`]. All methods block, so async code must call them through
 //! `spawn_blocking`.
 
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
+use std::time::Duration;
 
 use crate::api::AdapterKind;
 use crate::model::MacAddress;
@@ -41,6 +42,37 @@ pub trait NetSource: Send + Sync {
     /// `Ok(None)` means nobody answered. Blocks for up to a few seconds. Active discovery:
     /// only call it for addresses inside this PC's own subnet (ADR-015).
     fn arp_probe(&self, target: Ipv4Addr) -> Result<Option<MacAddress>, NetSourceError>;
+
+    /// Sends one UDP packet and collects the answers that arrive within the listening time.
+    ///
+    /// Blocks for up to `query.listen`. Active discovery: only call it for targets that
+    /// [`crate::discovery::allowed_udp_target`] accepts (ADR-015).
+    fn udp_exchange(&self, query: &UdpQuery) -> Result<Vec<UdpReply>, NetSourceError>;
+}
+
+/// One UDP packet to send, and how long to wait for answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UdpQuery {
+    /// This PC's address on the network the packet goes out on. For multicast it also selects
+    /// the network adapter.
+    pub local: Ipv4Addr,
+    /// Where the packet goes.
+    pub target: SocketAddrV4,
+    /// The packet.
+    pub payload: Vec<u8>,
+    /// How long to wait for answers.
+    pub listen: Duration,
+    /// Stop early after this many answers.
+    pub max_replies: usize,
+}
+
+/// One UDP packet received in answer to a [`UdpQuery`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UdpReply {
+    /// Who sent it.
+    pub from: SocketAddrV4,
+    /// The packet.
+    pub payload: Vec<u8>,
 }
 
 /// The primary network adapter and its configuration.

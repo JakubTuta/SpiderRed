@@ -103,6 +103,8 @@ mod tests {
             mac: "00:00:00:00:00:01".into(),
             name: name.into(),
             user_name: None,
+            discovered_name: None,
+            model: None,
             is_router: false,
             is_this_pc: false,
             uses_private_address: false,
