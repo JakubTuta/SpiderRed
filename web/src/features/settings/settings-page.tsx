@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch'
 import { useNetwork } from '@/features/network/use-network'
 import { timeAgo } from '@/lib/format'
 
+import { DeleteHistorySetting, KeepHistorySetting } from './history-settings'
 import { useSettings, useUpdateSettings } from './use-settings'
 
 /** Choices that change how SpiderRed works. */
@@ -27,6 +28,8 @@ export function SettingsPage() {
       ) : null}
       {settings.isSuccess ? <SearchSetting settings={settings.data} /> : null}
       {settings.isSuccess ? <NotifySetting settings={settings.data} /> : null}
+      {settings.isSuccess ? <KeepHistorySetting settings={settings.data} /> : null}
+      {settings.isSuccess ? <DeleteHistorySetting /> : null}
     </section>
   )
 }

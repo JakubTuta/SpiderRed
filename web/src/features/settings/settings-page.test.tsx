@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -134,6 +134,91 @@ describe('SettingsPage', () => {
     })
 
     expect(await screen.findByRole('tooltip')).toHaveTextContent(/one tiny message/)
+  })
+
+  it('keeps history for a month unless the person picks another time', async () => {
+    renderWithProviders(<SettingsPage />)
+
+    const group = await screen.findByRole('radiogroup', { name: 'Keep history for' })
+    expect(within(group).getByRole('radio', { name: '1 month' })).toBeChecked()
+    expect(within(group).getAllByRole('radio')).toHaveLength(4)
+  })
+
+  it('saves a new time to keep history', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('radio', { name: '3 months' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: '3 months' })).toBeChecked()
+    })
+    expect(fake.settings.historyDays).toBe(90)
+    expect(fake.settings.discoveryEnabled).toBe(false)
+  })
+
+  it('explains when the time to keep history could not be saved', async () => {
+    server.use(
+      http.patch(api('/api/v1/settings'), () =>
+        problem(422, 'SpiderRed can keep history for 7, 30, 90 or 365 days.'),
+      ),
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('radio', { name: '1 year' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'SpiderRed can keep history for 7, 30, 90 or 365 days.',
+    )
+    expect(screen.getByRole('radio', { name: '1 month' })).toBeChecked()
+  })
+
+  it('asks before it deletes the history, and deletes it when the person says yes', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Delete history…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete all history?' })
+    expect(fake.history.deletions).toBe(0)
+    await user.click(within(dialog).getByRole('button', { name: 'Delete all history' }))
+
+    expect(await screen.findByText('History deleted.')).toBeInTheDocument()
+    expect(fake.history.deletions).toBe(1)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('does not delete the history when the person changes their mind', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Delete history…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete all history?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Keep history' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(fake.history.deletions).toBe(0)
+  })
+
+  it('says when the history could not be deleted', async () => {
+    server.use(
+      http.delete(api('/api/v1/history'), () =>
+        problem(500, 'SpiderRed hit a problem. Try again.'),
+      ),
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Delete history…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete all history?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Delete all history' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'SpiderRed hit a problem. Try again.',
+    )
+    expect(screen.queryByText('History deleted.')).not.toBeInTheDocument()
   })
 
   it('shows an error when the settings cannot be loaded', async () => {

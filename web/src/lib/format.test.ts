@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatRate, plural, timeAgo } from './format'
+import { formatBucket, formatBytes, formatDuration, formatRate, plural, timeAgo } from './format'
 
 const now = new Date('2026-12-01T12:00:00Z')
 
@@ -25,6 +25,56 @@ describe('plural', () => {
     expect(plural(1, 'device')).toBe('1 device')
     expect(plural(0, 'device')).toBe('0 devices')
     expect(plural(2, 'device')).toBe('2 devices')
+  })
+})
+
+describe('formatBytes', () => {
+  it('writes sizes in plain units', () => {
+    expect(formatBytes(0)).toBe('0 B')
+    expect(formatBytes(850)).toBe('850 B')
+    expect(formatBytes(45_200)).toBe('45.2 KB')
+    expect(formatBytes(1_300_000)).toBe('1.3 MB')
+    expect(formatBytes(3_200_000_000)).toBe('3.2 GB')
+    expect(formatBytes(2_500_000_000_000)).toBe('2.5 TB')
+  })
+
+  it('does not invent a size for numbers that make no sense', () => {
+    expect(formatBytes(-1)).toBe('unknown')
+    expect(formatBytes(Number.NaN)).toBe('unknown')
+  })
+})
+
+describe('formatDuration', () => {
+  it('uses the two biggest parts and never seconds', () => {
+    expect(formatDuration(0)).toBe('no time')
+    expect(formatDuration(20)).toBe('under a minute')
+    expect(formatDuration(60)).toBe('1 minute')
+    expect(formatDuration(45 * 60)).toBe('45 minutes')
+    expect(formatDuration(3600)).toBe('1 hour')
+    expect(formatDuration(6 * 3600 + 20 * 60 + 40)).toBe('6 hours 20 minutes')
+    expect(formatDuration(2 * 86_400)).toBe('2 days')
+    expect(formatDuration(2 * 86_400 + 3 * 3600 + 59 * 60)).toBe('2 days 3 hours')
+  })
+
+  it('does not invent a time for numbers that make no sense', () => {
+    expect(formatDuration(-5)).toBe('unknown')
+    expect(formatDuration(Number.NaN)).toBe('unknown')
+  })
+})
+
+describe('formatBucket', () => {
+  it('labels a minute with the time, an hour with the weekday and a day with the date', () => {
+    expect(formatBucket('2026-12-02T14:05:00Z', 'minute', 'UTC')).toBe('14:05')
+    expect(formatBucket('2026-12-02T14:00:00Z', 'hour', 'UTC')).toBe('Wed 14:00')
+    expect(formatBucket('2026-12-02T00:00:00Z', 'day', 'UTC')).toBe('2 Dec')
+  })
+
+  it('uses the time zone it is given', () => {
+    expect(formatBucket('2026-12-02T14:00:00Z', 'hour', 'Europe/Warsaw')).toBe('Wed 15:00')
+  })
+
+  it('is honest about unreadable times', () => {
+    expect(formatBucket('not a date', 'hour')).toBe('unknown time')
   })
 })
 

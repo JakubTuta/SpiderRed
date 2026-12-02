@@ -335,3 +335,23 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - A reading holds more entries than before, but at most the limit.
 - A CDN address shared by many websites is credited to the name seen last. Totals per program are exact, totals per website are an estimate.
 - The elevated test `counts_the_bytes_this_test_moves` also checks that the remote address of the flow is the server the test talked to.
+
+## ADR-024: Charts with shadcn chart and recharts
+
+**Status:** Accepted (2026-12-02).
+
+**Context.** The History page (ADR-022) shows how much data was used over a day, a week, a month or a year. Bars with axes, tooltips and a keyboard-friendly legend are a lot of code to write by hand. CLAUDE.md asks for approval before any new web dependency.
+
+**Decision.**
+
+- **One chart library.** The History page uses the shadcn `chart` component, which wraps `recharts` (MIT). The only new dependency is `recharts`, pinned in `web/package.json`. `components/ui/chart.tsx` is added with the shadcn CLI and never edited by hand.
+- **Bars, not lines.** Each bucket is one bar. A bucket with no data stays empty, so "not measured" never looks like "zero use".
+- **Never only a picture.** Every chart has a sentence next to it that says the same in words ("Downloaded 3.2 GB and uploaded 410 MB in the last 24 hours"). The chart keeps the recharts keyboard layer (`accessibilityLayer`), but the sentence carries the meaning. Colour is never the only signal: the legend names each series and the tooltip shows numbers. The two colours are at least 3:1 against the card.
+- **Small lists stay plain.** Top programs, top websites and the device strips are plain elements with Tailwind classes. They need no chart library.
+- **Loaded when needed.** The History route is code-split, so the chart code is only fetched when someone opens the page.
+- **`react-is` is pinned.** recharts needs `react-is` to match React. The root `package.json` pins it to the React version with `overrides`, because bun reads overrides only at the workspace root.
+
+**Consequences.**
+
+- One more dependency tree to keep up to date. `cargo deny` does not cover the web side, so the lockfile is the record.
+- Charts have no size in the test environment (jsdom), so tests check the text summaries and the labels, not the drawing.

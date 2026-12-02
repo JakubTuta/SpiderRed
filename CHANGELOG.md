@@ -6,6 +6,8 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+- A **History** page. It shows how much data this PC and your whole home used over the last hour, day, week, month or year, which programs and websites used the most, and when each device was online. It fills in while SpiderRed runs. Time SpiderRed was not running shows as "not measured", never as zero.
+- **Keep history for** in Settings: 1 week, 1 month (the default), 3 months or 1 year. A shorter time deletes older history right away. **Delete history** removes everything SpiderRed saved about the past. Your devices and settings stay.
 - Activity shows how fast each program is downloading and uploading, for example "Downloading 2.3 MB/s". This needs the background helper. Without it, the page says so calmly and still lists the connections.
 - Activity names the websites programs talk to ("www.youtube.com") instead of just "Internet", when the program looked the name up on this PC. It is a guess and the page says so. Names are kept in memory for an hour.
 - A background helper. SpiderRed now installs a small Windows service that starts with Windows and keeps watching your network when the window is closed. If the helper is missing or stops, the app runs the same watching by itself, so it keeps working. Installing now asks for administrator permission once. New-device notifications still appear, even when the helper runs without a screen.
@@ -27,5 +29,6 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Changed
 
+- Website names now stay on this PC as part of the history, together with how much data each used. Before, they were kept in memory for an hour only. SpiderRed never saves the address of a website, and never what was sent or received. **Delete history** in Settings removes the names.
 - SpiderRed's background program now answers only its own window. Every request carries a secret code that changes each time it starts, so a web page or another program cannot ask it questions.
 - A device now counts as "Online" if it was seen in the last 10 minutes, so it no longer flickers offline when it is quiet.

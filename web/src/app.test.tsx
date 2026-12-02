@@ -21,8 +21,30 @@ describe('the app', () => {
       await screen.findByRole('heading', { name: 'Programs using the network now' }),
     ).toBeInTheDocument()
 
+    await user.click(screen.getByRole('link', { name: 'History' }))
+    expect(await screen.findByRole('heading', { name: 'History' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'History' })).toHaveAttribute('aria-current', 'page')
+
     await user.click(screen.getByRole('link', { name: 'Settings' }))
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
+  })
+
+  it('reads the range of the history from the address and writes it back', async () => {
+    const user = userEvent.setup()
+    const { client } = await renderApp('/history?range=week')
+    expect(await screen.findByRole('radio', { name: 'Week' })).toBeChecked()
+
+    await user.click(screen.getByRole('radio', { name: 'Month' }))
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: 'Month' })).toBeChecked()
+    })
+    expect(fake.history.requestedRanges).toContain('month')
+    expect(client.getQueryData(['history', 'usage', 'month'])).toBeDefined()
+  })
+
+  it('shows a day of history when the address asks for a range that does not exist', async () => {
+    await renderApp('/history?range=decade')
+    expect(await screen.findByRole('radio', { name: 'Day' })).toBeChecked()
   })
 
   it('listens for live updates while open', async () => {
