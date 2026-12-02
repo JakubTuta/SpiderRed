@@ -45,13 +45,14 @@ SpiderRed is for networks you own or look after, like your home. Please do not u
 
 - A PC with Windows 10 (version 22H2) or Windows 11.
 - A few megabytes of free space.
-- That is all. You do not need an internet connection to install it, and you do not need administrator rights.
+- An administrator account to install it. Windows asks for permission once (see the questions below for why).
+- That is all. You do not need an internet connection to install it.
 
 ## How to install and run it
 
 **1. Get the installer.** It is a single file called `SpiderRed_0.1.0_x64-setup.exe`. There is no public download yet. Until there is, the person who builds SpiderRed gives you the file (developers: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
 
-**2. Start it.** Double-click the file.
+**2. Start it.** Double-click the file. Windows asks "Do you want to allow this app to make changes to your device?" Click **Yes**. SpiderRed needs this once, to set up its background helper.
 
 **3. If Windows says "Windows protected your PC".** This is expected for now. SpiderRed is new and its installer is not signed yet, so Windows is careful. Click **More info**, then **Run anyway**. We plan to sign the installer before the first public release.
 
@@ -76,7 +77,7 @@ Click **Finish**.
 
 - Clicking the **X** on the window does not stop SpiderRed. It hides the window and keeps watching from the system tray, the small icons next to the clock. If you do not see the icon, click the **^** arrow there.
 - **Click the tray icon** to open the window again.
-- To stop it completely, **right-click the tray icon** and choose **Quit**.
+- To close the window app completely, **right-click the tray icon** and choose **Quit**. The background helper (see the questions below) keeps running, so SpiderRed keeps watching your network.
 
 ### Changing the start-with-Windows setting
 
@@ -84,7 +85,7 @@ Run the installer again and tick or untick the last box. You can also turn it of
 
 ### Removing it
 
-Open Windows **Settings**, then **Apps**, find **SpiderRed** and choose **Uninstall**. The uninstaller has a box to delete the information SpiderRed saved (the device names you chose and the list of devices it has seen). Tick it to remove everything.
+Open Windows **Settings**, then **Apps**, find **SpiderRed** and choose **Uninstall**. This removes the app and the background helper. The uninstaller has a box to delete the information SpiderRed saved (the device names you chose and the list of devices it has seen). Tick it to remove everything.
 
 ## Questions
 
@@ -95,7 +96,13 @@ No. It does not sit in the path of your traffic. If you turn on **Search my netw
 It mostly reads information Windows already has. If you turn on **Search my network**, it also asks devices at home who they are. It does not break into anything and does not change settings.
 
 **Does installing need administrator permission?**
-No. This version installs only for you and does not ask for it. Later versions may ask once, and will explain why, because some details (like how much data each program uses) are only visible to a background helper with extra rights.
+Yes, once. SpiderRed installs a small background helper, called "SpiderRed" in the Windows list of services. Installing a helper needs administrator permission. After that, you do not need it to use the app.
+
+**What is the background helper?**
+It starts with Windows and keeps watching your network even when the SpiderRed window is closed. Some details, like how much data each program uses, are only visible to a helper that has extra rights, so the helper is the part that sees them. The window asks the helper for what it shows. The helper only looks: it does not change your network. If it cannot start, SpiderRed still opens and works, but it cannot show those details.
+
+**Who can see what the helper knows?**
+Only the SpiderRed window on this PC can ask it. The helper only answers requests from this PC, and every request must carry a secret code that changes each time the helper starts. The saved information is in a folder that only administrators can open.
 
 **I closed the window and now I cannot find SpiderRed.**
 It is still running in the system tray, next to the clock. Click the **^** arrow if you do not see its icon, then click the icon. You can also open it from the desktop icon or the Start menu.

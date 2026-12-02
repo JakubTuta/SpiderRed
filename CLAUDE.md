@@ -50,11 +50,11 @@ Run from the repository root. Use only these; do not invent parallel ways.
 
 ```
 crates/core     spiderred-core     Pure: API types, domain model, NetSource trait, pure logic. No I/O.
-crates/winnet   spiderred-winnet   ONLY crate with Windows FFI / unsafe. Implements NetSource.
+crates/winnet   spiderred-winnet   The Windows layer, ONLY crate with FFI / unsafe: NetSource, service control, file ACLs.
 crates/store    spiderred-store    SQLite, embedded migrations, repositories.
 crates/server   spiderred-server   axum router, security middleware, SSE, monitor loop, run().
-crates/service  spiderred-service  Binary: CLI config, logging, Ctrl-C, calls server::run().
-apps/desktop    spiderred-desktop  Tauri v2 binary: window, tray, starts server in-process.
+crates/service  spiderred-service  Binary: console mode, the Windows Service (`service`, `install`, `uninstall`, `stop`), logging.
+apps/desktop    spiderred-desktop  Tauri v2 binary: window, tray, uses the service or starts the server in-process, shows alerts.
 web/                               React app.
 ```
 

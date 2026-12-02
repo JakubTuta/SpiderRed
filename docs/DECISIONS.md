@@ -20,7 +20,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-002: Tauri v2 shell, with the backend reachable over HTTP + SSE on 127.0.0.1
 
-**Status:** Accepted (2026-12-01)
+**Status:** Accepted (2026-12-01). Amended by ADR-020: the backend runs as a Windows Service when it is installed, and inside the app otherwise.
 
 **Context.** Users want a normal desktop app. Later the backend must run as a Windows Service (to read ETW with admin rights) while the UI stays unprivileged.
 
@@ -134,7 +134,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-014: Per-user installer; autostart is opt-in and set by the installer
 
-**Status:** Accepted (2026-12-02)
+**Status:** Accepted (2026-12-02). The per-user part is superseded by ADR-020 (the installer is per-machine and installs a service). The autostart checkbox still applies.
 
 **Context.** Users need a normal installer, a desktop icon and an optional "start with Windows". The backend currently runs as the user (ADR-002), so nothing needs administrator rights.
 

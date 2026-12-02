@@ -6,6 +6,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+- A background helper. SpiderRed now installs a small Windows service that starts with Windows and keeps watching your network when the window is closed. If the helper is missing or stops, the app runs the same watching by itself, so it keeps working. Installing now asks for administrator permission once. New-device notifications still appear, even when the helper runs without a screen.
 - **Same device as…** on the Devices page: combine two entries that are really one device, for example a phone that changed its hardware address. The combined device keeps both addresses, the name you chose and the history of both. It cannot be undone yet.
 - A Windows notification when a device you have not seen before joins your network, even while the window is closed to the tray. It has its own switch in Settings (**Tell me about new devices**, on by default). SpiderRed stays quiet about the devices that are already there when it first looks.
 - Overview shows **Whole home internet use**: how fast everyone at home is downloading and uploading right now, read from the router's own counters. It needs **Search my network** and a router that shares these counters (many do). If yours does not, the page says so calmly.

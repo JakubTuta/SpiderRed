@@ -69,10 +69,26 @@ The list of hardware-address makers lives in `crates/core/data/oui.tsv` (IEEE MA
 
 | Mode | Database path |
 |---|---|
-| Desktop app | `%LOCALAPPDATA%\dev.spiderred.app\spiderred.db` (Tauri app local data dir) |
-| `spiderred-service` | `--db <path>`, default `%LOCALAPPDATA%\SpiderRed\spiderred.db` |
+| Desktop app, backend inside the app (debug builds, or no service) | `%LOCALAPPDATA%\dev.spiderred.app\spiderred.db` (Tauri app local data dir) |
+| `spiderred-service` in the console (`bun run dev:server`) | `--db <path>`, default `%LOCALAPPDATA%\SpiderRed\spiderred.db` |
+| Windows Service | `%ProgramData%\SpiderRed\spiderred.db`, readable by SYSTEM and administrators only |
 
-Delete the file to reset all data.
+Delete the file to reset all data. The service also keeps `logs\service.log` and `endpoint.json` (port and token) in its folder.
+
+## The Windows Service
+
+The installed app talks to a Windows Service called `SpiderRed` (ADR-020). Debug builds (`bun run dev`) run the backend inside the app instead, so you never touch the service while developing. To make a debug build use an installed service, set `SPIDERRED_USE_SERVICE=1` before `bun run dev`.
+
+| Command | Does |
+|---|---|
+| `spiderred-service.exe install` | Registers the service (start with Windows, restart after a crash) and starts it. Needs an administrator shell |
+| `spiderred-service.exe uninstall` | Stops and removes it |
+| `spiderred-service.exe stop` | Stops it |
+| `sc query SpiderRed` | State of the service |
+
+The installer runs these. To try the service without the installer, build it (`cargo build --release -p spiderred-service`) and run `install` from an elevated shell: Windows then runs that exact file, so run `uninstall` before you move or rebuild it. Its log is `%ProgramData%\SpiderRed\logs\service.log` (set `RUST_LOG=debug` in the machine environment for more).
+
+Per-program data (ETW, later in M2) needs the rights of the service. To work on it without installing, run `bun run dev:server` from an **elevated** shell.
 
 ## Building the installer
 
@@ -80,7 +96,7 @@ Delete the file to reset all data.
 bun run build
 ```
 
-The installer is written to `target/release/bundle/nsis/SpiderRed_<version>_x64-setup.exe`. The first build downloads the NSIS tooling. The installer is unsigned, so Windows SmartScreen shows a warning until signing is set up (M6). Do not run `target\debug\spiderred-desktop.exe` directly: debug builds expect the Vite dev server (`bun run dev`).
+`bun run build` builds `spiderred-service.exe` in release mode first and bundles it as a resource (`apps/desktop/tauri.bundle.conf.json`; the normal config has no resources, so `bun run dev` and the checks do not need the file). The installer is per-machine: it asks for administrator rights, installs and starts the service, and copies the database of an older per-user install over once (`apps/desktop/windows/hooks.nsh`). It is written to `target/release/bundle/nsis/SpiderRed_<version>_x64-setup.exe`. The first build downloads the NSIS tooling. The installer is unsigned, so Windows SmartScreen shows a warning until signing is set up (M6). Do not run `target\debug\spiderred-desktop.exe` directly: debug builds expect the Vite dev server (`bun run dev`).
 
 ## Adding a UI component
 
@@ -96,6 +112,7 @@ The CLI may write `from "cn"`; change it to `from "@/lib/utils"` (see CLAUDE.md,
 - **`link.exe` not found:** install the MSVC build tools (see Requirements).
 - **Tauri build fails with "frontendDist doesn't exist":** run `bun run --cwd web build` once. Tauri's compile-time context needs `web/dist`.
 - **Every request answers 401:** the token changed because the backend restarted, or the page does not go through the Vite proxy. Open the UI at `http://localhost:5173`, not at the backend's own port.
+- **The installed app shows no program details, or the service is not running:** run `sc query SpiderRed` and read `%ProgramData%\SpiderRed\logs\service.log`. If the service is missing, run the installer again. If it fails to start, the log says why (a locked database, a bad folder permission). The app still works without it: `GET /api/v1/health` says `inProcess` then.
 - **Port 47821 in use:** another `spiderred-service` is running. Pass `--port` or stop it.
 - **Devices list is short:** the neighbor table only holds devices this PC talked to recently. Turn on Settings, "Search my network", to sweep the subnet (ADR-015). A search takes about two minutes because Windows waits about 3 seconds for each address that does not answer. After the sweep the namer asks mDNS (multicast), NetBIOS (UDP 137) and the router's DNS (reverse lookups). A device that never shows a name probably does not answer those; check with Wireshark (`udp.port in {53 137 1900 5353} or http`). Every destination must be inside your own subnet or one of the two multicast groups. Whole-home use needs the router's UPnP to be on; if the Overview says the router does not share it, check the router settings for "UPnP" and look for a `POST` to the router in Wireshark.
 - **Connections list is missing some programs:** protected programs show as "Protected program (needs admin)". Expected.
