@@ -4,6 +4,7 @@
 //! [`net_source::NetSource`] trait, which other crates implement.
 #![forbid(unsafe_code)]
 
+pub mod alerts;
 pub mod api;
 pub mod connections;
 pub mod device_kind;

@@ -85,13 +85,24 @@ pub struct NetworkSummary {
 }
 
 /// Answer of `GET /api/v1/settings`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Settings {
     /// "Search my network" is on: SpiderRed asks every address on the home network who is
     /// there (ADR-015). Off by default.
     pub discovery_enabled: bool,
+    /// Show a notification when a new device joins the network. On by default.
+    pub notify_new_devices: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            discovery_enabled: false,
+            notify_new_devices: true,
+        }
+    }
 }
 
 /// Body of `PATCH /api/v1/settings`. Only the fields you send change.
@@ -103,6 +114,10 @@ pub struct UpdateSettingsRequest {
     #[serde(default)]
     #[ts(optional)]
     pub discovery_enabled: Option<bool>,
+    /// Turn the new-device notification on or off. Absent means unchanged.
+    #[serde(default)]
+    #[ts(optional)]
+    pub notify_new_devices: Option<bool>,
 }
 
 /// What a device probably is. A guess, see [`crate::device_kind`].
@@ -307,9 +322,18 @@ mod tests {
     }
 
     #[test]
-    fn settings_are_off_by_default_and_use_camel_case() {
+    fn settings_search_off_and_alerts_on_by_default_and_use_camel_case() {
         let json = serde_json::to_value(Settings::default()).expect("serializable");
         assert_eq!(json["discoveryEnabled"], false);
+        assert_eq!(json["notifyNewDevices"], true);
+    }
+
+    #[test]
+    fn settings_request_accepts_the_alert_flag_on_its_own() {
+        let request: UpdateSettingsRequest =
+            serde_json::from_str(r#"{"notifyNewDevices":false}"#).expect("valid");
+        assert_eq!(request.notify_new_devices, Some(false));
+        assert_eq!(request.discovery_enabled, None);
     }
 
     #[test]
