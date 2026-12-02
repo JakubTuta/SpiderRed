@@ -49,6 +49,16 @@ impl ApiError {
         )
     }
 
+    /// The request is well formed but asks for something that cannot be done.
+    pub(crate) fn cannot_merge(detail: &str) -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:spiderred:problem:cannot-merge",
+            "These devices cannot be merged",
+            detail,
+        )
+    }
+
     pub(crate) fn internal() -> Self {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,

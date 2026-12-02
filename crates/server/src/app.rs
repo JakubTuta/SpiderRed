@@ -207,7 +207,7 @@ fn build_router(state: AppState, local_addr: SocketAddr, allowed_origins: &[Stri
         .collect();
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(origins))
-        .allow_methods([Method::GET, Method::PATCH])
+        .allow_methods([Method::GET, Method::PATCH, Method::POST])
         .allow_headers([header::CONTENT_TYPE])
         .max_age(Duration::from_secs(600));
 

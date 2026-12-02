@@ -6,16 +6,17 @@ use std::time::Duration;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::routing::{get, patch};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use futures_util::{Stream, StreamExt};
 use spiderred_core::api::{
-    ConnectionList, Device, DeviceList, Health, NetworkSummary, Settings, UpdateDeviceRequest,
-    UpdateSettingsRequest,
+    ConnectionList, Device, DeviceList, Health, MergeDeviceRequest, NetworkSummary, Settings,
+    UpdateDeviceRequest, UpdateSettingsRequest,
 };
 use spiderred_core::devices::display_name;
 use spiderred_core::model::{DeviceId, DeviceName};
 use spiderred_core::presence::Presence;
+use spiderred_store::MergeOutcome;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
@@ -31,6 +32,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/network", get(network))
         .route("/api/v1/devices", get(devices))
         .route("/api/v1/devices/{id}", patch(update_device))
+        .route("/api/v1/devices/{id}/merge", post(merge_device))
         .route("/api/v1/connections", get(connections))
         .route("/api/v1/settings", get(settings).patch(update_settings))
         .route("/api/v1/events", get(events))
@@ -145,6 +147,57 @@ async fn update_device(
             },
         );
     device.map(Json).ok_or_else(ApiError::internal)
+}
+
+/// Makes the device in the address and the device `otherId` one device. Answers with the
+/// merged device. 404 when either does not exist, 422 when they are the same or one was merged
+/// before.
+async fn merge_device(
+    State(state): State<AppState>,
+    id: Result<Path<i64>, PathRejection>,
+    ApiJson(request): ApiJson<MergeDeviceRequest>,
+) -> Result<Json<Device>, ApiError> {
+    let Path(id) = id?;
+    let store = std::sync::Arc::clone(&state.store);
+    let outcome = tokio::task::spawn_blocking(move || {
+        store.merge_devices(DeviceId(id), DeviceId(request.other_id))
+    })
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "merge task failed");
+        ApiError::internal()
+    })??;
+    let merged = match outcome {
+        MergeOutcome::Merged(device) => *device,
+        MergeOutcome::UnknownDevice => {
+            return Err(ApiError::not_found("There is no device with this id."));
+        }
+        MergeOutcome::NotMergeable => {
+            return Err(ApiError::cannot_merge(
+                "Pick a different device. These two are the same entry, or one of them was merged already.",
+            ));
+        }
+    };
+
+    // Ask the monitor to republish without the merged entry, and answer with the result.
+    state.refresh.notify_one();
+    let live = state.live.borrow().clone();
+    let online = live
+        .devices
+        .iter()
+        .any(|device| (device.id == id || device.id == request.other_id) && device.online);
+    let mut device = spiderred_core::devices::build_devices(
+        std::slice::from_ref(&merged),
+        &[],
+        None,
+        &Presence::new(),
+        jiff::Timestamp::now(),
+    )
+    .into_iter()
+    .next()
+    .ok_or_else(ApiError::internal)?;
+    device.online = online;
+    Ok(Json(device))
 }
 
 /// Server-sent events: `network.changed`, `devices.changed`, `connections.changed`.
