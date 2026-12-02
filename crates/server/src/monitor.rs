@@ -1,9 +1,9 @@
 //! The monitor loop: polls the operating system, saves devices, publishes the live view.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
 use spiderred_core::api::TrafficList;
@@ -11,10 +11,11 @@ use spiderred_core::connections::build_connections;
 use spiderred_core::devices::{Sighting, StoredDevice, build_devices, sightings};
 use spiderred_core::discovery::{DeviceHint, DiscoveryStatus};
 use spiderred_core::dns_cache::DnsCache;
+use spiderred_core::history::{HistoryBatch, HistoryBuffer, PcUse};
 use spiderred_core::live::{LiveState, Resource, changed_resources};
-use spiderred_core::model::MacAddress;
+use spiderred_core::model::{DeviceId, IpScope, MacAddress, ip_scope};
 use spiderred_core::net_source::{
-    NetSource, NetSourceError, RawConnection, RawNetwork, TrafficReading,
+    NetSource, NetSourceError, ProgramBytes, RawConnection, RawNetwork, TrafficReading,
 };
 use spiderred_core::network::network_summary;
 use spiderred_core::presence::Presence;
@@ -27,6 +28,9 @@ use tokio_util::sync::CancellationToken;
 use crate::announcer::Announcer;
 use crate::config::ServerConfig;
 use crate::sweeper::{DiscoveryUpdate, TrafficReport};
+
+/// Batches of history that could not be written are kept up to this many (about an hour).
+const MAX_PENDING_BATCHES: usize = 60;
 
 /// Owns the latest raw readings and republishes the live view when something changes.
 pub(crate) struct Monitor {
@@ -57,6 +61,14 @@ pub(crate) struct Monitor {
     traffic_available: bool,
     /// When the last reading was taken. The first one only starts the clock.
     traffic_read_at: Option<Instant>,
+    /// What was measured since the last write to the history (ADR-022).
+    history: HistoryBuffer,
+    /// Batches of history that could not be written yet, oldest first.
+    history_pending: VecDeque<HistoryBatch>,
+    /// When the network was last polled, by the history clock. The first poll only starts it.
+    history_network_at: Option<Timestamp>,
+    /// When traffic was last read, by the history clock. The first reading only starts it.
+    history_traffic_at: Option<Timestamp>,
     failing: bool,
 }
 
@@ -96,6 +108,10 @@ impl Monitor {
             lookups: DnsCache::new(),
             traffic_available: false,
             traffic_read_at: None,
+            history: HistoryBuffer::new(),
+            history_pending: VecDeque::new(),
+            history_network_at: None,
+            history_traffic_at: None,
             failing: false,
         }
     }
@@ -119,12 +135,14 @@ impl Monitor {
     pub(crate) async fn run(mut self, shutdown: CancellationToken) {
         let mut network_tick = interval(self.config.network_interval);
         let mut connections_tick = interval(self.config.connections_interval);
-        for tick in [&mut network_tick, &mut connections_tick] {
+        let mut history_tick = interval(self.config.history_flush_interval);
+        for tick in [&mut network_tick, &mut connections_tick, &mut history_tick] {
             tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
         }
         // The first tick of an interval fires immediately; `poll_now` already did that work.
         network_tick.tick().await;
         connections_tick.tick().await;
+        history_tick.tick().await;
 
         let refresh = Arc::clone(&self.refresh);
         loop {
@@ -132,6 +150,7 @@ impl Monitor {
                 () = shutdown.cancelled() => break,
                 _ = network_tick.tick() => self.poll_network().await,
                 _ = connections_tick.tick() => self.poll_connections().await,
+                _ = history_tick.tick() => self.flush_history().await,
                 () = refresh.notified() => self.reload_devices().await,
                 Some(update) = self.discovery_updates.recv() => {
                     self.apply_discovery_update(update);
@@ -139,7 +158,57 @@ impl Monitor {
                 }
             }
         }
+        // Do not lose the last minute.
+        self.flush_history().await;
         tracing::debug!("monitor stopped");
+    }
+
+    /// Writes what was measured since the last write to the history. A batch that cannot be
+    /// written is kept, up to an hour of them, and tried again with the next one.
+    pub(crate) async fn flush_history(&mut self) {
+        if !self.history.is_empty() {
+            let batch = self.history.drain(&self.config.time_zone);
+            if !batch.is_empty() {
+                if self.history_pending.len() >= MAX_PENDING_BATCHES {
+                    self.history_pending.pop_front();
+                }
+                self.history_pending.push_back(batch);
+            }
+        }
+        if self.history_pending.is_empty() {
+            return;
+        }
+        let store = Arc::clone(&self.store);
+        let mut waiting = std::mem::take(&mut self.history_pending);
+        let written = tokio::task::spawn_blocking(move || {
+            let mut failure = None;
+            while let Some(batch) = waiting.front() {
+                match store.record_history(batch) {
+                    Ok(()) => {
+                        waiting.pop_front();
+                    }
+                    Err(error) => {
+                        failure = Some(error.to_string());
+                        break;
+                    }
+                }
+            }
+            (waiting, failure)
+        })
+        .await;
+        match written {
+            Ok((waiting, failure)) => {
+                self.history_pending = waiting;
+                if let Some(error) = failure {
+                    self.note_failure("saving history", &error);
+                } else {
+                    self.note_success();
+                    // Nobody watching is normal.
+                    let _ = self.events.send(Resource::History);
+                }
+            }
+            Err(error) => self.note_failure("saving history", &error),
+        }
     }
 
     async fn poll_network(&mut self) {
@@ -188,10 +257,73 @@ impl Monitor {
                 self.note_success();
                 self.announcer.saved(inserted);
                 self.announce_new_devices(now);
+                self.record_network_history(now);
             }
             Err(error) => self.note_failure("saving devices", &error),
         }
         self.publish();
+    }
+
+    /// Adds the time since the last poll to the history: SpiderRed ran, and these devices were
+    /// online. A gap that is longer than two polls (the PC slept) counts as two polls only.
+    fn record_network_history(&mut self, now: Timestamp) {
+        let at = self.config.clock.now();
+        let Some(before) = self.history_network_at.replace(at) else {
+            return;
+        };
+        let Some(elapsed) = elapsed_since(before, at, self.config.network_interval * 2) else {
+            return;
+        };
+        let online: Vec<DeviceId> = build_devices(
+            &self.stored,
+            &self.sightings,
+            self.network.as_ref(),
+            &self.presence,
+            now,
+        )
+        .iter()
+        .filter(|device| device.online)
+        .map(|device| DeviceId(device.id))
+        .collect();
+        self.history.add_watch(at, elapsed);
+        self.history.add_presence(at, elapsed, &online);
+    }
+
+    /// Adds what programs moved since the last reading to the history: per program, and per
+    /// website when the address is on the internet and a lookup gave it a name (ADR-023).
+    fn record_pc_history(&mut self, programs: &[ProgramBytes]) {
+        let at = self.config.clock.now();
+        let Some(before) = self.history_traffic_at.replace(at) else {
+            return;
+        };
+        let Some(elapsed) = elapsed_since(before, at, self.config.connections_interval * 2) else {
+            return;
+        };
+        // Lookups expire by the real time, not by the history clock.
+        let now = Timestamp::now();
+        let names: Vec<String> = programs
+            .iter()
+            .map(|program| program.process.display_name())
+            .collect();
+        let uses: Vec<PcUse<'_>> = programs
+            .iter()
+            .zip(&names)
+            .map(|(program, name)| {
+                let internet = ip_scope(program.remote) == IpScope::Internet;
+                PcUse {
+                    program: name,
+                    website: if internet {
+                        self.lookups.name_for(program.remote, now)
+                    } else {
+                        None
+                    },
+                    internet,
+                    received: program.received,
+                    sent: program.sent,
+                }
+            })
+            .collect();
+        self.history.add_pc(at, elapsed, &uses);
     }
 
     /// Tells the announcer how the devices look now, so it can word its alert.
@@ -246,6 +378,7 @@ impl Monitor {
         let now = Instant::now();
         match flatten(read) {
             Ok(TrafficReading::Counters(programs)) => {
+                self.record_pc_history(&programs);
                 // The first reading has no start time to measure from, so it only starts the clock.
                 if let Some(before) = self.traffic_read_at.replace(now) {
                     self.traffic.add(now.duration_since(before), programs);
@@ -263,6 +396,7 @@ impl Monitor {
     fn forget_traffic(&mut self) {
         self.traffic.clear();
         self.traffic_read_at = None;
+        self.history_traffic_at = None;
         self.traffic_available = false;
     }
 
@@ -316,9 +450,15 @@ impl Monitor {
                     self.discovery.router_shares_traffic = Some(true);
                     self.discovery.home_traffic = None;
                 }
-                TrafficReport::Rate(speed) => {
+                TrafficReport::Rate(speed, passed) => {
                     self.discovery.router_shares_traffic = Some(true);
                     self.discovery.home_traffic = Some(speed);
+                    self.history.add_home(
+                        speed.measured_at,
+                        passed.elapsed,
+                        passed.received,
+                        passed.sent,
+                    );
                 }
             },
             DiscoveryUpdate::Ended { completed, at } => {
@@ -406,6 +546,17 @@ impl Monitor {
             self.failing = false;
             tracing::info!("recovered");
         }
+    }
+}
+
+/// The time from `before` to `now`, but at most `longest`. `None` when no time passed or the
+/// clock went backwards.
+fn elapsed_since(before: Timestamp, now: Timestamp, longest: Duration) -> Option<Duration> {
+    let passed = now.duration_since(before);
+    if passed.is_positive() {
+        Some(passed.unsigned_abs().min(longest))
+    } else {
+        None
     }
 }
 

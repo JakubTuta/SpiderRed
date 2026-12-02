@@ -14,6 +14,7 @@ use jiff::Timestamp;
 use spiderred_core::api::{HomeTraffic, Settings};
 use spiderred_core::devices::Sighting;
 use spiderred_core::discovery::{DeviceHint, sweep_targets};
+use spiderred_core::home_traffic::Moved;
 use spiderred_core::lan::upnp::WanEndpoint;
 use spiderred_core::model::{IpScope, MacAddress, ip_scope};
 use spiderred_core::net_source::{NetSource, NetSourceError, RawNetwork};
@@ -56,8 +57,8 @@ pub(crate) enum TrafficReport {
     Unavailable,
     /// The router answers. A speed needs one more reading.
     Working,
-    /// The speed between the last two readings.
-    Rate(HomeTraffic),
+    /// The speed between the last two readings, and the bytes behind it (for the history).
+    Rate(HomeTraffic, Moved),
 }
 
 type ProbeResult = (Ipv4Addr, Result<Option<MacAddress>, NetSourceError>);

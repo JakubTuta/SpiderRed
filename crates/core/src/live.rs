@@ -26,6 +26,9 @@ pub enum Resource {
     Connections,
     /// `GET /api/v1/traffic`.
     Traffic,
+    /// `GET /api/v1/history/*`. Not part of [`LiveState`]: sent when history is written, trimmed
+    /// or deleted.
+    History,
 }
 
 impl Resource {
@@ -36,6 +39,7 @@ impl Resource {
             Self::Devices => "devices.changed",
             Self::Connections => "connections.changed",
             Self::Traffic => "traffic.changed",
+            Self::History => "history.changed",
         }
     }
 }
@@ -102,5 +106,6 @@ mod tests {
     #[test]
     fn event_names_follow_convention() {
         assert_eq!(Resource::Devices.event_name(), "devices.changed");
+        assert_eq!(Resource::History.event_name(), "history.changed");
     }
 }

@@ -8,10 +8,9 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use jiff::Timestamp;
 use spiderred_core::api::{HomeTraffic, Settings};
 use spiderred_core::discovery::allowed_tcp_target;
-use spiderred_core::home_traffic::{Counters, rate};
+use spiderred_core::home_traffic::{Counters, moved, rate};
 use spiderred_core::lan::http;
 use spiderred_core::lan::upnp::{Counter, WanEndpoint, counter_request, parse_counter};
 use spiderred_core::net_source::{NetSource, TcpLimits};
@@ -19,6 +18,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 
+use crate::clock::Clock;
 use crate::config::ServerConfig;
 use crate::sweeper::{DiscoveryUpdate, TrafficReport};
 
@@ -37,6 +37,7 @@ pub(crate) struct HomeTrafficPoller {
     endpoint: watch::Receiver<Option<WanEndpoint>>,
     updates: mpsc::Sender<DiscoveryUpdate>,
     every: Duration,
+    clock: Clock,
     previous: Option<Counters>,
     failures: u32,
     /// Too many failures: wait for the next search to find the router again.
@@ -59,6 +60,7 @@ impl HomeTrafficPoller {
             endpoint,
             updates,
             every: config.home_traffic_interval,
+            clock: config.clock.clone(),
             previous: None,
             failures: 0,
             parked: false,
@@ -120,14 +122,19 @@ impl HomeTrafficPoller {
                 let counters = Counters {
                     received,
                     sent,
-                    at: Timestamp::now(),
+                    at: self.clock.now(),
                 };
-                let report = match self.previous.and_then(|before| rate(&before, &counters)) {
-                    Some(speed) => TrafficReport::Rate(HomeTraffic {
-                        download_bytes_per_sec: speed.download_bytes_per_sec,
-                        upload_bytes_per_sec: speed.upload_bytes_per_sec,
-                        measured_at: counters.at,
-                    }),
+                let report = match self.previous.and_then(|before| {
+                    Some((rate(&before, &counters)?, moved(&before, &counters)?))
+                }) {
+                    Some((speed, passed)) => TrafficReport::Rate(
+                        HomeTraffic {
+                            download_bytes_per_sec: speed.download_bytes_per_sec,
+                            upload_bytes_per_sec: speed.upload_bytes_per_sec,
+                            measured_at: counters.at,
+                        },
+                        passed,
+                    ),
                     None => TrafficReport::Working,
                 };
                 self.previous = Some(counters);

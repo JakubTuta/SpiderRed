@@ -33,11 +33,22 @@ pub struct Rate {
     pub upload_bytes_per_sec: u64,
 }
 
-/// The speed between two readings.
+/// What passed through the router between two readings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Moved {
+    /// Bytes received from the internet.
+    pub received: u64,
+    /// Bytes sent to the internet.
+    pub sent: u64,
+    /// How much time lies between the readings.
+    pub elapsed: Duration,
+}
+
+/// The bytes that passed between two readings.
 ///
 /// `None` when the readings are too far apart, not in order, or a counter went down in a way a
 /// wrap-around cannot explain (the router restarted).
-pub fn rate(previous: &Counters, next: &Counters) -> Option<Rate> {
+pub fn moved(previous: &Counters, next: &Counters) -> Option<Moved> {
     let elapsed_ms = next
         .at
         .as_millisecond()
@@ -46,11 +57,20 @@ pub fn rate(previous: &Counters, next: &Counters) -> Option<Rate> {
     if u128::from(elapsed_ms) > MAX_GAP.as_millis() {
         return None;
     }
-    let downloaded = bytes_between(previous.received, next.received)?;
-    let uploaded = bytes_between(previous.sent, next.sent)?;
+    Some(Moved {
+        received: bytes_between(previous.received, next.received)?,
+        sent: bytes_between(previous.sent, next.sent)?,
+        elapsed: Duration::from_millis(elapsed_ms),
+    })
+}
+
+/// The speed between two readings. `None` in the same cases as [`moved`].
+pub fn rate(previous: &Counters, next: &Counters) -> Option<Rate> {
+    let passed = moved(previous, next)?;
+    let elapsed_ms = u64::try_from(passed.elapsed.as_millis()).ok()?;
     Some(Rate {
-        download_bytes_per_sec: per_second(downloaded, elapsed_ms),
-        upload_bytes_per_sec: per_second(uploaded, elapsed_ms),
+        download_bytes_per_sec: per_second(passed.received, elapsed_ms),
+        upload_bytes_per_sec: per_second(passed.sent, elapsed_ms),
     })
 }
 
@@ -87,6 +107,15 @@ mod tests {
         let speed = rate(&at(0, 1_000, 100), &at(10_000, 2_001_000, 50_100)).unwrap();
         assert_eq!(speed.download_bytes_per_sec, 200_000);
         assert_eq!(speed.upload_bytes_per_sec, 5_000);
+    }
+
+    #[test]
+    fn reports_the_bytes_and_the_time_between_two_readings() {
+        let passed = moved(&at(0, 1_000, 100), &at(10_000, 2_001_000, 50_100)).unwrap();
+        assert_eq!(passed.received, 2_000_000);
+        assert_eq!(passed.sent, 50_000);
+        assert_eq!(passed.elapsed, Duration::from_secs(10));
+        assert_eq!(moved(&at(0, 5_000, 0), &at(1_000, 100, 0)), None);
     }
 
     #[test]

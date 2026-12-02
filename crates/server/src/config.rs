@@ -1,9 +1,15 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use jiff::tz::TimeZone;
 use spiderred_core::api::BackendMode;
 
 use crate::auth::ApiToken;
+use crate::clock::Clock;
+
+/// History may grow the database to this many bytes (ADR-022). Above it the oldest day of
+/// history is deleted.
+pub const HISTORY_MAX_BYTES: u64 = 100 * 1024 * 1024;
 
 /// Settings for the server and its monitor loop.
 #[derive(Debug, Clone)]
@@ -30,6 +36,16 @@ pub struct ServerConfig {
     /// How often the router's byte counters are read while "Search my network" is on
     /// (ADR-017).
     pub home_traffic_interval: Duration,
+    /// How often what was measured is written to the history (ADR-022).
+    pub history_flush_interval: Duration,
+    /// How often old history is deleted and the size of the database is checked.
+    pub history_maintenance_interval: Duration,
+    /// The most bytes history may grow the database to.
+    pub history_max_bytes: u64,
+    /// The time zone whose midnight starts a day of history.
+    pub time_zone: TimeZone,
+    /// The time history is booked at.
+    pub clock: Clock,
 }
 
 impl ServerConfig {
@@ -47,6 +63,11 @@ impl ServerConfig {
             max_probes_in_flight: 8,
             name_window: Duration::from_millis(1500),
             home_traffic_interval: Duration::from_secs(10),
+            history_flush_interval: Duration::from_mins(1),
+            history_maintenance_interval: Duration::from_hours(1),
+            history_max_bytes: HISTORY_MAX_BYTES,
+            time_zone: TimeZone::try_system().unwrap_or(TimeZone::UTC),
+            clock: Clock::system(),
         }
     }
 }

@@ -19,6 +19,7 @@ use crate::alert_log::AlertLog;
 use crate::announcer::Announcer;
 use crate::auth::{ApiToken, require_token};
 use crate::config::{ServerConfig, ServerError};
+use crate::history_keeper::HistoryKeeper;
 use crate::home_traffic::HomeTrafficPoller;
 use crate::monitor::Monitor;
 use crate::routes;
@@ -40,6 +41,7 @@ pub struct App {
     monitor: Monitor,
     sweeper: Sweeper,
     traffic: HomeTrafficPoller,
+    keeper: HistoryKeeper,
     alerts: broadcast::Sender<NewDeviceAlert>,
     shutdown: CancellationToken,
 }
@@ -98,6 +100,12 @@ impl App {
             wan_tx,
             &config,
         );
+        let keeper = HistoryKeeper::new(
+            Arc::clone(&store),
+            settings.subscribe(),
+            events.clone(),
+            &config,
+        );
         let (alerts, _) = broadcast::channel::<NewDeviceAlert>(ALERT_BACKLOG);
         let announcer = Announcer::new(settings.subscribe(), alerts.clone(), alert_log);
         let mut monitor = Monitor::new(
@@ -117,6 +125,7 @@ impl App {
             monitor,
             sweeper,
             traffic,
+            keeper,
             alerts,
             shutdown,
         })
@@ -152,6 +161,18 @@ impl App {
         self.monitor.apply_discovery_updates_now().await;
     }
 
+    /// Writes what was measured so far to the history now. For tests: the real server writes
+    /// once a minute.
+    pub async fn flush_history_now(&mut self) {
+        self.monitor.flush_history().await;
+    }
+
+    /// Deletes history that is too old or too big now. For tests: the real server does it once
+    /// an hour and when the number of days changes.
+    pub async fn maintain_history_now(&mut self) {
+        self.keeper.maintain_once().await;
+    }
+
     /// Serves until the shutdown token is cancelled, then stops the monitor and the sweeper.
     pub async fn serve(self, listener: TcpListener) -> Result<(), ServerError> {
         let Self {
@@ -159,12 +180,14 @@ impl App {
             monitor,
             sweeper,
             traffic,
+            keeper,
             alerts: _,
             shutdown,
         } = self;
         let monitor_task = tokio::spawn(monitor.run(shutdown.clone()));
         let sweeper_task = tokio::spawn(sweeper.run(shutdown.clone()));
         let traffic_task = tokio::spawn(traffic.run(shutdown.clone()));
+        let keeper_task = tokio::spawn(keeper.run(shutdown.clone()));
 
         let result = axum::serve(listener, router)
             .with_graceful_shutdown(shutdown.clone().cancelled_owned())
@@ -175,6 +198,7 @@ impl App {
         let _ = monitor_task.await;
         let _ = sweeper_task.await;
         let _ = traffic_task.await;
+        let _ = keeper_task.await;
         result.map_err(ServerError::from)
     }
 }

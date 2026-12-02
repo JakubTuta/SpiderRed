@@ -9,19 +9,22 @@
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, header};
 use http_body_util::BodyExt;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use serde_json::{Value, json};
-use spiderred_core::api::AdapterKind;
+use spiderred_core::api::{AdapterKind, HistoryResolution};
 use spiderred_core::fake::FakeNetSource;
+use spiderred_core::history::Scope;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{RawNetwork, UdpReply};
-use spiderred_server::{ApiToken, App, ServerConfig};
+use spiderred_server::{ApiToken, App, Clock, ServerConfig};
 use spiderred_store::Store;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
@@ -64,21 +67,27 @@ struct Harness {
     app: App,
     router: Router,
     source: Arc<FakeNetSource>,
+    store: Arc<Store>,
 }
 
 async fn harness() -> Harness {
+    harness_with(ServerConfig {
+        probe_spacing: Duration::ZERO,
+        ..config()
+    })
+    .await
+}
+
+async fn harness_with(config: ServerConfig) -> Harness {
     let source = Arc::new(FakeNetSource::new());
     source.set_network(Some(network()));
     source.set_arp_replies(HashMap::from([(ROUTER_IP, ROUTER)]));
-    let config = ServerConfig {
-        probe_spacing: Duration::ZERO,
-        ..config()
-    };
+    let store = Arc::new(Store::open_in_memory().unwrap());
     let app = App::new(
         ADDR.parse().unwrap(),
         config,
         Arc::clone(&source) as _,
-        Arc::new(Store::open_in_memory().unwrap()),
+        Arc::clone(&store),
         CancellationToken::new(),
     )
     .await
@@ -88,6 +97,7 @@ async fn harness() -> Harness {
         app,
         router,
         source,
+        store,
     }
 }
 
@@ -218,6 +228,48 @@ async fn measures_the_whole_homes_internet_use_from_the_routers_counters() {
     );
     assert!(speed["uploadBytesPerSec"].as_u64().unwrap() > 0);
     assert!(speed["measuredAt"].is_string());
+}
+
+#[tokio::test]
+async fn saves_the_bytes_between_two_readings_in_the_history() {
+    // The history clock only moves when the test moves it: the second reading is 10 s later.
+    let start = "2026-12-02T10:00:00Z"
+        .parse::<Timestamp>()
+        .unwrap()
+        .as_millisecond();
+    let now_ms = Arc::new(AtomicI64::new(start));
+    let config = ServerConfig {
+        probe_spacing: Duration::ZERO,
+        time_zone: TimeZone::UTC,
+        clock: {
+            let now_ms = Arc::clone(&now_ms);
+            Clock::from_fn(move || {
+                Timestamp::from_millisecond(now_ms.load(Ordering::SeqCst)).unwrap()
+            })
+        },
+        ..self::config()
+    };
+    let mut h = harness_with(config).await;
+    install_router(&h.source, "/ctl/CmnIfCfg", 3_000_000);
+    set_search(&h, true).await;
+    h.app.sweep_now().await;
+
+    h.app.measure_traffic_now().await;
+    now_ms.store(start + 10_000, Ordering::SeqCst);
+    h.app.measure_traffic_now().await;
+    h.app.flush_history_now().await;
+
+    let rows = h
+        .store
+        .usage_rows(HistoryResolution::Day, 0, i64::MAX)
+        .unwrap();
+    let home = rows
+        .iter()
+        .find(|row| row.scope == Scope::Home)
+        .expect("the home row");
+    assert_eq!(home.totals.received, 3_000_000);
+    assert_eq!(home.totals.sent, 300_000);
+    assert_eq!(home.totals.measured_ms, 10_000);
 }
 
 #[tokio::test]
