@@ -23,6 +23,7 @@ use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
 use crate::error::{ApiError, ApiJson};
 use crate::history_routes;
+use crate::insight_routes;
 use crate::state::AppState;
 
 /// How often an idle event stream sends a comment so proxies and browsers keep it open.
@@ -41,6 +42,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/settings", get(settings).patch(update_settings))
         .route("/api/v1/events", get(events))
         .merge(history_routes::router())
+        .merge(insight_routes::router())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
 }

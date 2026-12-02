@@ -85,7 +85,7 @@ fn window(state: &AppState, query: Option<&str>) -> Result<Window, ApiError> {
 }
 
 /// Runs a database read off the async runtime.
-async fn read<T: Send + 'static>(
+pub(crate) async fn read<T: Send + 'static>(
     state: &AppState,
     task: impl FnOnce(&spiderred_store::Store) -> Result<T, StoreError> + Send + 'static,
 ) -> Result<T, ApiError> {
