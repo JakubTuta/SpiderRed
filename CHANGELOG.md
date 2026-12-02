@@ -6,6 +6,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+- Device names. With **Search my network** on, SpiderRed also asks devices what they are called and shows that name (and the model, when the device tells it), for example "Living Room TV". A name you choose always wins. The questions stay inside your home.
 - Settings page with **Search my network** (off by default). When it is on, SpiderRed asks every address on your home network if a device is there, so the Devices page lists everything, not only devices this PC talked to. The messages stay inside your home.
 - Project foundation: repository, licenses (MIT OR Apache-2.0), roadmap, decisions log, contributor standards, README.
 - Desktop app (Tauri) with a tray icon, close-to-tray and single-instance behavior.

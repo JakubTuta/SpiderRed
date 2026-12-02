@@ -19,7 +19,7 @@ It answers in everyday language, not in technical terms.
 ## What you will see
 
 - **Your network** at a glance: how this PC is connected, your router, and how many devices are around.
-- **Devices**: a list of everything it finds. You can give each one a name you recognise, like "Living room TV". Names are remembered.
+- **Devices**: a list of everything it finds. Many devices tell SpiderRed their own name, like "Living Room TV". You can also give each one a name you recognise. Names are remembered.
 - **Activity**: which programs on this PC are talking to the internet or to other devices right now.
 - **Settings**: choices about how SpiderRed works. For now there is one: **Search my network**.
 
@@ -103,7 +103,10 @@ It is still running in the system tray, next to the clock. Click the **^** arrow
 Until you turn on **Search my network**, SpiderRed only lists devices your PC has talked to recently. Open **Settings** and turn it on to find all of them.
 
 **What does Search my network do?**
-It asks each address on your home network, one by one, whether a device is there. A device that is awake answers with its hardware address. A search takes a minute or two and repeats every 5 minutes while the switch is on. The messages are tiny, they stay inside your home, and nothing goes to the internet. It is off until you turn it on.
+It asks each address on your home network, one by one, whether a device is there. A device that is awake answers with its hardware address. A search takes a minute or two and repeats every 5 minutes while the switch is on. Then it also asks the devices it found what they are called. The messages are tiny, they stay inside your home, and nothing goes to the internet. It is off until you turn it on.
+
+**Where do the device names come from?**
+The devices tell SpiderRed themselves when it asks, the same way they introduce themselves to a phone app or a printer list. If a device does not answer, it stays "Unnamed device" until you name it. A name you type always wins.
 
 **What does "Online" mean?**
 SpiderRed saw the device on your network in the last 10 minutes.
