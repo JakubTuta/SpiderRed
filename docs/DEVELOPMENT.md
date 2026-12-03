@@ -176,6 +176,28 @@ To try it by hand (**not yet done on a real router**, see the roadmap):
 
 Counts are saved with the minute flush (`HistoryBuffer::add_lookups`, migration `0010_lookup_history.sql`): per device and name by the hour and the day, and the time the sensor listened by the minute, hour and day. A client address that belongs to no known device only counts in the total.
 
+## Program blocks (Windows Filtering Platform)
+
+ADR-030 and ADR-031. A rule on a program name is turned into blocks on the files that were seen with that name. The rules, the timing, the protection lists and the choice of files are pure code in `crates/core/src/control/`. The server's `Blocker` task (`crates/server/src/blocking.rs`) looks at them every 2 seconds and when a rule changes, and calls `NetSource::set_program_blocks` only when the set of files changes. In `crates/winnet`, `blocks.rs` plans the change (safe code, tested with a fake engine) and `ffi/wfp.rs` makes the calls. It only runs in the Windows Service: with `bun run dev:server` or `bun run dev` the backend is in-process, and changing a rule answers `422 needs-service`.
+
+Tests: `cargo test -p spiderred-server --test rules --test program_blocking --test blocking` need no Windows rights (a fake `NetSource`, a clock the test moves by hand, and `MockConnectInfo` for who is asking). `cargo test -p spiderred-winnet --test wfp` checks that without administrator rights Windows refuses and the source says so. The real thing needs an **elevated** shell and the internet:
+
+```powershell
+cargo test -p spiderred-winnet --test wfp -- --ignored --test-threads=1
+```
+
+It blocks a copy of `curl.exe` by its file, checks that a connection to the internet is refused at once and one to this PC is not, lets go, blocks again and drops the source (the block must end with the session). The release workflow runs it too.
+
+To look at the real filters while a rule is on (from an elevated shell, with the service running):
+
+```powershell
+netsh wfp show filters file=filters.xml     # look for the provider "SpiderRed"
+```
+
+To check that nothing stays blocked when the service dies: make a rule, see the program refused, then `taskkill /F /IM spiderred-service.exe`. The program works again at once, because Windows removes everything a dynamic session added. The service restarts (ADR-020) and, after two such stops within ten minutes, starts with blocking **paused** (the crash-loop guard).
+
+Not yet tried on a real PC: whether a connection that was open before the rule is cut (Windows is meant to re-check it), and the whole path from the window to a block. The roadmap says so.
+
 ## Building the installer
 
 ```powershell

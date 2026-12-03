@@ -8,13 +8,14 @@ use std::time::{Duration, Instant};
 use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    CallerRights, DnsListener, HostFacts, NetSource, NetSourceError, ProcessLabel, ProgramBytes,
-    ProgramFile, ProgramPath, RawConnection, RawNeighbor, RawNetwork, TcpLimits, TrafficReading,
-    UdpQuery, UdpReply,
+    CallerRights, DnsListener, HostFacts, NetSource, NetSourceError, ProcessLabel,
+    ProgramBlockReport, ProgramBytes, ProgramFile, ProgramPath, RawConnection, RawNeighbor,
+    RawNetwork, TcpLimits, TrafficReading, UdpQuery, UdpReply,
 };
 
+use crate::blocks::{Blocks, Folders};
 use crate::ffi::etw::Session;
-use crate::ffi::{adapters, arp, firewall, neighbors, power, process, socket, tcp, token};
+use crate::ffi::{adapters, arp, firewall, neighbors, power, process, socket, tcp, token, wfp};
 use crate::program_info::{FileCache, PathCache};
 use crate::{lan, primary};
 
@@ -32,6 +33,8 @@ pub struct WinNetSource {
     files: Mutex<FileCache>,
     /// The program files that were seen, by name (ADR-030).
     paths: Mutex<PathCache>,
+    /// The programs that are blocked right now (ADR-031).
+    blocks: Mutex<Blocks<wfp::WfpEngine>>,
 }
 
 /// The state of the trace session behind [`NetSource::program_traffic`].
@@ -235,6 +238,23 @@ impl NetSource for WinNetSource {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take())
+    }
+
+    fn set_program_blocks(&self, paths: &[String]) -> Result<ProgramBlockReport, NetSourceError> {
+        let folders = Folders {
+            system_root: std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned()),
+            own: std::env::current_exe()
+                .ok()
+                .and_then(|exe| {
+                    exe.parent()
+                        .map(|folder| folder.to_string_lossy().into_owned())
+                })
+                .unwrap_or_default(),
+        };
+        self.blocks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .apply(paths, &folders)
     }
 }
 

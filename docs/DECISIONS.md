@@ -542,3 +542,30 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - A rule on a program name blocks every file that was seen with that name, and a file that was never seen is not blocked yet. SpiderRed learns files as programs use the network, so a program that is running is always known.
 - The check for administrator rights depends on Windows' TCP table and on the sender being on this PC. If it cannot be done (the table changes between the request and the lookup), the request is refused and the person tries again.
 - Not tried on a real PC by the author: the administrator check from the real window, the blocks on a real program, and the guard with a real crash. The pure parts and the server with a fake source are tested.
+
+---
+
+## ADR-031: Program blocks use the Windows Filtering Platform, in a dynamic session
+
+**Status:** Accepted (2026-12-03). Amends ADR-003 (still no packet capture; this is policy, not capture), ADR-012 (`set_program_blocks`) and ADR-020 (what the service holds). `windows` gets two features: `Win32_NetworkManagement_WindowsFilteringPlatform` and `Win32_System_Rpc` (the call that opens the engine needs the second). No new crate.
+
+**Context.** ADR-030 lets an administrator stop a program on this PC. Windows has three ways: the Windows Firewall rules (`INetFwPolicy2`, already used for the DNS sensor), the Windows Filtering Platform (WFP) that the firewall itself is built on, and a driver. A firewall rule is stored in the system and **stays when the service dies**. A crash, a kill or an uninstall that does not run would leave a program cut off with nothing left to undo it, which breaks ground rule 2 (fail open). A driver is out of scope (ADR-003).
+
+**Decision.**
+
+- **Dynamic session.** The service opens a WFP session with `FWPM_SESSION_FLAG_DYNAMIC` and adds its provider, its group (sublayer) and its filters to that session. When the session ends, Windows removes everything the session added. The session ends when the service stops, is killed, crashes, or is uninstalled, and when it is closed on purpose (an empty set of blocks closes it). Nothing is written to the system for good.
+- **Four filters for each file.** Where Windows asks "may this program talk?": `ALE_AUTH_CONNECT` and `ALE_AUTH_RECV_ACCEPT`, each for IPv4 and IPv6. Each filter has action *block* and two conditions: the program (the application id Windows makes of the file's path, `FwpmGetAppIdFromFileName0`) and *not a connection that stays on this PC* (`FWP_CONDITION_FLAG_IS_LOOPBACK` must not be set), so the program's own helpers and SpiderRed's page keep working.
+- **By file.** WFP knows files, not names. A rule on a program name covers every file that was seen with that name (ADR-030, at most 16). Files on another computer are not blocked.
+- **One transaction.** A change removes old filters and adds new ones in one `FwpmTransactionBegin0` and `Commit0`. If anything fails, the transaction is aborted and the old blocks stay as they were. The Blocker shows "Blocking is not working" and tries again after a minute. A half-done set is never kept.
+- **Protected files.** A file in the Windows folder or in the folder SpiderRed runs from is never sent to WFP, even when a rule names it (`path_is_protected`). The answer for it is "protected". A file that is gone is "missing", and one Windows cannot make an application id of is "failed".
+- **Priority.** The group has the highest weight, so a block is asked first. A block is final unless another product holds a *hard* permit. Third-party firewalls and Windows security products can still override a block. The page says SpiderRed's blocks are best effort.
+- **Rights.** Adding filters needs administrator rights, which the service has as `LocalSystem`. A shell without them gets `ERROR_ACCESS_DENIED` from the first call that changes anything, which the tests rely on.
+- **Where it lives.** `crates/winnet/src/blocks.rs` plans the change in safe code over an `Engine` trait (tested with a fake). `ffi/wfp.rs` is the only place with `unsafe` calls. The engine lives in a `Mutex` in `WinNetSource`.
+
+**Consequences.**
+
+- Killing the service lifts every block at once, and the service starts again without them until the Blocker applies the rules (within seconds). After two unclean stops in ten minutes the guard starts it paused (ADR-030).
+- A connection that is open when a rule starts is meant to be checked again by Windows, as it is for firewall rules. This has **not** been tried on a real PC by the author; the test in `crates/winnet/tests/wfp.rs` checks new connections only.
+- A program started from a path SpiderRed has never seen is not blocked until it has used the network once (ADR-030).
+- Counting what a watch-only rule would have blocked needs WFP net events, which need more rights and a subscription. It is not part of M7. A watch-only rule on a program shows what the program did over the last week (the preview) and blocks nothing.
+- Not tried on a real PC by the author: the real block with the elevated test (it needs an elevated shell and the internet), the service holding the session under its own account (it has `SeChangeNotifyPrivilege` and no more), and a third-party firewall on top.

@@ -8,6 +8,7 @@
 //! Network data comes from the Windows IP Helper API and needs no administrator rights.
 #![cfg(windows)]
 
+mod blocks;
 #[allow(
     unsafe_code,
     reason = "the single FFI boundary of the project (ADR-012)"

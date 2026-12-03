@@ -15,6 +15,7 @@ pub(crate) mod socket;
 pub(crate) mod tcp;
 pub(crate) mod token;
 pub(crate) mod version_info;
+pub(crate) mod wfp;
 
 use spiderred_core::net_source::NetSourceError;
 
