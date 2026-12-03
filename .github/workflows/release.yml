@@ -1,0 +1,128 @@
+name: Release
+
+# A tag like v0.2.0 builds the installer, proves that it installs and runs, and makes a DRAFT
+# release with the installer, its update signature and latest.json (ADR-028). Nothing is public
+# until a person presses "Publish release" on GitHub.
+#
+# "Run workflow" by hand does the same without a tag and publishes nothing: a dry run. The result
+# is kept for a week as the "release" artifact of the run.
+#
+# Secrets (Settings > Secrets and variables > Actions), all described in docs/DEVELOPMENT.md:
+#   TAURI_SIGNING_PRIVATE_KEY / _PASSWORD   the update key. A tag build needs it.
+#   SPIDERRED_SIGN_COMMAND                  the code-signing command. Optional: without it the
+#                                           installer is unsigned and SmartScreen warns.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+# Pushing a second tag must not cut a running release short.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: Build, test and package
+    runs-on: windows-latest
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      SPIDERRED_SIGN_COMMAND: ${{ secrets.SPIDERRED_SIGN_COMMAND }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.11
+      - run: bun install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, toolchain pinned below
+        with:
+          toolchain: 1.98.1
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: The tag matches the version and the changelog
+        if: startsWith(github.ref, 'refs/tags/')
+        run: bun scripts/release-manifest.ts --check-tag "$env:GITHUB_REF_NAME"
+
+      - name: A tag build needs the update key
+        if: startsWith(github.ref, 'refs/tags/') && env.TAURI_SIGNING_PRIVATE_KEY == ''
+        run: |
+          Write-Error "The secret TAURI_SIGNING_PRIVATE_KEY is missing, so no update file can be made."
+          exit 1
+
+      # The same checks as CI, because a tag can point at a commit that CI never saw.
+      - run: cargo test --workspace --locked
+      - run: bun run check:web
+
+      - name: Build the installer
+        run: bun run build
+
+      - name: The installer installs and the service runs
+        run: bun run smoke:install
+
+      - name: Make latest.json and the release notes
+        if: env.TAURI_SIGNING_PRIVATE_KEY != ''
+        run: bun scripts/release-manifest.ts
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release
+          path: |
+            target/release/bundle/nsis/*-setup.exe
+            target/release/bundle/nsis/*-setup.exe.sig
+            target/release/bundle/nsis/latest.json
+            target/release/bundle/nsis/notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  # Tests that need the rights of an administrator and the real Windows event system. A hosted
+  # runner has both. This does not hold up the release: a red job here is something to read.
+  elevated-tests:
+    name: Tests that need administrator rights
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.11
+      - run: bun install --frozen-lockfile
+      # Tauri's compile-time context needs web/dist to exist.
+      - run: bun run --cwd web build
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, toolchain pinned below
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo test -p spiderred-winnet --locked --test etw --test dns_sensor -- --ignored --test-threads=1
+
+  publish:
+    name: Make the draft release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    # The only job that may write to the repository.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release
+          path: release
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=""
+          # A tag like v0.3.0-beta.1 is a pre-release: "latest" ignores it, so nobody is offered it.
+          case "$TAG" in *-*) flags="--prerelease" ;; esac
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag $flags \
+            --title "SpiderRed ${TAG#v}" --notes-file release/notes.md \
+            release/*-setup.exe release/*-setup.exe.sig release/latest.json

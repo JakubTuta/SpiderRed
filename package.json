@@ -19,7 +19,8 @@
     "check": "bun run check:rust && bun run check:web",
     "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo deny check && bun scripts/check-types.ts",
     "check:web": "bun audit --audit-level=high && bun run --cwd web lint && bun run --cwd web typecheck && bun run --cwd web format:check && bun run --cwd web test && bun run --cwd web build",
-    "build": "cargo build --release -p spiderred-service && tauri build --config apps/desktop/tauri.bundle.conf.json",
+    "build": "bun scripts/build.ts",
+    "smoke:install": "bun scripts/smoke-install.ts",
     "tauri": "tauri"
   },
   "devDependencies": {
