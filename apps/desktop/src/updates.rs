@@ -261,13 +261,17 @@ async fn look(app: &AppHandle) -> (Outcome, Option<Update>) {
         }
     };
     match updater.check().await {
-        Ok(None) => (Outcome::Nothing, None),
+        Ok(None) => {
+            tracing::info!("no newer version of SpiderRed exists");
+            (Outcome::Nothing, None)
+        }
         Ok(Some(update)) => {
             let url = &update.download_url;
             if !download_is_allowed(url.scheme(), url.host_str(), url.path()) {
                 tracing::warn!("the new version points outside SpiderRed's releases; ignored");
                 return (Outcome::Failed, None);
             }
+            tracing::info!(version = %update.version, "a newer version of SpiderRed exists");
             let outcome = Outcome::Newer {
                 version: update.version.clone(),
                 notes: update.body.clone().unwrap_or_default(),
