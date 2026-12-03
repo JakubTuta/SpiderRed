@@ -108,7 +108,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-011: New listeners and outbound calls need an ADR
 
-**Status:** Accepted (2026-12-01). Amended by ADR-027: the DNS sensor listens on the PC's LAN address and passes lookups to this PC's own name servers.
+**Status:** Accepted (2026-12-01). Amended by ADR-027: the DNS sensor listens on the PC's LAN address and passes lookups to this PC's own name servers, and by ADR-028: the desktop app may look for a new version once a day.
 
 **Decision.** The app listens only on `127.0.0.1` and makes no outbound network calls (no telemetry, no update ping, no online lookups) until an ADR approves a specific one. The updater (M6) will need one.
 
@@ -453,3 +453,33 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - The router's own settings are the only way to send devices here. Many ISP routers lock this. The wizard says that this is common, and offers setting the name server on one device instead.
 - The relay adds one hop to a lookup. On a home network that is a millisecond, and a lookup is rare compared with the traffic it starts.
 - Elevated, on a real network, the sensor has not been run end to end by the author. The rules, the relay and the sockets on loopback are tested.
+
+---
+
+## ADR-028: Looking for new versions
+
+**Status:** Accepted (2026-12-03). Amends ADR-011 (the first call the app itself makes to a server it names on the internet) and ADR-014 (the installer was "unsigned until M6": signing is now wired and waits for a certificate).
+
+**Context.** M6 ships SpiderRed to people who did not build it. A monitor that runs as the system on many PCs must be able to get a security fix to them. Without an update path, people stay on the version they first installed. ADR-011 said that an updater needs its own ADR, and ground rule 6 forbids any new outbound call without one. The repository becomes public, so releases can be fetched without a login.
+
+**Decision.**
+
+- **Who asks.** Only the desktop app, as the signed-in user. The background service (LocalSystem) never makes an outbound call.
+- **What it asks.** One HTTPS `GET` of `https://github.com/JakubTuta/SpiderRed/releases/latest/download/latest.json`. That small file names the newest version, its notes, and where its installer is. GitHub forwards both requests to its own download servers. No other address is contacted. When the user presses **Install**, the installer named in that file is downloaded from the same releases.
+- **When.** Two minutes after the app starts, then once every 24 hours while it runs, and when the user presses **Check now**. A failed check is silent and tried again the next day.
+- **On by default, with a switch.** Settings has **Check for new versions**, on by default. If it is off, or if the setting cannot be read, the app makes no call at all. Debug builds never check unless `SPIDERRED_CHECK_UPDATES=1` is set.
+- **What is sent.** An ordinary HTTPS request for a fixed address. The address holds no version and no identifier, and the app sends no cookies. GitHub sees the PC's internet address and the time, as for any download. Nothing about the PC, the network, the devices or the history is sent.
+- **Never by itself.** A new version only produces one Windows notification per version and a card in Settings. Installing needs a click. The installer runs per machine, so Windows asks for administrator permission, as it did for the first install.
+- **Trust.** Every installer is signed with a minisign key. The public key is part of the app (`tauri.conf.json`) and the app starts nothing whose signature does not verify against it. TLS is required. A version that is not newer than the running one is ignored, so an old file cannot push the app back. This is separate from the Windows code signature (Authenticode), which only decides what SmartScreen says.
+- **The key is the root of trust.** The private key lives outside the repository (a GitHub secret, plus a backup held by the maintainer). If it is lost, installed copies cannot update and people must download the next version by hand, which carries a new public key.
+- **An update keeps what the user chose.** The installer stops the service before it replaces the file, starts it again afterwards, and keeps the start-with-Windows entry (`hooks.nsh`). Settings and history live in `%ProgramData%\SpiderRed` and are not touched.
+- **Fail open.** If the check, the download or the signature fails, nothing changes and the installed version keeps working.
+- **What is kept.** In memory only: when the last check ran and which version it found. Nothing is written to the database, so **Delete history** has nothing to remove.
+- **New dependency.** `tauri-plugin-updater` (MIT OR Apache-2.0) and what it brings in. `cargo deny check` still decides about licenses. If its tree needs one outside the allow list, that is a separate decision.
+
+**Consequences.**
+
+- The app is no longer silent on the network by default. The README and the welcome say so in plain words and say how to turn it off. The sentence "no phone home" is replaced by what is true.
+- GitHub learns that some PC at an internet address asked about SpiderRed once a day. That is accepted and said.
+- A compromised GitHub account alone cannot push an update, because the installer must also carry a signature from the private key. A compromised private key can.
+- Until a code signing certificate exists, installers are unsigned and SmartScreen warns on a first install. The update path does not depend on that certificate.
