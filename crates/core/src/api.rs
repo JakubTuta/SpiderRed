@@ -122,6 +122,9 @@ pub struct Settings {
     /// SpiderRed counts them (ADR-027). Off by default, and only possible while the background
     /// helper runs.
     pub dns_sensor: bool,
+    /// The desktop app looks for a new version of SpiderRed once a day (ADR-028). On by
+    /// default. It never installs by itself.
+    pub check_updates: bool,
 }
 
 /// The numbers of days the history can be kept for (ADR-022): a week, a month, three months, a
@@ -139,6 +142,7 @@ impl Default for Settings {
             history_days: DEFAULT_HISTORY_DAYS,
             weekly_digest: false,
             dns_sensor: false,
+            check_updates: true,
         }
     }
 }
@@ -170,6 +174,10 @@ pub struct UpdateSettingsRequest {
     #[serde(default)]
     #[ts(optional)]
     pub dns_sensor: Option<bool>,
+    /// Turn the daily look for a new version on or off. Absent means unchanged.
+    #[serde(default)]
+    #[ts(optional)]
+    pub check_updates: Option<bool>,
 }
 
 /// What a device probably is. A guess, see [`crate::device_kind`].
@@ -1104,6 +1112,16 @@ mod tests {
             serde_json::from_str(r#"{"weeklyDigest":true}"#).expect("valid");
         assert_eq!(request.weekly_digest, Some(true));
         assert_eq!(request.history_days, None);
+    }
+
+    #[test]
+    fn settings_look_for_new_versions_until_told_not_to() {
+        let json = serde_json::to_value(Settings::default()).expect("serializable");
+        assert_eq!(json["checkUpdates"], true);
+        let request: UpdateSettingsRequest =
+            serde_json::from_str(r#"{"checkUpdates":false}"#).expect("valid");
+        assert_eq!(request.check_updates, Some(false));
+        assert_eq!(request.dns_sensor, None);
     }
 
     #[test]

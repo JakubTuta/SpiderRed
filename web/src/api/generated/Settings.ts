@@ -27,4 +27,9 @@ weeklyDigest: boolean,
  * SpiderRed counts them (ADR-027). Off by default, and only possible while the background
  * helper runs.
  */
-dnsSensor: boolean, };
+dnsSensor: boolean, 
+/**
+ * The desktop app looks for a new version of SpiderRed once a day (ADR-028). On by
+ * default. It never installs by itself.
+ */
+checkUpdates: boolean, };

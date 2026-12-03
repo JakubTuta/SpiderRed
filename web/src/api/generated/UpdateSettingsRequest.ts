@@ -25,4 +25,8 @@ weeklyDigest?: boolean,
  * Turn the DNS sensor on or off. Turning it on needs the background helper (422
  * otherwise). Absent means unchanged.
  */
-dnsSensor?: boolean, };
+dnsSensor?: boolean, 
+/**
+ * Turn the daily look for a new version on or off. Absent means unchanged.
+ */
+checkUpdates?: boolean, };

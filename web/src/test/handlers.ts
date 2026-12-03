@@ -149,6 +149,7 @@ export function initialSettings(): Settings {
     historyDays: 30,
     weeklyDigest: false,
     dnsSensor: false,
+    checkUpdates: true,
   }
 }
 
