@@ -605,3 +605,34 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - A set of 400,000 names takes about 10 MB. The limit of lists (ADR-033) keeps it there.
 - Browsers and apps that cache `0.0.0.0` keep it for 60 seconds at most.
 - Not tried on a real router or phone by the author. The pure parts and the relay against a fake upstream on this PC are tested.
+
+---
+
+## ADR-033: Block lists are downloaded by the app and handed to the service
+
+**Status:** Accepted (2026-12-03). Amends ADR-011 and ADR-028 (the desktop app makes a second kind of outbound call, to the addresses of the lists), ADR-018 (data that is not bundled) and CLAUDE.md section 6 (the upload of a list is the one `text/plain` body of the API). `reqwest` becomes a direct dependency of the desktop app. It is in the lockfile already, because the updater uses it.
+
+**Context.** Rules about websites (ADR-032) are made by hand. Nobody writes 80,000 names by hand, and well-known lists of ad and tracker names exist for exactly this. They are text files that other people keep up to date. Using them needs three decisions: who downloads them, which lists, and what their licenses allow.
+
+**Decision.**
+
+- **Only the desktop app downloads, and only the lists in the catalog.** The background service never makes an outbound call (ADR-028). The catalog is a fixed list in `spiderred-core::blocklists` with three entries: StevenBlack unified hosts (MIT), HaGeZi Multi Light (GPL-3.0) and the AdGuard DNS filter (GPL-3.0). Each has a fixed `https` address. The app contacts no other address, and a person cannot enter an address of their own in this version.
+- **Opt-in, one list at a time.** A list is off until a person switches it on on the Blocking page. Nothing is downloaded for a list that is off. A list can be **watched first**, like a rule: it counts what it would have blocked and blocks nothing.
+- **When.** After a list is switched on, at once. Then when the copy is older than 7 days, checked five minutes after the app starts and every six hours after that, and when the person presses **Update now**. A failed download is tried again six hours later and changes nothing. The service keeps the last good copy, so a PC that is offline or an app that is closed never loses a list. A copy older than 30 days is shown as old and still used.
+- **How.** HTTPS only, no redirects, no cookies, no proxy credentials, 60 seconds for the whole download, and the body is read in pieces and refused as soon as it passes 16 MiB. What is sent is an ordinary request for a fixed address. Nothing about the PC, the network, the devices or the rules is sent. The list host sees this PC's internet address and the time, as for any download.
+- **Handed over, not read by the service.** The app sends the text to the service over the local API (`POST /api/v1/block-lists/{id}/upload`, `text/plain`, at most 16 MiB, a limit that applies to that route only). Only a Windows administrator may upload (ADR-030). The app is the sender, so on a PC where the person who runs the app is not an administrator, lists cannot be updated, and the page says so.
+- **Strict reading.** The service reads the text with `blocklists::parse`: hosts lines, plain names and the simplest ad blocker rules (`||name^`, `@@||name^`). Everything else is skipped and counted. A text over 16 MiB, over 1,000,000 lines or over 400,000 names, or one that is mostly not names (a web page, an error message), is **refused whole**, never cut, and the old copy stays. A list that does not parse never replaces one that does.
+- **What is kept.** The cleaned names, one a line, in `<data folder>/blocklists/<id>.txt`, and a row with the list's state: on or off, watch only, when it was updated, how many names, how many lookups it blocked and would have blocked. The names stay out of SQLite, so the history limit of ADR-022 stays honest. **Delete history** does not remove a list, because a list is not history.
+- **Memory.** A list is a `NameSet` (ADR-032): about 25 bytes a name. The three lists together take about 9 MB, and 400,000 names about 10 MB.
+- **Never block what a list needs.** The addresses the lists come from are on the never-blocked list (ADR-030), so no rule and no list can cut SpiderRed off from its own lists.
+- **License.** The two GPL lists are **data that a person asks the app to download to their own PC**, not code that SpiderRed contains or is linked with. SpiderRed does not bundle them, does not store them in the repository or in the installer, and does not pass them on. The page shows each list's license and a link to the people who make it, and the page says that a list belongs to its authors. This is the reasoning of the author, not legal advice. A person or a company that is unsure should leave those lists off. The StevenBlack list is under MIT and joins lists of other people, which the page says.
+- **Why not bundle.** A bundled list is out of date the day after the release, and bundling GPL text in an installer is a question of license that downloading is not.
+- **Why not custom addresses.** A free address in a setting is an open door for the app to call any server, which ground rule 6 forbids without an ADR. Custom lists are in the parking lot of the roadmap, with their own ADR.
+- **New dependency.** `reqwest` in `apps/desktop`, with the same features as the updater's copy, so the lockfile gains no package. `cargo deny check` still decides about licenses.
+- **Where the code lives.** The catalog and the reader are pure and live in `spiderred-core::blocklists`. The files and the state are in `spiderred-store`. The upload route and the swap of a new list into the filter are in `spiderred-server`. The download is in `apps/desktop/src/block_lists.rs`.
+
+**Consequences.**
+
+- Lists work only with the desktop app, the background helper and the home name server all on. Each missing part is said in plain words on the page.
+- A list can block something a person wants. A rule that always allows the name wins over a list (ADR-032), and a list can be watched first.
+- Not tried by the author against a real router or phone, and the three addresses were fetched once by hand when this was written. If an address changes, the list shows "could not update" and keeps its last copy.

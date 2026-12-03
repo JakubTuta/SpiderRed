@@ -93,6 +93,11 @@ impl NameSet {
         self.text.len() + self.ends.len() * std::mem::size_of::<u32>()
     }
 
+    /// The names, sorted.
+    pub fn iter(&self) -> impl Iterator<Item = &str> {
+        (0..self.ends.len()).filter_map(|index| self.name_at(index))
+    }
+
     /// Whether `name` itself is in the set.
     pub fn contains(&self, name: &str) -> bool {
         self.contains_clean(&clean(name))
@@ -463,6 +468,16 @@ mod tests {
         assert!(!names.covers("host0.tracker1.example"));
         assert!(!names.covers("host400000.tracker0.example"));
         assert!(!names.covers("example"));
+    }
+
+    #[test]
+    fn lists_its_names_in_order() {
+        let names = set(&["b.example", "A.example", "c.example", "b.example"]);
+        assert_eq!(
+            names.iter().collect::<Vec<_>>(),
+            ["a.example", "b.example", "c.example"]
+        );
+        assert_eq!(NameSet::default().iter().count(), 0);
     }
 
     #[test]
