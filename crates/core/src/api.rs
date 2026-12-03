@@ -180,6 +180,50 @@ pub struct UpdateSettingsRequest {
     pub check_updates: Option<bool>,
 }
 
+/// Where the look for a new version stands (ADR-028).
+///
+/// The desktop app answers this to its own window through a Tauri command. The HTTP API never
+/// does, because the background service makes no calls to the internet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UpdateStatus {
+    /// The version that is running, for example `0.1.0`.
+    pub current_version: String,
+    /// What the app knows about newer versions.
+    pub phase: UpdatePhase,
+}
+
+/// What the app knows about newer versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "state", rename_all = "camelCase")]
+#[ts(export)]
+pub enum UpdatePhase {
+    /// No look yet since the app started.
+    NotChecked,
+    /// Looking right now.
+    Checking,
+    /// The last look found nothing newer.
+    UpToDate {
+        /// When that look finished.
+        checked_at: Timestamp,
+    },
+    /// A newer version can be installed.
+    Available {
+        /// The newer version, for example `0.2.0`.
+        version: String,
+        /// What changed, in the words of the release notes. May be empty.
+        notes: String,
+    },
+    /// Downloading and starting the installer. The app closes when it is done.
+    Installing,
+    /// The last look or install did not work. Nothing was changed.
+    Failed {
+        /// What to tell the user, in plain words.
+        message: String,
+    },
+}
+
 /// What a device probably is. A guess, see [`crate::device_kind`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -1112,6 +1156,23 @@ mod tests {
             serde_json::from_str(r#"{"weeklyDigest":true}"#).expect("valid");
         assert_eq!(request.weekly_digest, Some(true));
         assert_eq!(request.history_days, None);
+    }
+
+    #[test]
+    fn update_status_names_its_state_in_one_field() {
+        let status = UpdateStatus {
+            current_version: "0.1.0".to_owned(),
+            phase: UpdatePhase::Available {
+                version: "0.2.0".to_owned(),
+                notes: String::new(),
+            },
+        };
+        let json = serde_json::to_value(&status).expect("serializable");
+        assert_eq!(json["currentVersion"], "0.1.0");
+        assert_eq!(json["phase"]["state"], "available");
+        assert_eq!(json["phase"]["version"], "0.2.0");
+        let idle = serde_json::to_value(UpdatePhase::NotChecked).expect("serializable");
+        assert_eq!(idle, serde_json::json!({ "state": "notChecked" }));
     }
 
     #[test]

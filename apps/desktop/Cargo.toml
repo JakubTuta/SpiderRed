@@ -13,6 +13,7 @@ tauri-build.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 spiderred-core.workspace = true
@@ -22,13 +23,13 @@ spiderred-winnet.workspace = true
 tauri.workspace = true
 tauri-plugin-notification.workspace = true
 tauri-plugin-single-instance.workspace = true
+tauri-plugin-updater.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-jiff.workspace = true
 spiderred-core = { workspace = true, features = ["testing"] }
 
 [lints]

@@ -12,13 +12,16 @@ mod alerts;
 mod backend;
 mod connect;
 mod tray;
+mod updates;
 
 use std::time::Duration;
 
 use backend::Backend;
 use serde::Serialize;
+use spiderred_core::api::UpdateStatus;
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
+use updates::Updates;
 
 /// Command-line flag used by the autostart entry: start hidden in the tray.
 const START_MINIMIZED_FLAG: &str = "--minimized";
@@ -49,6 +52,29 @@ async fn api_connection(backend: tauri::State<'_, Backend>) -> Result<ApiConnect
     })
 }
 
+/// What the app knows about newer versions (ADR-028).
+#[tauri::command]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri gives a command its `State` by value"
+)]
+fn update_status(updates: tauri::State<'_, Updates>) -> UpdateStatus {
+    updates.status()
+}
+
+/// Looks for a newer version now, because the user pressed **Check now**.
+#[tauri::command]
+async fn check_for_update(app: AppHandle) -> UpdateStatus {
+    updates::look_now(&app, false).await
+}
+
+/// Downloads and starts the installer of the newer version, because the user pressed
+/// **Install**. The app closes when the installer runs.
+#[tauri::command]
+async fn install_update(app: AppHandle) -> UpdateStatus {
+    updates::install_now(&app).await
+}
+
 /// Brings the main window to the front, showing it if it was hidden in the tray.
 pub(crate) fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -72,10 +98,20 @@ fn main() -> anyhow::Result<()> {
         }))
         // Windows notifications for new devices. Only Rust code shows them.
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![api_connection])
+        // Looking for new versions (ADR-028). The window cannot call the plugin itself: the
+        // capability grants none of its commands. Only the commands below reach it.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![
+            api_connection,
+            update_status,
+            check_for_update,
+            install_update
+        ])
         .setup(|app| {
             let backend = tauri::async_runtime::block_on(Backend::start(app.handle()))?;
             alerts::watch(app.handle().clone(), backend.shutdown_token());
+            app.manage(Updates::default());
+            updates::watch(app.handle().clone(), backend.shutdown_token());
             app.manage(backend);
             tray::create(app.handle())?;
             // Started by Windows at sign-in: stay in the tray instead of opening the window.

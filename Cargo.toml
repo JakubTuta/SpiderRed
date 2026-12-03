@@ -54,6 +54,9 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-build = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
+# Windows TLS (schannel) instead of the bundled rustls + ring: fewer new crates, and the system
+# certificate store decides who is trusted. No macOS/Linux archive support is needed.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
