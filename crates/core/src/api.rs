@@ -196,7 +196,11 @@ pub struct UpdateStatus {
 
 /// What the app knows about newer versions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(tag = "state", rename_all = "camelCase")]
+#[serde(
+    tag = "state",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 #[ts(export)]
 pub enum UpdatePhase {
     /// No look yet since the app started.
@@ -1171,6 +1175,11 @@ mod tests {
         assert_eq!(json["currentVersion"], "0.1.0");
         assert_eq!(json["phase"]["state"], "available");
         assert_eq!(json["phase"]["version"], "0.2.0");
+        let looked = serde_json::to_value(UpdatePhase::UpToDate {
+            checked_at: Timestamp::UNIX_EPOCH,
+        })
+        .expect("serializable");
+        assert_eq!(looked["checkedAt"], "1970-01-01T00:00:00Z");
         let idle = serde_json::to_value(UpdatePhase::NotChecked).expect("serializable");
         assert_eq!(idle, serde_json::json!({ "state": "notChecked" }));
     }

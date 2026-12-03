@@ -7,7 +7,7 @@ export type UpdatePhase = { "state": "notChecked" } | { "state": "checking" } | 
 /**
  * When that look finished.
  */
-checked_at: string, } | { "state": "available", 
+checkedAt: string, } | { "state": "available", 
 /**
  * The newer version, for example `0.2.0`.
  */

@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useNetwork } from '@/features/network/use-network'
+import { UpdateSetting } from '@/features/updates/update-setting'
 import { timeAgo } from '@/lib/format'
 
 import { DigestSetting } from './digest-setting'
@@ -31,6 +32,7 @@ export function SettingsPage() {
       {settings.isSuccess ? <SearchSetting settings={settings.data} /> : null}
       {settings.isSuccess ? <NotifySetting settings={settings.data} /> : null}
       {settings.isSuccess ? <DigestSetting settings={settings.data} /> : null}
+      {settings.isSuccess ? <UpdateSetting settings={settings.data} /> : null}
       {settings.isSuccess ? <DnsSensorSetting settings={settings.data} /> : null}
       {settings.isSuccess ? <KeepHistorySetting settings={settings.data} /> : null}
       {settings.isSuccess ? <DeleteHistorySetting /> : null}

@@ -107,7 +107,10 @@ function WhatItDoes() {
         <p className="font-medium">What it never does</p>
         <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
           <li>It never reads what you send or receive. It only sees who talked to whom.</li>
-          <li>It keeps everything on this PC. It sends nothing about you to the internet.</li>
+          <li>
+            It keeps everything on this PC. Once a day it asks GitHub whether a newer version
+            exists, and sends nothing about you. You can turn that off in Settings.
+          </li>
           <li>It does not block or change anything on your network.</li>
         </ul>
       </div>

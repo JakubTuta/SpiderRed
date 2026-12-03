@@ -10,6 +10,7 @@ export const queryKeys = {
   history: ['history'] as const,
   insights: ['insights'] as const,
   lookups: ['lookups'] as const,
+  updates: ['updates'] as const,
 }
 
 /** The history queries. All start with `queryKeys.history`, so one event makes them all stale. */
