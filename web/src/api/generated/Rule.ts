@@ -40,4 +40,14 @@ inEffect: boolean,
 /**
  * When the rule was made.
  */
-createdAt: string, };
+createdAt: string, 
+/**
+ * How many name lookups the rule blocked since it was made. Zero for a rule about a
+ * program.
+ */
+blockedLookups: number, 
+/**
+ * How many lookups the rule would have blocked while it only watched. Zero for a rule
+ * about a program.
+ */
+wouldBlockLookups: number, };

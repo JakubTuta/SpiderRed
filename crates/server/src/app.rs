@@ -6,7 +6,7 @@ use axum::Router;
 use axum::http::{HeaderValue, Method, header};
 use axum::middleware::from_fn_with_state;
 use spiderred_core::alerts::NewDeviceAlert;
-use spiderred_core::api::Settings;
+use spiderred_core::api::{DnsSensorStatus, Settings};
 use spiderred_core::live::{LiveState, Resource};
 use spiderred_core::net_source::NetSource;
 use spiderred_store::Store;
@@ -18,13 +18,14 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use crate::alert_log::AlertLog;
 use crate::announcer::Announcer;
 use crate::auth::{ApiToken, require_token};
-use crate::blocking::Blocker;
+use crate::blocking::{Blocker, BlockingHandle, Links};
 use crate::config::{ServerConfig, ServerError};
 use crate::digest::DigestSender;
 use crate::dns_sensor::DnsSensor;
 use crate::history_keeper::HistoryKeeper;
 use crate::home_traffic::HomeTrafficPoller;
 use crate::monitor::Monitor;
+use crate::name_filter;
 use crate::routes;
 use crate::security::{Guard, guard};
 use crate::state::AppState;
@@ -74,21 +75,16 @@ impl App {
         let (discovery_tx, discovery_rx) = mpsc::channel(UPDATE_BACKLOG);
 
         let alert_log = AlertLog::default();
-        let (dns, dns_status) = DnsSensor::new(
-            Arc::clone(&source),
-            settings.subscribe(),
-            events.clone(),
-            alert_log.clone(),
-            &config,
-        );
-        let (blocker, blocking) = Blocker::launch(
-            Arc::clone(&source),
-            Arc::clone(&store),
-            events.clone(),
-            alert_log.clone(),
-            &config,
-        )
-        .await;
+        let context = Context {
+            source: &source,
+            store: &store,
+            settings: &settings,
+            events: &events,
+            alerts: &alert_log,
+            config: &config,
+        };
+        let (dns, dns_status, blocker, blocking) =
+            name_server_and_blocker(&context, &live_rx).await;
         let state = AppState {
             live: live_rx.clone(),
             events: events.clone(),
@@ -119,18 +115,7 @@ impl App {
             sweeper,
             keeper,
             digest,
-        } = Helpers::new(
-            &Context {
-                source: &source,
-                store: &store,
-                settings: &settings,
-                events: &events,
-                alerts: &alert_log,
-                config: &config,
-            },
-            live_rx,
-            discovery_tx,
-        );
+        } = Helpers::new(&context, live_rx, discovery_tx);
         let (alerts, _) = broadcast::channel::<NewDeviceAlert>(ALERT_BACKLOG);
         let announcer = Announcer::new(settings.subscribe(), alerts.clone(), alert_log);
         let mut monitor = Monitor::new(
@@ -271,6 +256,41 @@ impl App {
         let _ = blocker_task.await;
         result.map_err(ServerError::from)
     }
+}
+
+/// The name server and the Blocker. They share the name filter, which the Blocker builds and the
+/// name server asks (ADR-032).
+async fn name_server_and_blocker(
+    context: &Context<'_>,
+    live: &watch::Receiver<Arc<LiveState>>,
+) -> (
+    DnsSensor,
+    watch::Receiver<DnsSensorStatus>,
+    Blocker,
+    BlockingHandle,
+) {
+    let (filter_publisher, filter_link) = name_filter::channel();
+    let (dns, dns_status) = DnsSensor::new(
+        Arc::clone(context.source),
+        context.settings.subscribe(),
+        context.events.clone(),
+        context.alerts.clone(),
+        filter_link,
+        context.config,
+    );
+    let (blocker, blocking) = Blocker::launch(
+        Arc::clone(context.source),
+        Arc::clone(context.store),
+        context.events.clone(),
+        context.alerts.clone(),
+        Links {
+            live: live.clone(),
+            filter: filter_publisher,
+        },
+        context.config,
+    )
+    .await;
+    (dns, dns_status, blocker, blocking)
 }
 
 /// What the helper tasks are made from.

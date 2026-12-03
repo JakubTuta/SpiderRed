@@ -20,6 +20,8 @@ function aRule(change: Partial<Rule> = {}): Rule {
     enabled: true,
     inEffect: true,
     createdAt: '2026-12-03T10:00:00Z',
+    blockedLookups: 0,
+    wouldBlockLookups: 0,
     ...change,
   }
 }

@@ -3,7 +3,8 @@
 //!
 //! It is a relay, not a resolver. An answer goes back byte for byte, except for the message id.
 //! If nothing answers, the device gets "server failure" at once, so it moves on to its backup
-//! name server. Whatever goes wrong here, the rest of SpiderRed keeps working.
+//! name server. A name that a rule blocks is answered at once, without asking anyone (ADR-032).
+//! Whatever goes wrong here, the rest of SpiderRed keeps working.
 
 use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
@@ -21,7 +22,8 @@ use spiderred_core::dns_sensor::{
     upstreams,
 };
 use spiderred_core::lan::dns::{
-    QueryType, build_query, first_question, parse_header, parse_message, servfail_for, set_id,
+    QueryType, blocked_answer, build_query, first_question, parse_header, parse_message,
+    servfail_for, set_id,
 };
 use spiderred_core::live::Resource;
 use spiderred_core::net_source::{DnsListener, HostFacts, NetSource, NetSourceError, RawNetwork};
@@ -35,6 +37,7 @@ use tokio_util::sync::CancellationToken;
 use crate::alert_log::AlertLog;
 use crate::clock::Clock;
 use crate::config::ServerConfig;
+use crate::name_filter::FilterLink;
 
 /// The biggest UDP lookup that is read. Devices send 512 bytes, or about 1232 with EDNS.
 const UDP_QUERY_BYTES: usize = 4096;
@@ -74,6 +77,7 @@ struct Policy {
 /// What every relay task shares.
 struct Shared {
     policy: watch::Receiver<Arc<Policy>>,
+    filter: FilterLink,
     tally: Arc<Mutex<LookupTally>>,
     in_flight: Mutex<InFlight>,
     lookups: AtomicU64,
@@ -87,6 +91,34 @@ impl Shared {
     fn allows(&self, source: IpAddr) -> bool {
         let policy = Arc::clone(&self.policy.borrow());
         may_ask(source, &policy.net, &policy.upstreams)
+    }
+
+    /// Counts a lookup of `name` that `client` sent. The test name is not counted as a lookup.
+    fn count_lookup(&self, client: IpAddr, name: &str) {
+        let counted = !name.eq_ignore_ascii_case(SELF_TEST_NAME);
+        self.tally
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .record(client, name, self.clock.now());
+        if counted {
+            self.lookups.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// The answer for a name that is blocked, when the filter blocks it. The filter is asked
+    /// first and nothing waits for it. If the answer cannot be built the lookup goes on as if
+    /// nothing was blocked, so a fault here never costs a lookup.
+    fn blocked_reply(&self, client: IpAddr, query: &[u8], name: &str) -> Option<Vec<u8>> {
+        let verdict = self.filter.judge(client, name);
+        let reply = verdict
+            .is_blocked()
+            .then(|| blocked_answer(query))
+            .flatten();
+        if verdict.is_blocked() && reply.is_none() {
+            return None;
+        }
+        self.filter.count(&verdict);
+        reply
     }
 
     fn destination(&self, upstream: Ipv4Addr) -> SocketAddr {
@@ -181,6 +213,7 @@ impl DnsSensor {
         settings: watch::Receiver<Settings>,
         events: broadcast::Sender<Resource>,
         alerts: AlertLog,
+        filter: FilterLink,
         config: &ServerConfig,
     ) -> (Self, watch::Receiver<DnsSensorStatus>) {
         let empty = Arc::new(Policy {
@@ -190,6 +223,7 @@ impl DnsSensor {
         let (policy, policy_rx) = watch::channel(empty);
         let shared = Arc::new(Shared {
             policy: policy_rx,
+            filter,
             tally: Arc::new(Mutex::new(LookupTally::new())),
             in_flight: Mutex::new(InFlight::new()),
             lookups: AtomicU64::new(0),
@@ -740,20 +774,17 @@ async fn answer(shared: &Shared, client: IpAddr, query: &[u8], over_tcp: bool) -
         })
         .unwrap_or_default();
 
+    // A blocked name is answered here, takes no place in the queue and asks nobody. It is still
+    // a lookup of this device, so the lookups page shows what was asked.
+    if let Some(reply) = shared.blocked_reply(client, query, &name) {
+        shared.count_lookup(client, &name);
+        return Some(reply);
+    }
+
     let Some(_place) = Place::take(shared, client) else {
         return servfail_for(query);
     };
-    {
-        let counted = !name.eq_ignore_ascii_case(SELF_TEST_NAME);
-        shared
-            .tally
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .record(client, &name, shared.clock.now());
-        if counted {
-            shared.lookups.fetch_add(1, Ordering::Relaxed);
-        }
-    }
+    shared.count_lookup(client, &name);
 
     let upstreams = Arc::clone(&shared.policy.borrow()).upstreams.clone();
     let relayed = if over_tcp {

@@ -31,6 +31,7 @@ const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0010_lookup_history.sql")),
     M::up(include_str!("../migrations/0011_check_updates.sql")),
     M::up(include_str!("../migrations/0012_blocking.sql")),
+    M::up(include_str!("../migrations/0013_lookup_filter.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 

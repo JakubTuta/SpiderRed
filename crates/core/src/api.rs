@@ -1187,6 +1187,12 @@ pub struct Rule {
     pub in_effect: bool,
     /// When the rule was made.
     pub created_at: Timestamp,
+    /// How many name lookups the rule blocked since it was made. Zero for a rule about a
+    /// program.
+    pub blocked_lookups: u64,
+    /// How many lookups the rule would have blocked while it only watched. Zero for a rule
+    /// about a program.
+    pub would_block_lookups: u64,
 }
 
 /// Answer of `GET /api/v1/rules`.

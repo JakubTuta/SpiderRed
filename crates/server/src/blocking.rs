@@ -13,11 +13,13 @@ use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
-use spiderred_core::api::{BackendMode, PauseReason};
+use spiderred_core::api::{BackendMode, PauseReason, Rule};
 use spiderred_core::control::desired::{DesiredPrograms, desired_programs};
 use spiderred_core::control::known_paths::KnownPaths;
 use spiderred_core::control::{changes, guard};
-use spiderred_core::live::Resource;
+use spiderred_core::dns_sensor::clients_by_address;
+use spiderred_core::filter::{DnsFilter, Hit, website_rules};
+use spiderred_core::live::{LiveState, Resource};
 use spiderred_core::net_source::{NetSource, ProgramBlockStatus};
 use spiderred_store::{PauseState, Store, StoreError};
 use tokio::sync::{Notify, broadcast, watch};
@@ -26,6 +28,7 @@ use tokio_util::sync::CancellationToken;
 use crate::alert_log::AlertLog;
 use crate::clock::Clock;
 use crate::config::ServerConfig;
+use crate::name_filter::FilterPublisher;
 
 /// What the Blocker found out about how well blocking works. Published for the status route.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -40,6 +43,9 @@ pub(crate) struct Health {
 /// How long to wait before setting the blocks again after Windows did not take them.
 const RETRY_AFTER: SignedDuration = SignedDuration::from_secs(60);
 
+/// How often what the name filter did is written to the database.
+const HITS_EVERY: SignedDuration = SignedDuration::from_secs(60);
+
 /// What the routes need from the Blocker: how it is doing, and a way to wake it.
 #[derive(Clone)]
 pub(crate) struct BlockingHandle {
@@ -47,6 +53,14 @@ pub(crate) struct BlockingHandle {
     pub health: watch::Receiver<Health>,
     /// Wakes the Blocker, after a rule or the pause changed.
     pub wake: Arc<Notify>,
+}
+
+/// What the Blocker reads and writes besides the database and Windows.
+pub(crate) struct Links {
+    /// The devices, to tell which device an address belongs to.
+    pub live: watch::Receiver<Arc<LiveState>>,
+    /// Where the name filter is put.
+    pub filter: FilterPublisher,
 }
 
 /// Looks at the rules and the pause, and keeps what is blocked in step with them.
@@ -61,6 +75,12 @@ pub(crate) struct Blocker {
     time_zone: TimeZone,
     wake: Arc<Notify>,
     health: watch::Sender<Health>,
+    /// The devices, to tell which device an address belongs to.
+    live: watch::Receiver<Arc<LiveState>>,
+    /// Where the name filter is put for the name server to use (ADR-032).
+    filter: FilterPublisher,
+    /// When what the filter did was last written to the database.
+    hits_saved_at: Option<Timestamp>,
     /// The program files that were seen, by program name.
     known: KnownPaths,
     /// The files that were last asked to be blocked, and that Windows took.
@@ -77,6 +97,7 @@ impl Blocker {
         store: Arc<Store>,
         events: broadcast::Sender<Resource>,
         alerts: AlertLog,
+        links: Links,
         config: &ServerConfig,
     ) -> (Self, BlockingHandle) {
         let wake = Arc::new(Notify::new());
@@ -92,6 +113,9 @@ impl Blocker {
             time_zone: config.time_zone.clone(),
             wake: Arc::clone(&wake),
             health,
+            live: links.live,
+            filter: links.filter,
+            hits_saved_at: None,
             known: KnownPaths::new(),
             applied: Vec::new(),
             taken: HashSet::new(),
@@ -113,9 +137,10 @@ impl Blocker {
         store: Arc<Store>,
         events: broadcast::Sender<Resource>,
         alerts: AlertLog,
+        links: Links,
         config: &ServerConfig,
     ) -> (Self, BlockingHandle) {
-        let (mut blocker, handle) = Self::new(source, store, events, alerts, config);
+        let (mut blocker, handle) = Self::new(source, store, events, alerts, links, config);
         blocker.start().await;
         (blocker, handle)
     }
@@ -195,6 +220,7 @@ impl Blocker {
         self.end_expired_pause().await;
         self.learn_paths().await;
         self.apply().await;
+        self.save_hits(false).await;
     }
 
     /// Takes the program files that were seen since the last look, and keeps the new ones.
@@ -244,7 +270,9 @@ impl Blocker {
                 return;
             }
         };
-        let desired = if effective_pause(pause, now).is_some() {
+        let paused = effective_pause(pause, now).is_some();
+        self.apply_filter(&rules, paused, now);
+        let desired = if paused {
             DesiredPrograms::default()
         } else {
             desired_programs(&rules, now, &self.time_zone, &self.known)
@@ -287,6 +315,52 @@ impl Blocker {
             .failed
             .then(|| now.checked_add(RETRY_AFTER).unwrap_or(Timestamp::MAX));
         self.publish_health(&desired);
+    }
+
+    /// Puts the name filter that the rules ask for in place of the old one, when it differs.
+    /// Nothing is filtered while blocking is paused (ADR-032).
+    fn apply_filter(&self, rules: &[Rule], paused: bool, now: Timestamp) {
+        let filter = if paused {
+            DnsFilter::default()
+        } else {
+            let devices = Arc::clone(&self.live.borrow());
+            DnsFilter::new(
+                clients_by_address(&devices.devices),
+                website_rules(rules, now, &self.time_zone),
+                Vec::new(),
+            )
+        };
+        self.filter.publish(filter);
+    }
+
+    /// Writes what the name filter did to the rules, once a minute, or at once with `force`.
+    async fn save_hits(&mut self, force: bool) {
+        let now = self.clock.now();
+        let due = self
+            .hits_saved_at
+            .is_none_or(|at| at.checked_add(HITS_EVERY).is_ok_and(|next| next <= now));
+        if !force && !due {
+            return;
+        }
+        self.hits_saved_at = Some(now);
+        let counts: Vec<(i64, u64, u64)> = self
+            .filter
+            .take_hits()
+            .into_iter()
+            .filter_map(|(hit, count)| match hit {
+                Hit::Rule(id) => Some((id.0, count.blocked, count.would_block)),
+                Hit::List(_) => None,
+            })
+            .collect();
+        if counts.is_empty() {
+            return;
+        }
+        match with_store(&self.store, move |store| store.add_rule_hits(&counts)).await {
+            Ok(()) => {
+                let _ = self.events.send(Resource::Blocking);
+            }
+            Err(error) => tracing::warn!(%error, "could not save what the name filter did"),
+        }
     }
 
     /// Tells the status route how blocking is doing.
@@ -346,6 +420,8 @@ impl Blocker {
         if self.mode != BackendMode::Service {
             return;
         }
+        self.filter.publish(DnsFilter::default());
+        self.save_hits(true).await;
         if !self.applied.is_empty() || self.failed {
             let source = Arc::clone(&self.source);
             if let Ok(Err(error)) =

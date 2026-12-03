@@ -89,6 +89,8 @@ mod tests {
             enabled: true,
             in_effect: true,
             created_at: now(),
+            blocked_lookups: 0,
+            would_block_lookups: 0,
         }
     }
 

@@ -20,7 +20,8 @@ use crate::store::Store;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 const RULE_COLUMNS: &str = "id, kind, program, device_id, action, mode, timing, until_ms, days, \
-                            start_minute, end_minute, enabled, created_ms";
+                            start_minute, end_minute, enabled, created_ms, blocked_lookups, \
+                            would_block_lookups";
 
 /// What came of making a rule.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +101,24 @@ impl Store {
             total: usize::try_from(total).unwrap_or(usize::MAX),
             programs: usize::try_from(programs).unwrap_or(usize::MAX),
         })
+    }
+
+    /// Adds what the name filter did since the last time to the rules, in one transaction. Each
+    /// item is a rule id, the lookups it blocked and the lookups it would have blocked. A rule
+    /// that is gone is skipped.
+    pub fn add_rule_hits(&self, hits: &[(i64, u64, u64)]) -> Result<(), StoreError> {
+        const ADD: &str = "UPDATE rules SET blocked_lookups = MIN(blocked_lookups + ?2, 9223372036854775807), would_block_lookups = MIN(would_block_lookups + ?3, 9223372036854775807) WHERE id = ?1";
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        {
+            let mut statement = transaction.prepare_cached(ADD)?;
+            for (id, blocked, would_block) in hits {
+                let clamp = |count: &u64| i64::try_from(*count).unwrap_or(i64::MAX);
+                statement.execute(params![id, clamp(blocked), clamp(would_block)])?;
+            }
+        }
+        transaction.commit()?;
+        Ok(())
     }
 
     /// Makes a rule and writes `text` to the list of changes, in one transaction.
@@ -698,6 +717,8 @@ struct RuleRow {
     end_minute: Option<i64>,
     enabled: bool,
     created_ms: i64,
+    blocked_lookups: i64,
+    would_block_lookups: i64,
 }
 
 fn rule_row(row: &Row<'_>) -> rusqlite::Result<RuleRow> {
@@ -715,6 +736,8 @@ fn rule_row(row: &Row<'_>) -> rusqlite::Result<RuleRow> {
         end_minute: row.get(10)?,
         enabled: row.get(11)?,
         created_ms: row.get(12)?,
+        blocked_lookups: row.get(13)?,
+        would_block_lookups: row.get(14)?,
     })
 }
 
@@ -798,6 +821,8 @@ fn rule_from_row(row: &RuleRow, names: Vec<String>) -> Result<Rule, StoreError> 
         enabled: row.enabled,
         in_effect: false,
         created_at: timestamp(row.created_ms)?,
+        blocked_lookups: u64::try_from(row.blocked_lookups).unwrap_or(0),
+        would_block_lookups: u64::try_from(row.would_block_lookups).unwrap_or(0),
     })
 }
 
@@ -1235,5 +1260,31 @@ mod tests {
             insert("INSERT INTO rules (kind, program, action, mode, timing, created_ms) VALUES ('program', 'x', 'allow', 'enforce', 'always', 0)")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn adds_up_what_the_filter_did_and_skips_a_rule_that_is_gone() {
+        let store = Store::open_in_memory().unwrap();
+        let (rule, _) = created(
+            store
+                .create_rule(
+                    &websites(&["ads.example"], None),
+                    ts(5_000),
+                    "Watching ads.",
+                )
+                .unwrap(),
+        );
+        assert_eq!((rule.blocked_lookups, rule.would_block_lookups), (0, 0));
+        store
+            .add_rule_hits(&[(rule.id, 3, 0), (rule.id, 2, 5), (rule.id + 100, 9, 9)])
+            .unwrap();
+        let saved = store.rule(rule.id).unwrap().unwrap();
+        assert_eq!((saved.blocked_lookups, saved.would_block_lookups), (5, 5));
+        store
+            .add_rule_hits(&[(rule.id, u64::MAX, u64::MAX)])
+            .unwrap();
+        let saved = store.rule(rule.id).unwrap().unwrap();
+        assert_eq!(saved.blocked_lookups, u64::try_from(i64::MAX).unwrap());
+        assert!(store.add_rule_hits(&[]).is_ok());
     }
 }

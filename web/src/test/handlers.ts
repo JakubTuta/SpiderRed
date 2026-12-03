@@ -561,6 +561,8 @@ export const handlers = [
       enabled: true,
       inEffect: true,
       createdAt: new Date().toISOString(),
+      blockedLookups: 0,
+      wouldBlockLookups: 0,
     }
     fake.rules.rules = [rule, ...fake.rules.rules]
     const label =

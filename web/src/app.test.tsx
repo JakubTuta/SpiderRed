@@ -91,6 +91,8 @@ describe('the app', () => {
         enabled: true,
         inEffect: true,
         createdAt: '2026-12-03T10:00:00Z',
+        blockedLookups: 0,
+        wouldBlockLookups: 0,
       },
     ]
     emitEvent('blocking.changed')
