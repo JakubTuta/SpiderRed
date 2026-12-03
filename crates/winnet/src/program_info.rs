@@ -5,8 +5,9 @@
 
 use std::collections::HashSet;
 
+use spiderred_core::control::known_paths::KnownPaths;
 use spiderred_core::directory;
-use spiderred_core::net_source::ProgramFile;
+use spiderred_core::net_source::{ProgramFile, ProgramPath};
 
 use crate::ffi::version_info::{self, RawFileInfo};
 
@@ -83,6 +84,35 @@ impl std::fmt::Debug for FileCache {
             .field("seen", &self.seen.len())
             .field("pending", &self.pending.len())
             .finish_non_exhaustive()
+    }
+}
+
+/// Remembers which program files were seen under which name, and holds the new ones until they
+/// are picked up (ADR-030). A rule on a name covers all of them.
+#[derive(Debug, Default)]
+pub(crate) struct PathCache {
+    known: KnownPaths,
+    pending: Vec<ProgramPath>,
+}
+
+impl PathCache {
+    /// Notes a program and the path of its file. A file on another computer is left out: Windows
+    /// cannot block it by its path.
+    pub(crate) fn note(&mut self, program: &str, path: &str) {
+        if path.starts_with(r"\\") || self.pending.len() >= MAX_PENDING {
+            return;
+        }
+        if self.known.record(program, path) {
+            self.pending.push(ProgramPath {
+                name: program.to_owned(),
+                path: path.to_owned(),
+            });
+        }
+    }
+
+    /// The files noted since the last call.
+    pub(crate) fn take(&mut self) -> Vec<ProgramPath> {
+        std::mem::take(&mut self.pending)
     }
 }
 
@@ -163,5 +193,26 @@ mod tests {
             cache.note("hellotool", &format!(r"C:\Tools\{number}\hellotool.exe"));
         }
         assert_eq!(cache.take().len(), MAX_PENDING);
+    }
+
+    #[test]
+    fn reports_a_program_file_once() {
+        let mut cache = PathCache::default();
+        cache.note("chrome", r"C:\Chrome\chrome.exe");
+        cache.note("Chrome", r"c:\chrome\CHROME.EXE");
+        cache.note("chrome", r"D:\portable\chrome.exe");
+        let taken = cache.take();
+        assert_eq!(taken.len(), 2);
+        assert_eq!(taken[0].name, "chrome");
+        assert!(cache.take().is_empty());
+        cache.note("chrome", r"C:\Chrome\chrome.exe");
+        assert!(cache.take().is_empty(), "it was reported already");
+    }
+
+    #[test]
+    fn leaves_out_a_file_on_another_computer() {
+        let mut cache = PathCache::default();
+        cache.note("tool", r"\\server\share\tool.exe");
+        assert!(cache.take().is_empty());
     }
 }

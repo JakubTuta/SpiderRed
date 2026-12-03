@@ -1,20 +1,21 @@
 //! [`WinNetSource`]: the Windows implementation of `NetSource`.
 
 use std::collections::HashMap;
-use std::net::{Ipv4Addr, SocketAddrV4};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    DnsListener, HostFacts, NetSource, NetSourceError, ProcessLabel, ProgramBytes, ProgramFile,
-    RawConnection, RawNeighbor, RawNetwork, TcpLimits, TrafficReading, UdpQuery, UdpReply,
+    CallerRights, DnsListener, HostFacts, NetSource, NetSourceError, ProcessLabel, ProgramBytes,
+    ProgramFile, ProgramPath, RawConnection, RawNeighbor, RawNetwork, TcpLimits, TrafficReading,
+    UdpQuery, UdpReply,
 };
 
 use crate::ffi::etw::Session;
-use crate::ffi::{adapters, arp, firewall, neighbors, power, process, socket, tcp};
-use crate::program_info::FileCache;
+use crate::ffi::{adapters, arp, firewall, neighbors, power, process, socket, tcp, token};
+use crate::program_info::{FileCache, PathCache};
 use crate::{lan, primary};
 
 /// How long to wait before trying again after the trace session could not be started or ended.
@@ -29,6 +30,8 @@ pub struct WinNetSource {
     trace: Mutex<Trace>,
     /// The program files that were read. Taken after [`Self::trace`] when both are needed.
     files: Mutex<FileCache>,
+    /// The program files that were seen, by name (ADR-030).
+    paths: Mutex<PathCache>,
 }
 
 /// The state of the trace session behind [`NetSource::program_traffic`].
@@ -64,6 +67,10 @@ impl WinNetSource {
     fn label(&self, pid: u32) -> ProcessLabel {
         let (label, path) = process::lookup(pid);
         if let (ProcessLabel::Named(name), Some(path)) = (&label, path) {
+            self.paths
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .note(name, &path);
             self.files
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -212,6 +219,22 @@ impl NetSource for WinNetSource {
             network_is_public: firewall::network_is_public(),
             address_from_router,
         })
+    }
+
+    fn caller_rights(
+        &self,
+        client: SocketAddr,
+        server: SocketAddr,
+    ) -> Result<CallerRights, NetSourceError> {
+        token::caller_rights(client, server)
+    }
+
+    fn program_paths(&self) -> Result<Vec<ProgramPath>, NetSourceError> {
+        Ok(self
+            .paths
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take())
     }
 }
 
