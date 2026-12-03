@@ -569,3 +569,39 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - A program started from a path SpiderRed has never seen is not blocked until it has used the network once (ADR-030).
 - Counting what a watch-only rule would have blocked needs WFP net events, which need more rights and a subscription. It is not part of M7. A watch-only rule on a program shows what the program did over the last week (the preview) and blocks nothing.
 - Not tried on a real PC by the author: the real block with the elevated test (it needs an elevated shell and the internet), the service holding the session under its own account (it has `SeChangeNotifyPrivilege` and no more), and a third-party firewall on top.
+
+---
+
+## ADR-032: The name server says "no" to a blocked website
+
+**Status:** Accepted (2026-12-03). Amends ADR-027 (the relay no longer passes on every lookup unchanged) and ADR-011 (it adds no listener and no call). Counting what a rule did does not touch the history of ADR-022.
+
+**Context.** Since ADR-027 the PC can be the home's name server, and every device that uses it asks it for each website it talks to. That is the one place where SpiderRed can stop a phone or a TV without touching the router: answer the question with "nothing here". ADR-030 sets the rails for any change to what the network does. This ADR says how the name server applies a rule about websites, and what it keeps.
+
+**Decision.**
+
+- **Only where the sensor already is.** The filter runs in the relay of the DNS sensor, in the Windows Service (ADR-020, ADR-027). With the sensor off, or on a device that uses another name server, nothing is filtered, and the page says so. The in-process backend filters nothing.
+- **A rule about websites** has names (up to 8), a scope (the whole home, or one device), an action (block or allow), a mode (watch only or on) and a timing (ADR-030). A name covers itself and every name below it. Names are compared in lower case without the dot at the end.
+- **Who asks.** The device is found from the address of the lookup, with the same table that names devices in the lookups page. An address that belongs to no device only meets rules for the whole home and block lists.
+- **Order of the verdict.** The first line that matches decides.
+  1. A name that is never blocked (ADR-030): relay.
+  2. An allow rule for this device, then for the whole home: relay.
+  3. A block rule for this device, then for the whole home: block.
+  4. A block list: block. A list can have exceptions (`@@` lines); an exception frees a name from that list and from no other rule or list.
+  5. Everything else: relay.
+- **Watch only.** A rule or a list that is only watched does not change the answer. If nothing else blocks the lookup, each watched rule or list that matches counts one "would have blocked". A watched allow rule does nothing and counts nothing.
+- **The blocked answer.** `A` gets `0.0.0.0` and `AAAA` gets `::`, with a time to live of 60 seconds, so a mistake is gone a minute after it is undone. Every other type (the `HTTPS` record of a browser, `MX`, `TXT`) gets "no such record" with no answer. This is the answer that every hosts-style list expects. It is not `NXDOMAIN`, because some programs react to that by trying a backup name server or by showing an error that looks like a broken internet.
+- **Nothing waits for the filter.** The verdict is a lookup in memory: a few binary searches on sorted names. A blocked lookup is answered at once, takes no place in the queue of waiting lookups (ADR-027) and never reaches an upstream name server. It still counts as a lookup of the device and the name, like any other, so the lookups page shows what was asked.
+- **Pause and the guard.** Pausing blocking, and the start of the service after the crash guard has stopped it (ADR-030), replace the filter by an empty one. Everything is relayed as before.
+- **Fail open.** The filter is a snapshot that the Blocker builds and swaps in whole through a channel. The relay never waits for it and never builds it. If an answer for a blocked name cannot be built, the lookup is relayed unchanged. A filter that cannot be built is not swapped in, and the old one stays.
+- **What is counted.** For each rule and each list: how many lookups it blocked and how many it would have blocked, since it was made or loaded. The counts live in memory and are written to the database once a minute and when the service stops. Nothing says which name, which device or when. That keeps what ADR-027 keeps and no more. The numbers are shown next to the rule so a person can judge a watch-only rule after a day.
+- **Honest limits.** A device that uses its own name server, encrypted name lookups (ADR-027 lists the known ones), a program that connects to a fixed address, or a phone that changed its address for privacy is not stopped. The page says "blocks names for devices that ask this PC", never "blocks the internet". A blocked name does not hide what a device did before.
+- **No new crate, no new listener.** The set of names is a sorted block of text with offsets (about 25 bytes a name). The answer is written by hand beside `servfail_for`.
+- **Where the code lives.** `spiderred-core::filter` (the set, the filter, the verdict, the count) and `lan::dns::blocked_answer` are pure. The relay holds the snapshot, the Blocker builds it from the rules and the lists.
+
+**Consequences.**
+
+- A blocked name is answered in microseconds, and a lookup that is not blocked costs one binary search per label of its name.
+- A set of 400,000 names takes about 10 MB. The limit of lists (ADR-033) keeps it there.
+- Browsers and apps that cache `0.0.0.0` keep it for 60 seconds at most.
+- Not tried on a real router or phone by the author. The pure parts and the relay against a fake upstream on this PC are tested.

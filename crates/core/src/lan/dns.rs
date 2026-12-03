@@ -335,6 +335,55 @@ pub fn servfail_for(query: &[u8]) -> Option<Vec<u8>> {
     Some(answer)
 }
 
+/// The record type `AAAA` (an IPv6 address).
+const TYPE_AAAA: u16 = 28;
+/// How long a device may keep the answer for a blocked name, in seconds (ADR-032).
+const BLOCKED_TTL_SECONDS: u32 = 60;
+
+/// The answer to a lookup of a blocked name (ADR-032): `0.0.0.0` for an IPv4 address, `::` for
+/// an IPv6 address and "no such record" for every other type. The same id, the question
+/// repeated, a time to live of 60 seconds.
+///
+/// `None` when `query` is not a query with exactly one plain question; the caller then passes
+/// the lookup on as if nothing was blocked.
+pub fn blocked_answer(query: &[u8]) -> Option<Vec<u8>> {
+    let header = parse_header(query)?;
+    if header.is_response || header.opcode != 0 || header.question_count != 1 {
+        return None;
+    }
+    let question = first_question(query)?;
+    let tail = question.len().checked_sub(4)?;
+    let kind = u16_at(question, tail)?;
+    let class = u16_at(question, tail + 2)?;
+    let address_len = match kind {
+        1 if class == CLASS_IN => Some(4_u16),
+        TYPE_AAAA if class == CLASS_IN => Some(16),
+        _ => None,
+    };
+
+    let mut flags: u16 = 0x8000 | 0x0080;
+    if header.recursion_desired {
+        flags |= 0x0100;
+    }
+    let mut answer = Vec::with_capacity(HEADER_LEN + question.len() + 12 + 16);
+    answer.extend_from_slice(&header.id.to_be_bytes());
+    answer.extend_from_slice(&flags.to_be_bytes());
+    answer.extend_from_slice(&1u16.to_be_bytes());
+    answer.extend_from_slice(&u16::from(address_len.is_some()).to_be_bytes());
+    answer.extend_from_slice(&[0; 4]);
+    answer.extend_from_slice(question);
+    if let Some(length) = address_len {
+        // The name is a pointer to the one in the question, which starts at byte 12.
+        answer.extend_from_slice(&0xC00C_u16.to_be_bytes());
+        answer.extend_from_slice(&kind.to_be_bytes());
+        answer.extend_from_slice(&CLASS_IN.to_be_bytes());
+        answer.extend_from_slice(&BLOCKED_TTL_SECONDS.to_be_bytes());
+        answer.extend_from_slice(&length.to_be_bytes());
+        answer.resize(answer.len() + usize::from(length), 0);
+    }
+    Some(answer)
+}
+
 fn read_record(bytes: &[u8], position: usize) -> Option<(Record, usize)> {
     let (name, next) = read_name(bytes, position)?;
     let kind = u16_at(bytes, next)?;
@@ -702,5 +751,97 @@ mod tests {
         assert!(servfail_for(&answer).is_none(), "an answer is not a query");
         assert!(servfail_for(&packet[..HEADER_LEN]).is_none(), "no question");
         assert!(servfail_for(&[1, 2, 3]).is_none());
+    }
+
+    /// A query for `name` of record type `kind`, with the "recursion desired" flag.
+    fn typed_query(id: u16, name: &str, kind: u16) -> Vec<u8> {
+        let mut packet = query(id, name);
+        let at = packet.len() - 4;
+        packet[at..at + 2].copy_from_slice(&kind.to_be_bytes());
+        packet
+    }
+
+    #[test]
+    fn answers_a_blocked_ipv4_lookup_with_the_unspecified_address() {
+        let packet = query(0x4242, "ads.example.com");
+        let answer = blocked_answer(&packet).unwrap();
+        let header = parse_header(&answer).unwrap();
+        assert_eq!(header.id, 0x4242);
+        assert!(header.is_response);
+        assert!(header.recursion_desired);
+        assert_eq!(header.rcode, 0);
+        assert_eq!(first_question(&answer), first_question(&packet));
+        let message = parse_message(&answer).unwrap();
+        assert_eq!(message.records.len(), 1);
+        assert_eq!(
+            message.records.first().unwrap().data,
+            RecordData::A(Ipv4Addr::UNSPECIFIED)
+        );
+        assert!(message.records.first().unwrap().name.is("ads.example.com"));
+    }
+
+    #[test]
+    fn answers_a_blocked_ipv6_lookup_with_the_unspecified_address() {
+        let packet = typed_query(7, "ads.example.com", TYPE_AAAA);
+        let answer = blocked_answer(&packet).unwrap();
+        // 12 header bytes, the question, then name pointer, type, class, ttl, length, address.
+        let question = first_question(&packet).unwrap();
+        assert_eq!(answer.len(), HEADER_LEN + question.len() + 12 + 16);
+        let record = &answer[HEADER_LEN + question.len()..];
+        assert_eq!(&record[..2], &[0xC0, 0x0C]);
+        assert_eq!(&record[2..4], &TYPE_AAAA.to_be_bytes());
+        assert_eq!(&record[4..6], &1u16.to_be_bytes());
+        assert_eq!(&record[6..10], &60u32.to_be_bytes());
+        assert_eq!(&record[10..12], &16u16.to_be_bytes());
+        assert!(record[12..].iter().all(|byte| *byte == 0));
+        let header = parse_header(&answer).unwrap();
+        assert_eq!(header.rcode, 0);
+        assert_eq!(u16_at(&answer, 6), Some(1), "one answer");
+    }
+
+    #[test]
+    fn answers_a_blocked_lookup_of_another_type_with_no_record() {
+        for kind in [65_u16, 15, 16, 255, 12] {
+            let packet = typed_query(9, "ads.example.com", kind);
+            let answer = blocked_answer(&packet).unwrap();
+            let header = parse_header(&answer).unwrap();
+            assert_eq!(header.rcode, 0, "type {kind}");
+            assert_eq!(u16_at(&answer, 6), Some(0), "type {kind}: no answer");
+            assert_eq!(
+                answer.len(),
+                HEADER_LEN + first_question(&packet).unwrap().len()
+            );
+        }
+    }
+
+    #[test]
+    fn answers_no_record_when_the_class_is_not_internet() {
+        let mut packet = query(1, "ads.example.com");
+        let at = packet.len() - 2;
+        packet[at..].copy_from_slice(&3u16.to_be_bytes());
+        let answer = blocked_answer(&packet).unwrap();
+        assert_eq!(u16_at(&answer, 6), Some(0));
+    }
+
+    #[test]
+    fn does_not_build_a_blocked_answer_for_what_is_not_a_plain_query() {
+        let packet = query(1, "example.com");
+        let answer = blocked_answer(&packet).unwrap();
+        assert!(
+            blocked_answer(&answer).is_none(),
+            "an answer is not a query"
+        );
+        assert!(
+            blocked_answer(&packet[..HEADER_LEN]).is_none(),
+            "no question"
+        );
+        assert!(
+            blocked_answer(&packet[..packet.len() - 1]).is_none(),
+            "cut off"
+        );
+        assert!(blocked_answer(&[1, 2, 3]).is_none());
+        let mut other = packet.clone();
+        other[2] |= 0x08; // opcode 1
+        assert!(blocked_answer(&other).is_none());
     }
 }
