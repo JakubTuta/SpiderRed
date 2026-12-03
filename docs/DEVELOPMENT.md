@@ -155,6 +155,27 @@ cargo test -p spiderred-winnet --test etw -- --ignored
 
 `counts_the_bytes_this_test_moves` needs elevation; `sees_the_name_lookups_this_test_makes` works without it.
 
+## The home name server (DNS sensor)
+
+ADR-027. A hand-written relay in `crates/server/src/dns_sensor.rs`. The rules (who may ask, which name servers are used, which names are counted, coverage) are pure code in `crates/core/src/dns_sensor.rs`. The sockets, the two firewall rules (`INetFwPolicy2`) and the power facts are in `crates/winnet/src/ffi/` behind `NetSource`. It only runs in the Windows Service: with `bun run dev:server` or `bun run dev` the backend is in-process and answers `422 needs-service` when the switch is turned on.
+
+Tests need no Windows rights. `cargo test -p spiderred-server --test dns_sensor` and `--test lookup_history` run the relay against a fake name server on loopback, with `FakeNetSource` standing in for the sockets and the firewall. `cargo test -p spiderred-winnet --test dns_sensor` binds loopback with the exclusive-address option. Changing the real firewall needs an **elevated** shell:
+
+```powershell
+cargo test -p spiderred-winnet --test dns_sensor -- --ignored
+```
+
+It adds the two rules, checks that `INetFwRules` lists them, and removes them again.
+
+To try it by hand (**not yet done on a real router**, see the roadmap):
+
+1. Build and install the service from an elevated shell (`cargo build --release -p spiderred-service`, then `spiderred-service.exe install`), and start the app.
+2. In Settings, press **Set up…** and turn the home name server on. `Get-NetFirewallRule -DisplayName "SpiderRed*"` shows two rules. `netstat -ano -p udp | findstr :53` shows the PC's address.
+3. From this PC: `nslookup example.com <the PC's address>` answers, and the lookup is counted for **This PC**. From a phone on the same Wi-Fi, set its DNS to the PC's address by hand. A minute later the phone shows under **Lookups**.
+4. Turn the switch off. The rules are gone and nothing listens on port 53 any more. `spiderred-service.exe uninstall` removes the rules too.
+
+Counts are saved with the minute flush (`HistoryBuffer::add_lookups`, migration `0010_lookup_history.sql`): per device and name by the hour and the day, and the time the sensor listened by the minute, hour and day. A client address that belongs to no known device only counts in the total.
+
 ## Building the installer
 
 ```powershell

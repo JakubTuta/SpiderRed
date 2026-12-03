@@ -23,7 +23,8 @@ It answers in everyday language, not in technical terms.
 - **Devices**: a list of everything it finds. Many devices tell SpiderRed their own name, like "Living Room TV". You can also give each one a name you recognise. Names are remembered.
 - **Activity**: which programs on this PC are talking to the internet or to other devices right now, how fast each one is going, and which websites they are talking to. A **What is this?** button next to a program or website explains it in plain words. For example, it says that "Microsoft Edge Update" keeps your browser up to date.
 - **History**: how much data this PC and your whole home used over the last hour, day, week, month or year, which programs and websites used the most, and when each device was online.
-- **Settings**: choices about how SpiderRed works: **Search my network**, **Tell me about new devices**, **Send me a weekly summary**, and how long to **Keep history**. You can also delete all history there.
+- **Name lookups**, only if you set up the **Home name server** (advanced, see the questions below): which devices at home look up which website names, and which devices do not ask this PC at all.
+- **Settings**: choices about how SpiderRed works: **Search my network**, **Tell me about new devices**, **Send me a weekly summary**, the advanced **Home name server**, and how long to **Keep history**. You can also delete all history there.
 - **Help**: explains the words SpiderRed uses, like "router" and "IP address", with a box to find a word. It also has a short tour for new people. The tour opens by itself the first time you start SpiderRed, and you can open it again from **Help**.
 - **A message when a new device joins.** Windows shows a small notification, even when the SpiderRed window is closed. You can switch this off in **Settings**.
 - **A weekly summary**, if you switch it on. Once a week, Windows shows a short note about your last seven days. It is off until you turn it on in **Settings**. The same summary is always at the top of the first page.
@@ -35,11 +36,11 @@ Later versions will add: what each device talks to, and the option to pause inte
 - It never reads your messages, passwords or the pages you visit.
 - It never sends your information anywhere. Everything stays on your computer.
 - It never needs an account, a subscription or extra hardware.
-- It never changes anything on your network in the current versions. It only looks. (If you turn on **Search my network**, it also asks each address at home "is a device here?". See the questions below.)
+- It never changes anything on your network in the current versions. It only looks. (If you turn on **Search my network**, it also asks each address at home "is a device here?". If you set up the **Home name server**, other devices send their name questions through this PC and SpiderRed passes them on unchanged. See the questions below.)
 
 ## Privacy promise
 
-SpiderRed keeps a small list of devices and which programs connect where. It also keeps a history: how much data was used, by which programs and websites, and when each device was online. It keeps this for one month unless you choose another time in **Settings**, and older history is deleted for good. For programs it does not know, it also saves what the program file says about itself, such as its description, so it can show it next to the history. It does not keep the content of anything. There is no tracking, no advertising and no "phone home". You can delete all its history at any time in **Settings**.
+SpiderRed keeps a small list of devices and which programs connect where. It also keeps a history: how much data was used, by which programs and websites, and when each device was online. It keeps this for one month unless you choose another time in **Settings**, and older history is deleted for good. For programs it does not know, it also saves what the program file says about itself, such as its description, so it can show it next to the history. If you set up the **Home name server**, it also keeps how often each device asked for each website name, for as long as you keep history. It does not keep the content of anything. There is no tracking, no advertising and no "phone home". You can delete all its history at any time in **Settings**.
 
 ## Use it only on your own network
 
@@ -70,7 +71,7 @@ SpiderRed is for networks you own or look after, like your home. Please do not u
 
 Click **Finish**.
 
-**6. Use it.** The SpiderRed window opens with six pages: **Overview**, **Devices**, **Activity**, **History**, **Settings** and **Help**. They update by themselves.
+**6. Use it.** The SpiderRed window opens with these pages: **Overview**, **Devices**, **Activity**, **History**, **Settings** and **Help**. A page called **Lookups** joins them if you set up the **Home name server**. They update by themselves.
 
 ### Opening it again
 
@@ -94,7 +95,7 @@ Open Windows **Settings**, then **Apps**, find **SpiderRed** and choose **Uninst
 ## Questions
 
 **Will it slow down my internet?**
-No. It does not sit in the path of your traffic. If you turn on **Search my network**, it sends a few hundred tiny messages every 5 minutes. You will not notice them.
+No. It does not sit in the path of your traffic. If you turn on **Search my network**, it sends a few hundred tiny messages every 5 minutes. You will not notice them. The **Home name server** is the one exception: when it is on, the small "where is this website?" questions of your devices go through this PC. Passing a question on takes a moment, and it is not noticeable. Pages and videos do not go through this PC.
 
 **Is it safe?**
 It mostly reads information Windows already has. If you turn on **Search my network**, it also asks devices at home who they are. It does not break into anything and does not change settings.
@@ -155,6 +156,18 @@ A summary of the seven whole days before today. Today is not counted until it is
 
 **When does the weekly summary come?**
 Only if you switched on **Send me a weekly summary** in **Settings**. Then it comes once a week, on Monday or on the first day after that when SpiderRed is running, between 9 in the morning and 9 in the evening. It needs the SpiderRed app to be open or in the tray, because Windows shows the note through the app. When you switch it on, the first note comes next week. If SpiderRed watched less than a day of that week, it stays quiet. The same summary is always at the top of the first page.
+
+**What is the Home name server?**
+It is an advanced choice in **Settings**, and it is off until you set it up. Before a device opens a website, it asks a "name server" where that website lives. Normally that is your router. When you set up the Home name server, your router tells your devices to ask this PC instead. SpiderRed passes each question on to the name server this PC already uses, and sends the answer back without changing it. It only counts how often each device asked for each name. It never sees what a device does on the website.
+
+**What do I need for the Home name server?**
+The installed SpiderRed with its background helper, a home network that Windows calls "private", and a router that lets you change the name server it hands out. Many routers from internet providers do not allow that. **Settings**, then **Set up…**, walks you through the steps and checks that a device asked. This PC has to stay on. If it sleeps or SpiderRed stops, devices use their backup name server, which should be your router. SpiderRed never keeps the PC awake. It tells you when it sleeps soon or runs on a battery.
+
+**Do all my devices show up in Name lookups?**
+No. Some phones and browsers send their questions straight to a company, in a locked envelope, and skip this PC. A device that has its own name server set by hand does the same. A device also needs to reconnect to your Wi-Fi before it uses the new setting. The page shows which devices asked and which did not, so you can see for yourself.
+
+**How do I undo the Home name server?**
+Turn it off in **Settings**. SpiderRed then closes the way in on this PC and removes the two Windows firewall rules it added. Then change your router back, so it hands out its own name server again. Until you do, your devices use their backup name server, so they keep working. Uninstalling SpiderRed removes the firewall rules as well.
 
 **Can I see the welcome again?**
 Yes. Open **Help** and press **Show the welcome again**. The welcome shows by itself once for each Windows user.

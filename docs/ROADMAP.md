@@ -98,12 +98,14 @@ Plain language starts in M0 and continues every milestone. This milestone adds:
 
 Not yet seen on a real PC: the Monday notification with the desktop app in the tray, and file descriptions of programs from several vendors. The rules and the Windows calls are tested.
 
-### M5: DNS sensor, opt-in and advanced (3–4 weeks)
+### M5: DNS sensor, opt-in and advanced (built, not yet tried on a real network)
 
-- [ ] DNS forwarder, log-only: a hand-written relay, no `hickory` (ADR-027)
-- [ ] Router-compatibility wizard (can the router hand out a custom DNS?)
-- [ ] Safety rails: fail open, backup name server, a warning when the PC sleeps (no keep-awake, ADR-027), health page
-- [ ] Coverage indicator (IPv6 RA, hardcoded DNS, DoH/DoT bypass)
+- [x] DNS forwarder, log-only: a hand-written relay, no `hickory` (ADR-027)
+- [x] Router-compatibility wizard: a four-step setup that says what to set in the router and checks that a device asked. It cannot read the router, so "my router cannot do this" is a button, not a test
+- [x] Safety rails: fail open, backup name server, a warning when the PC sleeps (no keep-awake, ADR-027), health page
+- [x] Coverage indicator: devices that asked and did not ask, devices that look up an encrypted-lookup service, and an IPv6 name server on this PC
+
+Not yet seen on a real network: the firewall rules (the elevated test `cargo test -p spiderred-winnet --test dns_sensor -- --ignored` has not been run), a router that hands out this PC, and a phone that asks through it. The relay, the limits and the counting are tested against a fake name server.
 
 ### M6: Ship (3–5 weeks)
 
@@ -150,7 +152,7 @@ Split a merged device again (undo for **Same device as…**) · Suggest merges a
 | Risk | Impact | Mitigation |
 |---|---|---|
 | Code signing, SmartScreen, Smart App Control, antivirus false positives | Users cannot install or run it | Budget for an OV certificate, winget, AV submissions, keep scary techniques out of the main build |
-| PC sleeps while it is the DNS server (M5) | Whole home loses name resolution | Opt-in only, secondary DNS, keep-awake, fail open |
+| PC sleeps while it is the DNS server (M5) | Whole home loses name resolution | Opt-in only, secondary DNS, sleep and battery warnings, fail open (a lookup nobody answers gets "server failure" at once) |
 | Encrypted DNS, ECH, QUIC | Domain visibility shrinks | ETW DNS-Client on this PC, honest "unknown" labels |
 | MAC randomization | Duplicate devices | Private-MAC detection, merge heuristics, manual merge |
 | Dataset licenses (vendor lists, GeoIP, tracker lists) | Cannot bundle data | Check each license; prefer permissive; allow user-supplied data |
