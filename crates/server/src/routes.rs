@@ -26,6 +26,7 @@ use crate::blocking_routes;
 use crate::error::{ApiError, ApiJson};
 use crate::history_routes;
 use crate::insight_routes;
+use crate::list_routes;
 use crate::state::AppState;
 
 /// How often an idle event stream sends a comment so proxies and browsers keep it open.
@@ -47,6 +48,7 @@ pub(crate) fn router() -> Router<AppState> {
         .merge(blocking_routes::router())
         .merge(history_routes::router())
         .merge(insight_routes::router())
+        .merge(list_routes::router())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
 }

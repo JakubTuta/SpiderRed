@@ -7,6 +7,8 @@
 
 use std::net::IpAddr;
 
+use jiff::Timestamp;
+
 use crate::control::rules::website_name;
 use crate::filter::{NameSet, NameSetTooBig};
 
@@ -72,6 +74,16 @@ pub const SOURCES: &[ListSource] = &[
 /// The list with this id, or `None` when SpiderRed does not know it.
 pub fn source(id: &str) -> Option<&'static ListSource> {
     SOURCES.iter().find(|source| source.id == id)
+}
+
+/// A copy older than this many days is called old. It is still used.
+pub const OLD_AFTER_DAYS: i64 = 30;
+
+/// A copy that arrived at `updated` is old at `now`.
+pub fn is_old(updated: Timestamp, now: Timestamp) -> bool {
+    now.as_millisecond()
+        .saturating_sub(updated.as_millisecond())
+        > OLD_AFTER_DAYS * 86_400_000
 }
 
 /// Why the text of a list was refused.
@@ -278,6 +290,19 @@ fn plain_name(word: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::control::protection::is_never_blocked;
+
+    #[test]
+    fn calls_a_copy_old_after_thirty_days() {
+        let day = 86_400_000;
+        let start = Timestamp::from_millisecond(1_000).unwrap();
+        let at = |days: i64| Timestamp::from_millisecond(1_000 + days * day).unwrap();
+        assert!(!is_old(start, at(30)));
+        assert!(is_old(
+            start,
+            Timestamp::from_millisecond(1_001 + 30 * day).unwrap()
+        ));
+        assert!(!is_old(at(5), start));
+    }
 
     fn parsed(text: &str) -> ParsedList {
         parse(text.as_bytes()).unwrap()

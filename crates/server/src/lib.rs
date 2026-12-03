@@ -22,6 +22,7 @@ mod history_keeper;
 mod history_routes;
 mod home_traffic;
 mod insight_routes;
+mod list_routes;
 mod monitor;
 mod name_filter;
 mod namer;

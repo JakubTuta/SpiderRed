@@ -122,7 +122,7 @@ pub(crate) async fn build_status(
 }
 
 /// Tells the app and the Blocker that rules or the pause changed.
-fn announce(state: &AppState) {
+pub(crate) fn announce(state: &AppState) {
     state.blocking.wake.notify_one();
     let _ = state.events.send(Resource::Blocking);
 }

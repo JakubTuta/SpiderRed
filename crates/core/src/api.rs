@@ -1354,6 +1354,75 @@ pub struct ChangeList {
     pub items: Vec<Change>,
 }
 
+/// How a block list's copy is doing (ADR-033). Whether the list is switched on is a separate
+/// field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum BlockListState {
+    /// No copy came yet. The desktop app downloads one, so this can take a few minutes.
+    WaitingForDownload,
+    /// A copy came in the last 30 days.
+    Ready,
+    /// The copy is older than 30 days. It is still used, but a newer one is due.
+    Old,
+}
+
+/// One block list of the fixed catalog and what a person chose for it (ADR-033).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BlockList {
+    /// The list's id, for example `stevenblack`.
+    pub id: String,
+    /// The name people see.
+    pub title: String,
+    /// What the list is for, in plain words.
+    pub description: String,
+    /// The page of the people who make the list.
+    pub homepage: String,
+    /// The license of the list, for example `MIT` or `GPL-3.0`.
+    pub license: String,
+    /// Something to know about the license. Empty when there is nothing to add.
+    pub license_note: String,
+    /// The list is switched on.
+    pub enabled: bool,
+    /// The list only counts what it would have blocked.
+    pub watch_only: bool,
+    /// How the copy is doing.
+    pub state: BlockListState,
+    /// When the copy that is kept arrived. `None` before the first one.
+    pub updated_at: Option<Timestamp>,
+    /// How many websites the copy blocks.
+    pub name_count: u64,
+    /// How many websites the copy lets through even when another list blocks them.
+    pub exception_count: u64,
+    /// How many lookups the list blocked since it was first used.
+    pub blocked_lookups: u64,
+    /// How many lookups it would have blocked while it only watched.
+    pub would_block_lookups: u64,
+}
+
+/// Answer of `GET /api/v1/block-lists`: every list of the catalog, in a fixed order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BlockListList {
+    /// The lists.
+    pub items: Vec<BlockList>,
+}
+
+/// Body of `PATCH /api/v1/block-lists/{id}`. Only the fields you send change.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct UpdateBlockListRequest {
+    /// Switch the list on or off.
+    pub enabled: Option<bool>,
+    /// Make the list act, or only watch.
+    pub watch_only: Option<bool>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

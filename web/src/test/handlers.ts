@@ -1,6 +1,7 @@
 import { http, HttpResponse } from 'msw'
 
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
+import type { BlockList } from '@/api/generated/BlockList'
 import type { Change } from '@/api/generated/Change'
 import type { Connection } from '@/api/generated/Connection'
 import type { ConnectionAbout } from '@/api/generated/ConnectionAbout'
@@ -22,6 +23,7 @@ import type { RulePreview } from '@/api/generated/RulePreview'
 import type { Settings } from '@/api/generated/Settings'
 import type { TrafficList } from '@/api/generated/TrafficList'
 import type { UpdateBlockingRequest } from '@/api/generated/UpdateBlockingRequest'
+import type { UpdateBlockListRequest } from '@/api/generated/UpdateBlockListRequest'
 import type { UpdateRuleRequest } from '@/api/generated/UpdateRuleRequest'
 import type { UpdateSettingsRequest } from '@/api/generated/UpdateSettingsRequest'
 import type { UsageBucket } from '@/api/generated/UsageBucket'
@@ -324,6 +326,36 @@ export function initialRules(): FakeRules {
   }
 }
 
+/** The block lists as the service reports them before anything was chosen: all off, no copy yet. */
+export function initialBlockLists(): BlockList[] {
+  const list = (id: string, title: string, license: string, licenseNote = ''): BlockList => ({
+    id,
+    title,
+    description: `${title} blocks websites that show ads or follow people around.`,
+    homepage: `https://example.com/${id}`,
+    license,
+    licenseNote,
+    enabled: false,
+    watchOnly: false,
+    state: 'waitingForDownload',
+    updatedAt: null,
+    nameCount: 0,
+    exceptionCount: 0,
+    blockedLookups: 0,
+    wouldBlockLookups: 0,
+  })
+  return [
+    list(
+      'stevenblack',
+      'Ads and trackers (StevenBlack)',
+      'MIT',
+      'The list joins lists of other people, and each of those has its own license.',
+    ),
+    list('hagezi-light', 'Ads and trackers, light (HaGeZi)', 'GPL-3.0'),
+    list('adguard-dns', 'AdGuard DNS filter', 'GPL-3.0'),
+  ]
+}
+
 /** Mutable state behind the fake API, so a rename shows up in the next list request. */
 export const fake = {
   network: connectedNetwork,
@@ -338,6 +370,7 @@ export const fake = {
   lookups: initialLookups(),
   blocking: initialBlocking(),
   rules: initialRules(),
+  lists: initialBlockLists(),
 }
 
 /** The fake server-sent event stream: lets a test push events and see what the app sent. */
@@ -376,6 +409,7 @@ export function resetFake(): void {
   fake.lookups = initialLookups()
   fake.blocking = initialBlocking()
   fake.rules = initialRules()
+  fake.lists = initialBlockLists()
   endEventStreams()
   eventStream.authorizations = []
 }
@@ -660,6 +694,42 @@ export const handlers = [
     fake.rules.changes = fake.rules.changes.map((c) => ({ ...c, canUndo: false }))
     fake.blocking = { ...fake.blocking, lastChangeId: null }
     return HttpResponse.json(fake.blocking)
+  }),
+  http.get(api('/api/v1/block-lists'), () => HttpResponse.json({ items: fake.lists })),
+  http.patch(api('/api/v1/block-lists/:id'), async ({ params, request }) => {
+    const refused = refuseControl()
+    if (refused) return refused
+    const body = (await request.json()) as UpdateBlockListRequest
+    const found = fake.lists.find((list) => list.id === params.id)
+    if (!found) return problem(404, 'There is no block list with this id.')
+    const updated: BlockList = {
+      ...found,
+      enabled: body.enabled ?? found.enabled,
+      watchOnly: body.watchOnly ?? found.watchOnly,
+    }
+    fake.lists = fake.lists.map((list) => (list.id === updated.id ? updated : list))
+    return HttpResponse.json(updated)
+  }),
+  // The desktop app sends the copy of a list, not the web app. A test uses this to make a copy
+  // arrive: the body only has to be some text.
+  http.post(api('/api/v1/block-lists/:id/upload'), async ({ params, request }) => {
+    const refused = refuseControl()
+    if (refused) return refused
+    const found = fake.lists.find((list) => list.id === params.id)
+    if (!found) return problem(404, 'There is no block list with this id.')
+    if (!(request.headers.get('Content-Type') ?? '').startsWith('text/plain')) {
+      return problem(415, 'Send the list as text/plain.')
+    }
+    const text = await request.text()
+    const names = text.split('\n').filter((line) => line.trim() !== '').length
+    const updated: BlockList = {
+      ...found,
+      state: 'ready',
+      updatedAt: new Date().toISOString(),
+      nameCount: names,
+    }
+    fake.lists = fake.lists.map((list) => (list.id === updated.id ? updated : list))
+    return HttpResponse.json(updated)
   }),
   http.get(api('/api/v1/settings'), () => HttpResponse.json(fake.settings)),
   http.patch(api('/api/v1/settings'), async ({ request }) => {

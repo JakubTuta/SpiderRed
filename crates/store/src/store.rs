@@ -14,6 +14,7 @@ use spiderred_core::model::{DeviceId, DeviceName, MacAddress};
 use crate::control;
 use crate::error::StoreError;
 use crate::history;
+use crate::lists::ListFiles;
 
 /// `last_seen` values are written at most this often per device and address.
 const LAST_SEEN_WRITE_INTERVAL_MS: i64 = 60_000;
@@ -32,6 +33,7 @@ const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0011_check_updates.sql")),
     M::up(include_str!("../migrations/0012_blocking.sql")),
     M::up(include_str!("../migrations/0013_lookup_filter.sql")),
+    M::up(include_str!("../migrations/0014_block_lists.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 
@@ -49,6 +51,7 @@ pub enum MergeOutcome {
 /// The device database. Cheap to share: wrap in an `Arc`.
 pub struct Store {
     connection: Mutex<Connection>,
+    pub(crate) lists: ListFiles,
 }
 
 impl Store {
@@ -62,6 +65,7 @@ impl Store {
         Self::finish_open(&mut connection)?;
         Ok(Self {
             connection: Mutex::new(connection),
+            lists: ListFiles::beside(path),
         })
     }
 
@@ -71,6 +75,7 @@ impl Store {
         Self::finish_open(&mut connection)?;
         Ok(Self {
             connection: Mutex::new(connection),
+            lists: ListFiles::in_memory(),
         })
     }
 

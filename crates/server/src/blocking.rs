@@ -7,21 +7,22 @@
 //! a stopped service drops every block, and a block that cannot be set is reported and tried
 //! again.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use spiderred_core::api::{BackendMode, PauseReason, Rule};
+use spiderred_core::blocklists;
 use spiderred_core::control::desired::{DesiredPrograms, desired_programs};
 use spiderred_core::control::known_paths::KnownPaths;
 use spiderred_core::control::{changes, guard};
 use spiderred_core::dns_sensor::clients_by_address;
-use spiderred_core::filter::{DnsFilter, Hit, website_rules};
+use spiderred_core::filter::{DnsFilter, Hit, NameList, NameSet, website_rules};
 use spiderred_core::live::{LiveState, Resource};
 use spiderred_core::net_source::{NetSource, ProgramBlockStatus};
-use spiderred_store::{PauseState, Store, StoreError};
+use spiderred_store::{BlockListRow, PauseState, Store, StoreError};
 use tokio::sync::{Notify, broadcast, watch};
 use tokio_util::sync::CancellationToken;
 
@@ -55,6 +56,14 @@ pub(crate) struct BlockingHandle {
     pub wake: Arc<Notify>,
 }
 
+/// A block list that was read from its file and is ready to be asked (ADR-033).
+struct LoadedList {
+    /// When the copy arrived. The list is read again when this changes.
+    updated_ms: i64,
+    blocked: Arc<NameSet>,
+    exceptions: Arc<NameSet>,
+}
+
 /// What the Blocker reads and writes besides the database and Windows.
 pub(crate) struct Links {
     /// The devices, to tell which device an address belongs to.
@@ -81,6 +90,10 @@ pub(crate) struct Blocker {
     filter: FilterPublisher,
     /// When what the filter did was last written to the database.
     hits_saved_at: Option<Timestamp>,
+    /// The block lists that are switched on and were read, by id.
+    lists: HashMap<String, LoadedList>,
+    /// The copy of a list, by its time, that could not be read. It is not tried again.
+    unreadable: HashMap<String, i64>,
     /// The program files that were seen, by program name.
     known: KnownPaths,
     /// The files that were last asked to be blocked, and that Windows took.
@@ -116,6 +129,8 @@ impl Blocker {
             live: links.live,
             filter: links.filter,
             hits_saved_at: None,
+            lists: HashMap::new(),
+            unreadable: HashMap::new(),
             known: KnownPaths::new(),
             applied: Vec::new(),
             taken: HashSet::new(),
@@ -260,10 +275,14 @@ impl Blocker {
     async fn apply(&mut self) {
         let now = self.clock.now();
         let loaded = with_store(&self.store, |store| {
-            Ok((store.list_rules()?, store.pause_state()?))
+            Ok((
+                store.list_rules()?,
+                store.pause_state()?,
+                store.block_lists()?,
+            ))
         })
         .await;
-        let (rules, pause) = match loaded {
+        let (rules, pause, lists) = match loaded {
             Ok(loaded) => loaded,
             Err(error) => {
                 tracing::warn!(%error, "could not read the rules; blocks stay as they are");
@@ -271,7 +290,13 @@ impl Blocker {
             }
         };
         let paused = effective_pause(pause, now).is_some();
-        self.apply_filter(&rules, paused, now);
+        self.load_lists(&lists).await;
+        let lists = if paused {
+            Vec::new()
+        } else {
+            self.name_lists(&lists)
+        };
+        self.apply_filter(&rules, lists, paused, now);
         let desired = if paused {
             DesiredPrograms::default()
         } else {
@@ -319,7 +344,7 @@ impl Blocker {
 
     /// Puts the name filter that the rules ask for in place of the old one, when it differs.
     /// Nothing is filtered while blocking is paused (ADR-032).
-    fn apply_filter(&self, rules: &[Rule], paused: bool, now: Timestamp) {
+    fn apply_filter(&self, rules: &[Rule], lists: Vec<NameList>, paused: bool, now: Timestamp) {
         let filter = if paused {
             DnsFilter::default()
         } else {
@@ -327,10 +352,58 @@ impl Blocker {
             DnsFilter::new(
                 clients_by_address(&devices.devices),
                 website_rules(rules, now, &self.time_zone),
-                Vec::new(),
+                lists,
             )
         };
         self.filter.publish(filter);
+    }
+
+    /// Reads the copies of the lists that are switched on and forgets the others. A copy is read
+    /// again only when a new one came. One that cannot be read is left out, and is not tried
+    /// again until a new copy comes, so the old one keeps working.
+    async fn load_lists(&mut self, rows: &[BlockListRow]) {
+        let on = |id: &str| rows.iter().any(|row| row.enabled && row.id == id);
+        self.lists.retain(|id, _| on(id));
+        self.unreadable.retain(|id, _| on(id));
+        for row in rows.iter().filter(|row| row.enabled) {
+            let Some(updated) = row.updated else {
+                self.lists.remove(&row.id);
+                continue;
+            };
+            let updated_ms = updated.as_millisecond();
+            let current = self
+                .lists
+                .get(&row.id)
+                .is_some_and(|list| list.updated_ms == updated_ms);
+            if current || self.unreadable.get(&row.id) == Some(&updated_ms) {
+                continue;
+            }
+            match read_list(&self.store, &row.id, updated_ms).await {
+                Some(list) => {
+                    self.unreadable.remove(&row.id);
+                    self.lists.insert(row.id.clone(), list);
+                }
+                None => {
+                    self.unreadable.insert(row.id.clone(), updated_ms);
+                }
+            }
+        }
+    }
+
+    /// The lists that are switched on and were read, in the order of the catalog.
+    fn name_lists(&self, rows: &[BlockListRow]) -> Vec<NameList> {
+        rows.iter()
+            .filter(|row| row.enabled)
+            .filter_map(|row| {
+                let list = self.lists.get(&row.id)?;
+                Some(NameList {
+                    id: Arc::from(row.id.as_str()),
+                    watch_only: row.watch_only,
+                    blocked: Arc::clone(&list.blocked),
+                    exceptions: Arc::clone(&list.exceptions),
+                })
+            })
+            .collect()
     }
 
     /// Writes what the name filter did to the rules, once a minute, or at once with `force`.
@@ -343,19 +416,25 @@ impl Blocker {
             return;
         }
         self.hits_saved_at = Some(now);
-        let counts: Vec<(i64, u64, u64)> = self
-            .filter
-            .take_hits()
-            .into_iter()
-            .filter_map(|(hit, count)| match hit {
-                Hit::Rule(id) => Some((id.0, count.blocked, count.would_block)),
-                Hit::List(_) => None,
-            })
-            .collect();
-        if counts.is_empty() {
+        let mut counts: Vec<(i64, u64, u64)> = Vec::new();
+        let mut list_counts: Vec<(String, u64, u64)> = Vec::new();
+        for (hit, count) in self.filter.take_hits() {
+            match hit {
+                Hit::Rule(id) => counts.push((id.0, count.blocked, count.would_block)),
+                Hit::List(id) => {
+                    list_counts.push((id.to_string(), count.blocked, count.would_block));
+                }
+            }
+        }
+        if counts.is_empty() && list_counts.is_empty() {
             return;
         }
-        match with_store(&self.store, move |store| store.add_rule_hits(&counts)).await {
+        let saved = with_store(&self.store, move |store| {
+            store.add_rule_hits(&counts)?;
+            store.add_list_hits(&list_counts)
+        })
+        .await;
+        match saved {
             Ok(()) => {
                 let _ = self.events.send(Resource::Blocking);
             }
@@ -432,6 +511,39 @@ impl Blocker {
         }
         if let Err(error) = with_store(&self.store, Store::end_run).await {
             tracing::warn!(%error, "could not mark a clean stop");
+        }
+    }
+}
+
+/// Reads the kept copy of a list. `None` when there is none, or it cannot be used: the copy
+/// was cleaned when it came in, so this only fails when the file was changed by hand.
+async fn read_list(store: &Arc<Store>, id: &str, updated_ms: i64) -> Option<LoadedList> {
+    let owned = id.to_owned();
+    let text = match with_store(store, move |store| store.block_list_text(&owned)).await {
+        Ok(Some(text)) => text,
+        Ok(None) => {
+            tracing::warn!(list = id, "a block list has no copy; it is left out");
+            return None;
+        }
+        Err(error) => {
+            tracing::warn!(%error, list = id, "could not read a block list; it is left out");
+            return None;
+        }
+    };
+    // Parsing a big list takes a moment, so it is not done on the async runtime.
+    match tokio::task::spawn_blocking(move || blocklists::parse(text.as_bytes())).await {
+        Ok(Ok(parsed)) => Some(LoadedList {
+            updated_ms,
+            blocked: Arc::new(parsed.blocked),
+            exceptions: Arc::new(parsed.exceptions),
+        }),
+        Ok(Err(error)) => {
+            tracing::warn!(%error, list = id, "a block list cannot be used; it is left out");
+            None
+        }
+        Err(error) => {
+            tracing::warn!(%error, list = id, "the task that reads a block list failed");
+            None
         }
     }
 }

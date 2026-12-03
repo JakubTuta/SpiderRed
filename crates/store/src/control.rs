@@ -485,7 +485,7 @@ fn newest_undoable(connection: &Connection) -> Result<Option<i64>, StoreError> {
 }
 
 /// Adds an entry to the list of changes and forgets the ones beyond the last [`MAX_CHANGES`].
-fn add_change(
+pub(crate) fn add_change(
     transaction: &Transaction<'_>,
     now: Timestamp,
     text: &str,

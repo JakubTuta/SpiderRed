@@ -126,6 +126,29 @@ pub fn timing_set(label: &str) -> String {
     format!("Changed when the rule for {label} applies.")
 }
 
+/// The words for a block list that was switched on or off.
+pub fn list_switched(enabled: bool, title: &str) -> String {
+    if enabled {
+        format!("Switched on the list {title}.")
+    } else {
+        format!("Switched off the list {title}.")
+    }
+}
+
+/// The words for a block list that now blocks for real, or only watches.
+pub fn list_mode_set(watch_only: bool, title: &str) -> String {
+    if watch_only {
+        format!("The list {title} now only watches. Nothing is stopped.")
+    } else {
+        format!("The list {title} now blocks for real.")
+    }
+}
+
+/// The words for a block list that was switched and changed in mode at once.
+pub fn list_edited(title: &str) -> String {
+    format!("Changed the list {title}.")
+}
+
 /// The words for a pause.
 pub fn paused(choice: PauseChoice) -> String {
     match choice {
@@ -227,6 +250,11 @@ mod tests {
             mode_set(RuleMode::Enforce, "chrome"),
             mode_set(RuleMode::WatchOnly, "chrome"),
             timing_set("chrome"),
+            list_switched(true, "Ads and trackers, light (HaGeZi)"),
+            list_switched(false, "Ads and trackers, light (HaGeZi)"),
+            list_mode_set(true, "Ads and trackers, light (HaGeZi)"),
+            list_mode_set(false, "Ads and trackers, light (HaGeZi)"),
+            list_edited("Ads and trackers, light (HaGeZi)"),
             paused(PauseChoice::FifteenMinutes),
             paused(PauseChoice::OneHour),
             paused(PauseChoice::UntilResumed),
