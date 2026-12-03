@@ -1,0 +1,198 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http } from 'msw'
+import { describe, expect, it } from 'vitest'
+
+import type { Rule } from '@/api/generated/Rule'
+import { api, fake, problem } from '@/test/handlers'
+import { renderWithProviders } from '@/test/render'
+import { server } from '@/test/server'
+
+import { BlockingPage } from './blocking-page'
+
+function aRule(change: Partial<Rule> = {}): Rule {
+  return {
+    id: 1,
+    subject: { kind: 'program', program: 'chrome' },
+    action: 'block',
+    mode: 'enforce',
+    timing: { kind: 'always' },
+    enabled: true,
+    inEffect: true,
+    createdAt: '2026-12-03T10:00:00Z',
+    ...change,
+  }
+}
+
+function withRule(rule: Rule = aRule()): void {
+  fake.rules.rules = [rule]
+  fake.rules.nextRuleId = rule.id + 1
+  fake.blocking = { ...fake.blocking, blockedPrograms: 1 }
+}
+
+describe('BlockingPage', () => {
+  it('says blocking is on and that nothing is blocked yet', async () => {
+    renderWithProviders(<BlockingPage />)
+
+    expect(await screen.findByRole('heading', { name: 'Blocking' })).toBeInTheDocument()
+    expect(
+      await screen.findByText('Blocking is on. No program is blocked right now.'),
+    ).toBeInTheDocument()
+    expect(await screen.findByText(/No program is blocked\. To block one/)).toBeInTheDocument()
+    expect(await screen.findByText('Nothing has changed yet')).toBeInTheDocument()
+  })
+
+  it('lists a rule with when it applies and what it does now', async () => {
+    withRule()
+    renderWithProviders(<BlockingPage />)
+
+    const list = await screen.findByRole('list', { name: 'Programs that have a rule' })
+    expect(within(list).getByRole('heading', { name: 'chrome' })).toBeInTheDocument()
+    expect(within(list).getByText('Until you remove it')).toBeInTheDocument()
+    expect(within(list).getByText('Blocking now')).toBeInTheDocument()
+    expect(screen.getByText('Blocking is on. 1 program blocked right now.')).toBeInTheDocument()
+  })
+
+  it('pauses for an hour and switches blocking on again', async () => {
+    const user = userEvent.setup()
+    withRule()
+    renderWithProviders(<BlockingPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Pause for 1 hour' }))
+    expect(await screen.findByText(/Blocking is paused until/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Pause for 1 hour' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Switch blocking on' }))
+    expect(await screen.findByRole('button', { name: 'Pause for 1 hour' })).toBeInTheDocument()
+  })
+
+  it('switches a rule off and says so', async () => {
+    const user = userEvent.setup()
+    withRule()
+    renderWithProviders(<BlockingPage />)
+
+    await user.click(await screen.findByRole('switch', { name: 'Rule for chrome is on' }))
+    expect(await screen.findByText('Switched off')).toBeInTheDocument()
+    expect(fake.rules.rules[0]?.enabled).toBe(false)
+  })
+
+  it('moves a rule between blocking and only watching', async () => {
+    const user = userEvent.setup()
+    withRule()
+    renderWithProviders(<BlockingPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Only watch chrome' }))
+    expect(await screen.findByText('Only watching')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Start blocking chrome' }))
+    expect(await screen.findByText('Blocking now')).toBeInTheDocument()
+  })
+
+  it('removes a rule, and undoes that from the list of changes', async () => {
+    const user = userEvent.setup()
+    withRule()
+    renderWithProviders(<BlockingPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Remove the rule for chrome' }))
+    expect(await screen.findByText('Removed the rule.')).toBeInTheDocument()
+    expect(screen.getByText(/No program is blocked\. To block one/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(await screen.findByRole('heading', { name: 'chrome' })).toBeInTheDocument()
+  })
+
+  it('offers Undo for the newest change only', async () => {
+    const user = userEvent.setup()
+    withRule()
+    renderWithProviders(<BlockingPage />)
+    await user.click(await screen.findByRole('switch', { name: 'Rule for chrome is on' }))
+    await screen.findByText('Changed the rule.')
+    await user.click(screen.getByRole('button', { name: 'Remove the rule for chrome' }))
+    await screen.findByText('Removed the rule.')
+
+    expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1)
+  })
+
+  it('lets an account that is not an administrator look but not change', async () => {
+    withRule()
+    fake.blocking = { ...fake.blocking, canChange: false }
+    renderWithProviders(<BlockingPage />)
+
+    expect(await screen.findByText(/Only a Windows administrator can change/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pause for 1 hour' })).toBeDisabled()
+    expect(screen.getByRole('switch', { name: 'Rule for chrome is on' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Remove the rule for chrome' })).toBeDisabled()
+  })
+
+  it('says it needs the background helper when it is not running', async () => {
+    fake.blocking = { ...fake.blocking, state: 'needsService', canChange: false }
+    renderWithProviders(<BlockingPage />)
+
+    expect(
+      await screen.findByText(
+        "Blocking needs SpiderRed's background helper. It is not running right now.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Pause/ })).not.toBeInTheDocument()
+  })
+
+  it('says why it started paused after crashes', async () => {
+    fake.blocking = {
+      ...fake.blocking,
+      state: 'paused',
+      pauseReason: 'crashes',
+      pausedUntil: null,
+    }
+    renderWithProviders(<BlockingPage />)
+
+    expect(await screen.findByText(/stopped without warning twice/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Switch blocking on' })).toBeEnabled()
+  })
+
+  it('says when Windows did not take the blocks', async () => {
+    fake.blocking = { ...fake.blocking, state: 'notWorking' }
+    renderWithProviders(<BlockingPage />)
+
+    expect(await screen.findByText(/Blocking is not working/)).toBeInTheDocument()
+  })
+
+  it('shows the reason when a change is refused', async () => {
+    const user = userEvent.setup()
+    withRule()
+    server.use(
+      http.patch(api('/api/v1/rules/:id'), () =>
+        problem(403, 'Only a Windows administrator can change what SpiderRed blocks.'),
+      ),
+    )
+    renderWithProviders(<BlockingPage />)
+
+    await user.click(await screen.findByRole('switch', { name: 'Rule for chrome is on' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Only a Windows administrator can change what SpiderRed blocks.',
+    )
+  })
+
+  it('shows rules about websites in their own list', async () => {
+    fake.rules.rules = [
+      aRule({
+        id: 2,
+        subject: { kind: 'websites', names: ['example.com', 'ads.test'], deviceId: null },
+      }),
+    ]
+    renderWithProviders(<BlockingPage />)
+
+    const list = await screen.findByRole('list', { name: 'Websites that have a rule' })
+    expect(
+      within(list).getByRole('heading', { name: 'example.com and 1 more' }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows an error with a retry when blocking cannot be read', async () => {
+    server.use(http.get(api('/api/v1/blocking'), () => problem(500, 'Something broke.')))
+    renderWithProviders(<BlockingPage />)
+
+    expect(await screen.findByText('We could not load this')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    })
+  })
+})

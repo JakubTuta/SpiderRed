@@ -23,20 +23,21 @@ It answers in everyday language, not in technical terms.
 - **Devices**: a list of everything it finds. Many devices tell SpiderRed their own name, like "Living Room TV". You can also give each one a name you recognise. Names are remembered.
 - **Activity**: which programs on this PC are talking to the internet or to other devices right now, how fast each one is going, and which websites they are talking to. A **What is this?** button next to a program or website explains it in plain words. For example, it says that "Microsoft Edge Update" keeps your browser up to date.
 - **History**: how much data this PC and your whole home used over the last hour, day, week, month or year, which programs and websites used the most, and when each device was online.
+- **Blocking**: stop a program on this PC from using the network. Press **Block…** next to a program on the Activity page. You can watch first (the rule is made, but nothing is stopped), block only for an hour or until tomorrow, or block on a schedule, like every night. You can pause all blocking for a while, and undo the last change. Only a Windows administrator can block, and SpiderRed will not block programs that Windows needs to work. Blocking needs the background helper.
 - **Name lookups**, only if you set up the **Home name server** (advanced, see the questions below): which devices at home look up which website names, and which devices do not ask this PC at all.
 - **Settings**: choices about how SpiderRed works: **Search my network**, **Tell me about new devices**, **Send me a weekly summary**, the advanced **Home name server**, and how long to **Keep history**. You can also delete all history there.
 - **Help**: explains the words SpiderRed uses, like "router" and "IP address", with a box to find a word. It also has a short tour for new people. The tour opens by itself the first time you start SpiderRed, and you can open it again from **Help**.
 - **A message when a new device joins.** Windows shows a small notification, even when the SpiderRed window is closed. You can switch this off in **Settings**.
 - **A weekly summary**, if you switch it on. Once a week, Windows shows a short note about your last seven days. It is off until you turn it on in **Settings**. The same summary is always at the top of the first page.
 
-Later versions will add: what each device talks to, and the option to pause internet access for a device.
+Later versions will add: what each device talks to, and blocking websites for the whole home or for one device.
 
 ## What it never does
 
 - It never reads your messages, passwords or the pages you visit.
 - It never sends your information anywhere. Everything stays on your computer. The only thing SpiderRed asks the internet by itself is whether a new version exists (see the questions below).
 - It never needs an account, a subscription or extra hardware.
-- It never changes anything on your network in the current versions. It only looks. (If you turn on **Search my network**, it also asks each address at home "is a device here?". If you set up the **Home name server**, other devices send their name questions through this PC and SpiderRed passes them on unchanged. See the questions below.)
+- It never blocks or changes anything unless you ask. By default it only looks. Blocking a program on this PC needs a Windows administrator, can be paused and undone, and ends when SpiderRed stops. (If you turn on **Search my network**, it also asks each address at home "is a device here?". If you set up the **Home name server**, other devices send their name questions through this PC and SpiderRed passes them on unchanged. See the questions below.)
 
 ## Privacy promise
 
@@ -119,7 +120,7 @@ When a program wants to open a website, it first asks the internet "where is thi
 How fast each program goes is only visible to the background helper. If you see this message, the helper is not running, so SpiderRed shows only the connections. Run the installer again to set it up.
 
 **What is the background helper?**
-It starts with Windows and keeps watching your network even when the SpiderRed window is closed. Some details, like how much data each program uses, are only visible to a helper that has extra rights, so the helper is the part that sees them. The window asks the helper for what it shows. The helper only looks: it does not change your network. If it cannot start, SpiderRed still opens and works, but it cannot show those details.
+It starts with Windows and keeps watching your network even when the SpiderRed window is closed. Some details, like how much data each program uses, are only visible to a helper that has extra rights, so the helper is the part that sees them. The window asks the helper for what it shows. The helper only looks, unless a Windows administrator asks it to stop a program on this PC. If it cannot start, SpiderRed still opens and works, but it cannot show those details.
 
 **Who can see what the helper knows?**
 Only the SpiderRed window on this PC can ask it. The helper only answers requests from this PC, and every request must carry a secret code that changes each time the helper starts. The saved information is in a folder that only administrators can open.

@@ -1,9 +1,15 @@
 import { useId } from 'react'
 
 import type { ProgramTraffic } from '@/api/generated/ProgramTraffic'
+import type { Rule } from '@/api/generated/Rule'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/layout/state-views'
+import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { AboutPopover } from '@/features/directory/about-popover'
+import { BlockProgramDialog } from '@/features/blocking/block-program-dialog'
+import { isBlockable } from '@/features/blocking/blockable'
+import { ruleStateText } from '@/features/blocking/rule-text'
+import { useRules } from '@/features/blocking/use-blocking'
 import { displayTitle, showsOriginalName } from '@/features/directory/about-text'
 import { formatRate, plural } from '@/lib/format'
 
@@ -15,8 +21,14 @@ import { useTraffic } from './use-traffic'
 export function ActivityList() {
   const connections = useConnections()
   const traffic = useTraffic()
+  const rules = useRules()
   const speedsKnown = traffic.isSuccess && traffic.data.available
   const speeds = new Map(traffic.data?.items.map((item) => [item.program, item]))
+  // The rules of programs, by the name the Activity page shows.
+  const ruleOf = new Map<string, Rule>()
+  for (const rule of rules.data ?? []) {
+    if (rule.subject.kind === 'program') ruleOf.set(rule.subject.program, rule)
+  }
 
   return (
     <section aria-labelledby="activity-heading" className="space-y-4">
@@ -62,6 +74,7 @@ export function ActivityList() {
                 activity={activity}
                 speed={speeds.get(activity.program)}
                 speedsKnown={speedsKnown}
+                rule={ruleOf.get(activity.program.toLowerCase())}
               />
             </li>
           ))}
@@ -75,10 +88,12 @@ function ProgramCard({
   activity,
   speed,
   speedsKnown,
+  rule,
 }: {
   activity: ProgramActivity
   speed: ProgramTraffic | undefined
   speedsKnown: boolean
+  rule: Rule | undefined
 }) {
   const peersId = useId()
   const title = displayTitle(activity.program, activity.about)
@@ -95,9 +110,18 @@ function ProgramCard({
               <AboutPopover name={activity.program} about={activity.about} kind="program" />
             ) : null}
           </div>
-          <span className="shrink-0 text-sm text-muted-foreground">
-            {plural(activity.connectionCount, 'connection')}
-          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="text-sm text-muted-foreground">
+              {plural(activity.connectionCount, 'connection')}
+            </span>
+            {rule ? (
+              <Badge variant={rule.enabled && rule.mode === 'enforce' ? 'default' : 'secondary'}>
+                {ruleStateText(rule, undefined)}
+              </Badge>
+            ) : isBlockable(activity.program) ? (
+              <BlockProgramDialog program={activity.program} title={title} />
+            ) : null}
+          </div>
         </div>
         <p id={peersId} className="text-sm text-muted-foreground">
           Talking to:

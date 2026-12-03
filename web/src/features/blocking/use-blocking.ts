@@ -1,0 +1,96 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import {
+  createRule,
+  deleteRule,
+  getBlocking,
+  getChanges,
+  getProgramPreview,
+  getRules,
+  undoChange,
+  updateBlocking,
+  updateRule,
+} from '@/api/client'
+import type { CreateRuleRequest } from '@/api/generated/CreateRuleRequest'
+import type { PauseChoice } from '@/api/generated/PauseChoice'
+import type { UpdateRuleRequest } from '@/api/generated/UpdateRuleRequest'
+import { blockingKeys, queryKeys } from '@/api/query-keys'
+
+/** How blocking is doing. Kept fresh by the server's `blocking.changed` events. */
+export function useBlocking() {
+  return useQuery({ queryKey: blockingKeys.status, queryFn: getBlocking })
+}
+
+/** Every rule. */
+export function useRules() {
+  return useQuery({ queryKey: blockingKeys.rules, queryFn: getRules })
+}
+
+/** The last changes, newest first. */
+export function useChanges() {
+  return useQuery({ queryKey: blockingKeys.changes, queryFn: getChanges })
+}
+
+/** What a program did in the last week. Only asks while `enabled`. */
+export function useProgramPreview(program: string, enabled: boolean) {
+  return useQuery({
+    queryKey: blockingKeys.preview(program),
+    queryFn: () => getProgramPreview(program),
+    enabled,
+    // A refusal ("protected") is an answer, not something to try again.
+    retry: false,
+  })
+}
+
+/** Everything about blocking is read again after a change, whoever else changed it too. */
+function useRefreshBlocking() {
+  const queryClient = useQueryClient()
+  return () => queryClient.invalidateQueries({ queryKey: queryKeys.blocking })
+}
+
+/** Pauses blocking, or ends the pause. */
+export function usePauseBlocking() {
+  const refresh = useRefreshBlocking()
+  return useMutation({
+    mutationFn: (pause: PauseChoice) => updateBlocking({ pause }),
+    onSuccess: refresh,
+  })
+}
+
+/** Makes a rule. */
+export function useCreateRule() {
+  const refresh = useRefreshBlocking()
+  return useMutation({
+    mutationFn: (rule: CreateRuleRequest) => createRule(rule),
+    onSuccess: refresh,
+  })
+}
+
+/** Changes a rule. */
+export function useUpdateRule() {
+  const refresh = useRefreshBlocking()
+  return useMutation({
+    mutationFn: ({ id, change }: { id: number; change: Partial<UpdateRuleRequest> }) =>
+      updateRule(id, change),
+    onSuccess: refresh,
+  })
+}
+
+/** Removes a rule. */
+export function useDeleteRule() {
+  const refresh = useRefreshBlocking()
+  return useMutation({
+    mutationFn: (id: number) => deleteRule(id),
+    onSuccess: refresh,
+  })
+}
+
+/** Takes back the newest change that can be undone. */
+export function useUndoChange() {
+  const refresh = useRefreshBlocking()
+  return useMutation({
+    mutationFn: (id: number) => undoChange(id),
+    // Also when it fails: the change may be gone, and the page should say what is left.
+    onSettled: refresh,
+  })
+}

@@ -63,6 +63,41 @@ describe('the app', () => {
     expect(screen.getByRole('link', { name: 'Lookups' })).toHaveAttribute('aria-current', 'page')
   })
 
+  it('opens the Blocking page from the menu', async () => {
+    const user = userEvent.setup()
+    await renderApp('/')
+    await screen.findByRole('heading', { name: 'Your network' })
+
+    await user.click(screen.getByRole('link', { name: 'Blocking' }))
+
+    expect(await screen.findByRole('heading', { name: 'Blocking' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Blocking' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('shows a rule that was made somewhere else when the server announces it', async () => {
+    await renderApp('/blocking')
+    await screen.findByText('Blocking is on. No program is blocked right now.')
+    await waitFor(() => {
+      expect(eventStream.controllers).toHaveLength(1)
+    })
+
+    fake.rules.rules = [
+      {
+        id: 9,
+        subject: { kind: 'program', program: 'chrome' },
+        action: 'block',
+        mode: 'enforce',
+        timing: { kind: 'always' },
+        enabled: true,
+        inEffect: true,
+        createdAt: '2026-12-03T10:00:00Z',
+      },
+    ]
+    emitEvent('blocking.changed')
+
+    expect(await screen.findByRole('heading', { name: 'chrome' })).toBeInTheDocument()
+  })
+
   it('opens Help at the word that the address names', async () => {
     await renderApp('/help#word-cdn')
     const heading = await screen.findByRole('heading', { name: 'Delivery network (CDN)' })

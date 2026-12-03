@@ -11,6 +11,29 @@ import { server } from '@/test/server'
 import { ActivityList } from './activity-list'
 
 describe('ActivityList', () => {
+  it('offers to block a program, and shows its rule once there is one', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<ActivityList />)
+
+    await user.click(await screen.findByRole('button', { name: 'Block vivaldi' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Block vivaldi?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Block it' }))
+    await user.click(await within(dialog).findByRole('button', { name: 'Close' }))
+
+    expect(await screen.findByText('Blocking now')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Block vivaldi' })).not.toBeInTheDocument()
+  })
+
+  it('does not offer to block traffic that has no program name', async () => {
+    fake.connections = sampleConnections.map((connection) => ({
+      ...connection,
+      program: 'Unknown program',
+    }))
+    renderWithProviders(<ActivityList />)
+
+    expect(await screen.findByRole('heading', { name: 'Unknown program' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Block / })).not.toBeInTheDocument()
+  })
   it('groups connections by program and says who is on the other side', async () => {
     renderWithProviders(<ActivityList />)
 

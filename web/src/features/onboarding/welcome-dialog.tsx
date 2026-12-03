@@ -101,6 +101,10 @@ function WhatItDoes() {
           <li>It lists the devices on your network.</li>
           <li>It shows which programs on this PC use the internet.</li>
           <li>It keeps a history of how much data was used, and sums up your week.</li>
+          <li>
+            It can stop a program on this PC from using the network, but only when a Windows
+            administrator asks. You can watch first, pause, and undo.
+          </li>
         </ul>
       </div>
       <div>
@@ -111,7 +115,7 @@ function WhatItDoes() {
             It keeps everything on this PC. Once a day it asks GitHub whether a newer version
             exists, and sends nothing about you. You can turn that off in Settings.
           </li>
-          <li>It does not block or change anything on your network.</li>
+          <li>It never blocks anything by itself. Without a rule from you, nothing is stopped.</li>
         </ul>
       </div>
     </>

@@ -37,8 +37,11 @@ Not in scope:
 
 Plain words first. The decisions behind them are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
-**It watches, it does not change.**
-Nothing blocks or changes network traffic. The one feature that sits in the path of other devices is the home name server (ADR-027). It is off by default and relays each lookup unchanged. If it cannot answer, the device gets an error at once and uses its backup, so it fails open.
+**It watches. It changes something only when a Windows administrator asks.**
+With no rule, nothing blocks or changes network traffic. The one feature that sits in the path of other devices is the home name server (ADR-027). It is off by default and relays each lookup unchanged. If it cannot answer, the device gets an error at once and uses its backup, so it fails open.
+
+**Blocking is opt-in, reversible and fails open.**
+A rule can stop a program on this PC (ADR-030, ADR-031). Only a program that runs as a Windows administrator may make, change or undo a rule, or pause blocking: the service finds the sender from the connection itself and reads the groups of its token, and refuses when it cannot tell. The blocks are held by a Windows session that ends with the service, so a crash, a kill or an uninstall never leaves anything blocked. Programs that Windows and SpiderRed need are never blocked. Every rule can be watched first, paused and undone, and two unclean stops in ten minutes make blocking start paused. Matching is by program name, so it is a convenience and not a security boundary: a program renamed to something else escapes a rule. A third-party firewall can override a block.
 
 **It keeps metadata, not content.**
 SpiderRed stores who talked to whom, when and how much. It never stores what was said, and it keeps lookup counts without the time of each one.

@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest'
+
+import type { Rule } from '@/api/generated/Rule'
+
+import {
+  clockToMinutes,
+  daysText,
+  endOfDayMinute,
+  minutesToClock,
+  pauseText,
+  ruleStateText,
+  ruleTitle,
+  timingText,
+} from './rule-text'
+
+const UTC = { locale: 'en-GB', timeZone: 'UTC' }
+
+function aRule(change: Partial<Rule> = {}): Rule {
+  return {
+    id: 1,
+    subject: { kind: 'program', program: 'chrome' },
+    action: 'block',
+    mode: 'enforce',
+    timing: { kind: 'always' },
+    enabled: true,
+    inEffect: true,
+    createdAt: '2026-12-03T10:00:00Z',
+    ...change,
+  }
+}
+
+describe('daysText', () => {
+  it('names the usual groups of days', () => {
+    expect(daysText(127)).toBe('Every day')
+    expect(daysText(31)).toBe('Weekdays')
+    expect(daysText(96)).toBe('Weekends')
+  })
+
+  it('lists other days in order', () => {
+    expect(daysText(1 + 4 + 16)).toBe('Mon, Wed, Fri')
+    expect(daysText(64)).toBe('Sun')
+  })
+})
+
+describe('the clock', () => {
+  it('writes minutes after midnight as a clock', () => {
+    expect(minutesToClock(0)).toBe('00:00')
+    expect(minutesToClock(540)).toBe('09:00')
+    expect(minutesToClock(1439)).toBe('23:59')
+    expect(minutesToClock(1440)).toBe('24:00')
+  })
+
+  it('reads a clock as minutes, and refuses what is not a time', () => {
+    expect(clockToMinutes('09:05')).toBe(545)
+    expect(clockToMinutes('9:05')).toBe(545)
+    expect(clockToMinutes('24:00')).toBeNull()
+    expect(clockToMinutes('12:60')).toBeNull()
+    expect(clockToMinutes('noon')).toBeNull()
+    expect(clockToMinutes('')).toBeNull()
+  })
+
+  it('reads an end of 00:00 as the end of the day', () => {
+    expect(endOfDayMinute(0)).toBe(1440)
+    expect(endOfDayMinute(360)).toBe(360)
+  })
+})
+
+describe('timingText', () => {
+  it('says when a rule applies', () => {
+    expect(timingText({ kind: 'always' })).toBe('Until you remove it')
+    expect(timingText({ kind: 'until', until: '2026-12-05T14:30:00Z' }, UTC)).toBe(
+      'Until 5 Dec, 14:30',
+    )
+    expect(timingText({ kind: 'weekly', days: 31, startMinute: 1320, endMinute: 360 }, UTC)).toBe(
+      'Weekdays, 22:00 to 06:00',
+    )
+  })
+})
+
+describe('ruleStateText', () => {
+  const on = { state: 'on' } as const
+
+  it('says what a rule does now', () => {
+    expect(ruleStateText(aRule(), on)).toBe('Blocking now')
+    expect(ruleStateText(aRule({ mode: 'watchOnly' }), on)).toBe('Only watching')
+    expect(ruleStateText(aRule({ inEffect: false }), on)).toBe('Waiting for its time')
+    expect(ruleStateText(aRule({ enabled: false, inEffect: false }), on)).toBe('Switched off')
+  })
+
+  it('says paused for every rule that is switched on while blocking is paused', () => {
+    expect(ruleStateText(aRule(), { state: 'paused' })).toBe('Paused')
+    expect(ruleStateText(aRule({ enabled: false }), { state: 'paused' })).toBe('Switched off')
+  })
+})
+
+describe('ruleTitle', () => {
+  it('names a program or the first website', () => {
+    expect(ruleTitle(aRule())).toBe('chrome')
+    expect(
+      ruleTitle(aRule({ subject: { kind: 'websites', names: ['example.com'], deviceId: null } })),
+    ).toBe('example.com')
+    expect(
+      ruleTitle(
+        aRule({
+          subject: {
+            kind: 'websites',
+            names: ['example.com', 'ads.test', 'x.test'],
+            deviceId: null,
+          },
+        }),
+      ),
+    ).toBe('example.com and 2 more')
+  })
+})
+
+describe('pauseText', () => {
+  const base = {
+    state: 'paused',
+    canChange: true,
+    blockedPrograms: 0,
+    lastChangeId: null,
+  } as const
+
+  it('says until when', () => {
+    expect(
+      pauseText({ ...base, pausedUntil: '2026-12-03T11:00:00Z', pauseReason: 'user' }, UTC),
+    ).toBe('Blocking is paused until 3 Dec, 11:00.')
+    expect(pauseText({ ...base, pausedUntil: null, pauseReason: 'user' })).toBe(
+      'Blocking is paused until you switch it on.',
+    )
+  })
+
+  it('says why when SpiderRed paused it itself', () => {
+    expect(pauseText({ ...base, pausedUntil: null, pauseReason: 'crashes' })).toContain(
+      'stopped without warning twice',
+    )
+  })
+})

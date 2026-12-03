@@ -1,4 +1,7 @@
+import type { BlockingStatus } from './generated/BlockingStatus'
+import type { ChangeList } from './generated/ChangeList'
 import type { ConnectionList } from './generated/ConnectionList'
+import type { CreateRuleRequest } from './generated/CreateRuleRequest'
 import type { Device } from './generated/Device'
 import type { DeviceList } from './generated/DeviceList'
 import type { DeviceLookupList } from './generated/DeviceLookupList'
@@ -11,9 +14,14 @@ import type { NamedLookupList } from './generated/NamedLookupList'
 import type { NamedUsageList } from './generated/NamedUsageList'
 import type { NetworkSummary } from './generated/NetworkSummary'
 import type { Problem } from './generated/Problem'
+import type { Rule } from './generated/Rule'
+import type { RuleList } from './generated/RuleList'
+import type { RulePreview } from './generated/RulePreview'
 import type { Settings } from './generated/Settings'
 import type { TrafficList } from './generated/TrafficList'
+import type { UpdateBlockingRequest } from './generated/UpdateBlockingRequest'
 import type { UpdateDeviceRequest } from './generated/UpdateDeviceRequest'
+import type { UpdateRuleRequest } from './generated/UpdateRuleRequest'
 import type { UpdateSettingsRequest } from './generated/UpdateSettingsRequest'
 import type { UsageHistory } from './generated/UsageHistory'
 import { apiFetch } from './connection'
@@ -22,13 +30,24 @@ import { apiFetch } from './connection'
 export class ApiError extends Error {
   /** HTTP status, or `0` when the backend could not be reached. */
   readonly status: number
+  /** The problem type of the answer, like `urn:spiderred:problem:protected`. */
+  readonly type: string
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, type = 'about:blank') {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.type = type
   }
 }
+
+/** The problem types a screen reacts to (see `ApiError.type`). */
+export const PROBLEM = {
+  protected: 'urn:spiderred:problem:protected',
+  needsAdmin: 'urn:spiderred:problem:needs-admin',
+  needsService: 'urn:spiderred:problem:needs-service',
+  cannotUndo: 'urn:spiderred:problem:cannot-undo',
+} as const
 
 const UNREACHABLE = "SpiderRed's background service is not answering. Please try again in a moment."
 const GENERIC = 'Something went wrong. Please try again.'
@@ -42,7 +61,8 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
     throw new ApiError(0, UNREACHABLE)
   }
   if (!response.ok) {
-    throw new ApiError(response.status, await problemMessage(response))
+    const problem = await readProblem(response)
+    throw new ApiError(response.status, problem.message, problem.type)
   }
   return response
 }
@@ -53,13 +73,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T
 }
 
-/** Reads the user-facing sentence of a problem+json body, or a generic one. */
-async function problemMessage(response: Response): Promise<string> {
+/** Reads the user-facing sentence and the type of a problem+json body. */
+async function readProblem(response: Response): Promise<{ message: string; type: string }> {
   try {
     const problem = (await response.json()) as Partial<Problem>
-    return typeof problem.detail === 'string' && problem.detail !== '' ? problem.detail : GENERIC
+    return {
+      message:
+        typeof problem.detail === 'string' && problem.detail !== '' ? problem.detail : GENERIC,
+      type: typeof problem.type === 'string' ? problem.type : 'about:blank',
+    }
   } catch {
-    return GENERIC
+    return { message: GENERIC, type: 'about:blank' }
   }
 }
 
@@ -154,4 +178,61 @@ export function renameDevice(id: number, name: string | null): Promise<Device> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
+}
+
+/** How blocking is doing, and whether this program may change it (ADR-030). */
+export function getBlocking(): Promise<BlockingStatus> {
+  return request('/api/v1/blocking')
+}
+
+/** Pauses blocking, or ends the pause. Needs a Windows administrator. */
+export function updateBlocking(change: UpdateBlockingRequest): Promise<BlockingStatus> {
+  return request('/api/v1/blocking', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  })
+}
+
+/** Every rule, newest first. */
+export async function getRules(): Promise<Rule[]> {
+  return (await request<RuleList>('/api/v1/rules')).items
+}
+
+/** Makes a rule. */
+export function createRule(rule: CreateRuleRequest): Promise<Rule> {
+  return request('/api/v1/rules', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(rule),
+  })
+}
+
+/** Changes the parts of a rule that are present in `change`. */
+export function updateRule(id: number, change: Partial<UpdateRuleRequest>): Promise<Rule> {
+  return request(`/api/v1/rules/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  })
+}
+
+/** Removes a rule. */
+export async function deleteRule(id: number): Promise<void> {
+  await send(`/api/v1/rules/${id}`, { method: 'DELETE' })
+}
+
+/** What a program would have touched in the last week, if it were blocked. */
+export function getProgramPreview(program: string): Promise<RulePreview> {
+  return request(`/api/v1/rules/preview?program=${encodeURIComponent(program)}`)
+}
+
+/** The last changes to rules and to the pause, newest first. */
+export async function getChanges(): Promise<ChangeList['items']> {
+  return (await request<ChangeList>('/api/v1/changes')).items
+}
+
+/** Takes back the newest change that can be undone. Answers with how blocking is doing. */
+export function undoChange(id: number): Promise<BlockingStatus> {
+  return request(`/api/v1/changes/${id}/undo`, { method: 'POST' })
 }

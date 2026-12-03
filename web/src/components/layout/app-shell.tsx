@@ -10,6 +10,7 @@ const LINKS = [
   { to: '/activity', label: 'Activity' },
   { to: '/history', label: 'History' },
   { to: '/lookups', label: 'Lookups' },
+  { to: '/blocking', label: 'Blocking' },
   { to: '/settings', label: 'Settings' },
   { to: '/help', label: 'Help' },
 ] as const

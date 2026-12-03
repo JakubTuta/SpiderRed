@@ -55,6 +55,17 @@ describe('connectEvents', () => {
     expect(isStale(queryKeys.insights)).toBe(false)
   })
 
+  it('asks for rules, changes and the pause again when blocking changes', async () => {
+    const { isStale } = await setup()
+
+    emitEvent('blocking.changed')
+    await waitFor(() => {
+      expect(isStale(queryKeys.blocking)).toBe(true)
+    })
+    expect(isStale(queryKeys.devices)).toBe(false)
+    expect(isStale(queryKeys.history)).toBe(false)
+  })
+
   it('asks for the week report again when devices or history change, but not for every poll', async () => {
     const { client, isStale } = await setup()
 
