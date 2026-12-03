@@ -10,6 +10,7 @@
 
 mod alerts;
 mod backend;
+mod block_lists;
 mod blocking;
 mod connect;
 mod tray;
@@ -18,8 +19,9 @@ mod updates;
 use std::time::Duration;
 
 use backend::Backend;
+use block_lists::BlockLists;
 use serde::Serialize;
-use spiderred_core::api::UpdateStatus;
+use spiderred_core::api::{BlockListRefresh, UpdateStatus};
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
 use updates::Updates;
@@ -76,6 +78,23 @@ async fn install_update(app: AppHandle) -> UpdateStatus {
     updates::install_now(&app).await
 }
 
+/// What the app knows about downloading the block lists (ADR-033).
+#[tauri::command]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri gives a command its `State` by value"
+)]
+fn block_list_status(lists: tauri::State<'_, BlockLists>) -> BlockListRefresh {
+    lists.status()
+}
+
+/// Downloads the lists that are switched on now, because the user pressed **Update now** or
+/// just switched a list on.
+#[tauri::command]
+async fn refresh_block_lists(app: AppHandle) -> BlockListRefresh {
+    block_lists::refresh(&app, true).await
+}
+
 /// Brings the main window to the front, showing it if it was hidden in the tray.
 pub(crate) fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -106,13 +125,17 @@ fn main() -> anyhow::Result<()> {
             api_connection,
             update_status,
             check_for_update,
-            install_update
+            install_update,
+            block_list_status,
+            refresh_block_lists
         ])
         .setup(|app| {
             let backend = tauri::async_runtime::block_on(Backend::start(app.handle()))?;
             alerts::watch(app.handle().clone(), backend.shutdown_token());
             app.manage(Updates::default());
             updates::watch(app.handle().clone(), backend.shutdown_token());
+            app.manage(BlockLists::default());
+            block_lists::watch(app.handle().clone(), backend.shutdown_token());
             app.manage(backend);
             tray::create(app.handle())?;
             // Started by Windows at sign-in: stay in the tray instead of opening the window.

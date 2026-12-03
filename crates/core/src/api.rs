@@ -1423,6 +1423,34 @@ pub struct UpdateBlockListRequest {
     pub watch_only: Option<bool>,
 }
 
+/// One thing that did not work when the desktop app updated the block lists (ADR-033).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BlockListProblem {
+    /// The list it is about. `None` when it is about all lists, for example when the background
+    /// helper is not running.
+    pub id: Option<String>,
+    /// What to tell the person, in plain words.
+    pub message: String,
+}
+
+/// What the desktop app is doing about the block lists (ADR-033).
+///
+/// The desktop app answers this to its own window through a Tauri command. The HTTP API never
+/// does, because the background service makes no calls to the internet.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BlockListRefresh {
+    /// A download is running now.
+    pub working: bool,
+    /// When the app last looked at the lists. `None` when it has not since it started.
+    pub last_looked_at: Option<Timestamp>,
+    /// What did not work at the last look. Empty when everything did.
+    pub problems: Vec<BlockListProblem>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

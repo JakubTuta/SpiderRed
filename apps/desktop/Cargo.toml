@@ -14,6 +14,7 @@ tauri-build.workspace = true
 [dependencies]
 anyhow.workspace = true
 jiff.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 spiderred-core.workspace = true

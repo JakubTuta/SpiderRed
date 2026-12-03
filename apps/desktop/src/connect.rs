@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use spiderred_core::lan::http::{
-    HttpUrl, JsonMethod, Response, authorized_get_request, authorized_json_request, parse_response,
+    HttpUrl, JsonMethod, Response, authorized_get_request, authorized_json_request,
+    authorized_text_request, parse_response,
 };
 use spiderred_server::{ApiToken, ENDPOINT_FILE, Endpoint};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -103,6 +104,20 @@ pub(crate) async fn send(
 ) -> Option<Response> {
     let url = local_url(connection, path);
     let request = authorized_json_request(method, &url, connection.token.as_str(), json);
+    exchange(&url, request, wait).await
+}
+
+/// Posts `text` to `path` as plain text, the way the copy of a block list goes to the service
+/// (ADR-033). `None` when the backend does not answer in time or answers nonsense. As with
+/// [`send`], the token goes only to the loopback address.
+pub(crate) async fn send_text(
+    connection: &Connection,
+    path: &str,
+    text: &[u8],
+    wait: Duration,
+) -> Option<Response> {
+    let url = local_url(connection, path);
+    let request = authorized_text_request(&url, connection.token.as_str(), text);
     exchange(&url, request, wait).await
 }
 

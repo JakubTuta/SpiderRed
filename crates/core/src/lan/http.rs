@@ -154,6 +154,26 @@ pub fn authorized_json_request(
     .into_bytes()
 }
 
+/// A `POST` request with a plain text body and `Authorization: Bearer <token>`, for the copy of a
+/// block list (ADR-033). The token is cleaned as in [`authorized_get_request`]. The body is bytes,
+/// not text, because the request is built once and written once.
+pub fn authorized_text_request(url: &HttpUrl, token: &str, body: &[u8]) -> Vec<u8> {
+    let token: String = token.chars().filter(char::is_ascii_graphic).collect();
+    let mut request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUser-Agent: SpiderRed\r\n\
+         Authorization: Bearer {token}\r\nAccept: application/json\r\n\
+         Content-Type: text/plain; charset=utf-8\r\nContent-Length: {length}\r\n\
+         Connection: close\r\n\r\n",
+        path = url.path,
+        host = url.host,
+        port = url.port,
+        length = body.len(),
+    )
+    .into_bytes();
+    request.extend_from_slice(body);
+    request
+}
+
 /// The request words [`authorized_json_request`] can send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JsonMethod {
@@ -320,6 +340,35 @@ mod tests {
             "{text}"
         );
         assert!(text.ends_with(&format!("\r\n\r\n{body}")), "{text}");
+    }
+
+    #[test]
+    fn sends_a_text_body_with_its_length_and_the_token() {
+        let target = url("http://127.0.0.1:47821/api/v1/block-lists/stevenblack/upload");
+        let body = b"0.0.0.0 ads.example.com\n";
+        let bytes = authorized_text_request(&target, "abc\r\nX-Evil: 1", body);
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(
+            text.starts_with("POST /api/v1/block-lists/stevenblack/upload HTTP/1.1\r\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\r\nAuthorization: Bearer abcX-Evil:1\r\n"),
+            "{text}"
+        );
+        assert!(!text.contains("\r\nX-Evil"), "{text}");
+        assert!(
+            text.contains("\r\nContent-Type: text/plain; charset=utf-8\r\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("\r\nContent-Length: {}\r\n", body.len())),
+            "{text}"
+        );
+        assert!(
+            text.ends_with("\r\n\r\n0.0.0.0 ads.example.com\n"),
+            "{text}"
+        );
     }
 
     #[test]
