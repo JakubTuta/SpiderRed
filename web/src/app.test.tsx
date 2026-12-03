@@ -10,7 +10,7 @@ import { renderApp } from '@/test/render'
  * every test file competing for the CPU, that can take longer than the default second, and the
  * tests that open it longer than the default five seconds.
  */
-const SLOW_CHUNK = { timeout: 10_000 }
+const SLOW_CHUNK = { timeout: 20_000 }
 
 describe('the app', () => {
   it(
@@ -81,7 +81,7 @@ describe('the app', () => {
       await user.click(screen.getByRole('radio', { name: 'Month' }))
       await waitFor(() => {
         expect(screen.getByRole('radio', { name: 'Month' })).toBeChecked()
-      })
+      }, SLOW_CHUNK)
       expect(fake.history.requestedRanges).toContain('month')
       expect(client.getQueryData(['history', 'usage', 'month'])).toBeDefined()
     },

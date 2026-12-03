@@ -3,3 +3,8 @@
 TS_RS_EXPORT_DIR = { value = "web/src/api/generated", relative = true }
 # i64 ids fit in a JS number for our data sizes.
 TS_RS_LARGE_INT = "number"
+
+# Control Flow Guard: the Windows loader refuses indirect calls to places that are not valid
+# function starts. Costs nothing noticeable and makes some memory-corruption bugs harder to use.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "control-flow-guard"]
