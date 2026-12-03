@@ -94,13 +94,14 @@ impl ProtectionReason {
 /// Why a program may not be blocked, or `None` when it may. `program` is the name as the UI
 /// shows it: a file name without `.exe`, or one of the three special names.
 pub fn protection(program: &str) -> Option<ProtectionReason> {
-    if matches!(
-        program,
-        SYSTEM_PROGRAM | PROTECTED_PROGRAM | UNKNOWN_PROGRAM
-    ) {
+    // A rule keeps the name in lower case, so the three labels are compared that way too.
+    let name = program.to_ascii_lowercase();
+    if [SYSTEM_PROGRAM, PROTECTED_PROGRAM, UNKNOWN_PROGRAM]
+        .iter()
+        .any(|label| label.eq_ignore_ascii_case(&name))
+    {
         return Some(ProtectionReason::NotNamed);
     }
-    let name = program.to_ascii_lowercase();
     let listed = |list: &[&str]| list.contains(&name.as_str());
     if listed(FIXED_OWN) {
         return Some(ProtectionReason::SpiderRed);
@@ -192,6 +193,13 @@ mod tests {
     fn protects_the_three_names_that_are_not_programs() {
         for name in [SYSTEM_PROGRAM, PROTECTED_PROGRAM, UNKNOWN_PROGRAM] {
             assert_eq!(protection(name), Some(ProtectionReason::NotNamed), "{name}");
+            // A rule keeps names in lower case: the labels must be found that way too.
+            let lower = name.to_lowercase();
+            assert_eq!(
+                protection(&lower),
+                Some(ProtectionReason::NotNamed),
+                "{lower}"
+            );
         }
     }
 

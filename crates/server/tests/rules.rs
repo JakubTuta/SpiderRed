@@ -127,7 +127,15 @@ async fn says_when_a_rule_only_watches() {
 #[tokio::test]
 async fn refuses_a_program_that_windows_needs() {
     let h = harness(BackendMode::Service).await;
-    for program in ["svchost", "lsass", "MsMpEng.exe", "spiderred-service"] {
+    for program in [
+        "svchost",
+        "lsass",
+        "MsMpEng.exe",
+        "spiderred-service",
+        "Windows system",
+        "Unknown program",
+        "Protected program (needs admin)",
+    ] {
         let (status, problem) = post_rule(&h, &program_rule(program)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{program}");
         assert_eq!(
