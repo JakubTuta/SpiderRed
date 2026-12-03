@@ -1091,6 +1091,236 @@ impl Default for DnsSensorStatus {
     }
 }
 
+/// What a rule is about (ADR-030).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export)]
+pub enum RuleSubject {
+    /// A program on this PC, found by its name. Every file that was seen under that name is
+    /// covered, so a second copy of the program is blocked too.
+    Program {
+        /// The file name without `.exe`, in lower case.
+        program: String,
+    },
+    /// Websites, by name. A name covers the website and everything below it.
+    Websites {
+        /// The names, in lower case. At most 8.
+        names: Vec<String>,
+        /// The device the rule is for, or `None` for the whole home.
+        device_id: Option<i64>,
+    },
+}
+
+/// What a rule does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RuleAction {
+    /// Stop it.
+    Block,
+    /// Let it through even when a block list or a wider rule would stop it. Websites only.
+    Allow,
+}
+
+/// Whether a rule is switched on for real.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RuleMode {
+    /// The rule acts.
+    Enforce,
+    /// The rule only counts what it would have done. Nothing is stopped.
+    WatchOnly,
+}
+
+/// When a rule applies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export)]
+pub enum RuleTiming {
+    /// Until it is removed or switched off.
+    Always,
+    /// Until a moment in time. After it the rule stays in the list but does nothing.
+    Until {
+        /// When the rule stops acting.
+        until: Timestamp,
+    },
+    /// On some days of the week, between two times of day, in the time zone of this PC.
+    Weekly {
+        /// The days as bits, Monday is 1 and Sunday is 64. At least one day.
+        days: u8,
+        /// Minutes after midnight when the rule starts, 0 to 1439.
+        start_minute: u16,
+        /// Minutes after midnight when the rule stops, 1 to 1440. A time before the start
+        /// means the rule runs over midnight into the next day.
+        end_minute: u16,
+    },
+}
+
+/// One rule that blocks or allows something (ADR-030).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Rule {
+    /// The rule's id.
+    pub id: i64,
+    /// What it is about.
+    pub subject: RuleSubject,
+    /// What it does.
+    pub action: RuleAction,
+    /// Whether it acts or only watches.
+    pub mode: RuleMode,
+    /// When it applies.
+    pub timing: RuleTiming,
+    /// The rule is switched on. A rule that is off stays in the list.
+    pub enabled: bool,
+    /// The rule applies right now: it is switched on and its timing says so. A pause is not
+    /// part of this, see [`BlockingStatus::state`].
+    pub in_effect: bool,
+    /// When the rule was made.
+    pub created_at: Timestamp,
+}
+
+/// Answer of `GET /api/v1/rules`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RuleList {
+    /// The rules, newest first.
+    pub items: Vec<Rule>,
+}
+
+/// Body of `POST /api/v1/rules`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct CreateRuleRequest {
+    /// What the rule is about.
+    pub subject: RuleSubject,
+    /// What it does.
+    pub action: RuleAction,
+    /// Whether it acts or only watches.
+    pub mode: RuleMode,
+    /// When it applies.
+    pub timing: RuleTiming,
+}
+
+/// Body of `PATCH /api/v1/rules/{id}`. Only the fields you send change.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct UpdateRuleRequest {
+    /// Switch the rule on or off.
+    pub enabled: Option<bool>,
+    /// Make the rule act, or only watch.
+    pub mode: Option<RuleMode>,
+    /// Change when the rule applies.
+    pub timing: Option<RuleTiming>,
+}
+
+/// What blocking is doing (ADR-030).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum BlockingState {
+    /// Blocking needs the background helper, and this backend is not it.
+    NeedsService,
+    /// Blocking works. Rules act when they apply.
+    On,
+    /// Paused. Rules do nothing until it is switched on again.
+    Paused,
+    /// Blocking is on but Windows did not take the blocks. Nothing is blocked, and SpiderRed
+    /// tries again.
+    NotWorking,
+}
+
+/// Why blocking is paused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PauseReason {
+    /// Somebody paused it.
+    User,
+    /// The helper stopped without warning twice in a short time, so it started paused.
+    Crashes,
+}
+
+/// Answer of `GET /api/v1/blocking`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BlockingStatus {
+    /// What blocking is doing.
+    pub state: BlockingState,
+    /// The program that asked may change rules, pause and undo. Only a Windows administrator
+    /// may. Everybody else can read.
+    pub can_change: bool,
+    /// When a pause ends. `None` while paused means until somebody switches blocking on.
+    pub paused_until: Option<Timestamp>,
+    /// Why it is paused.
+    pub pause_reason: Option<PauseReason>,
+    /// How many programs are blocked right now.
+    pub blocked_programs: u32,
+    /// The id of the newest change that can be undone, if there is one.
+    pub last_change_id: Option<i64>,
+}
+
+/// How long to pause blocking, or to stop pausing it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PauseChoice {
+    /// For 15 minutes.
+    FifteenMinutes,
+    /// For one hour.
+    OneHour,
+    /// Until somebody switches blocking on again.
+    UntilResumed,
+    /// End the pause now.
+    Resume,
+}
+
+/// Body of `PATCH /api/v1/blocking`. Only the fields you send change.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct UpdateBlockingRequest {
+    /// Pause blocking, or end the pause.
+    pub pause: Option<PauseChoice>,
+}
+
+/// One entry of the list of recent changes (ADR-030).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Change {
+    /// The change's id.
+    pub id: i64,
+    /// When it happened.
+    pub at: Timestamp,
+    /// What changed, in plain words.
+    pub text: String,
+    /// It is the newest change that can still be undone.
+    pub can_undo: bool,
+}
+
+/// Answer of `GET /api/v1/changes`: the last changes, newest first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChangeList {
+    /// The changes.
+    pub items: Vec<Change>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

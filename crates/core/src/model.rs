@@ -11,3 +11,7 @@ pub use mac::{MacAddress, ParseMacError};
 /// Database identifier of a device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DeviceId(pub i64);
+
+/// Database identifier of a blocking rule (ADR-030).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct RuleId(pub i64);

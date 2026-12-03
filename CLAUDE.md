@@ -18,7 +18,7 @@ SpiderRed is a Windows desktop app that shows ordinary people what happens on th
 
 ## 2. Ground rules (never break)
 
-1. **Observe before control.** Nothing blocks or changes network behavior before milestone M7.
+1. **Control is opt-in and reversible.** Nothing blocks or changes network behavior unless a Windows administrator asked for it. Every rule can be watched first, paused and undone (ADR-030).
 2. **Fail open.** A crash or bad rule must never cut anyone's internet.
 3. **Own network only.** The app is for networks the user owns or administers.
 4. **Metadata, never payloads.** Store who talked to whom, when, how much. Never packet contents.

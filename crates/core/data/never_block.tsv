@@ -1,0 +1,27 @@
+# Names that SpiderRed never blocks (ADR-030, ADR-032). One name per line. A name covers itself
+# and every name below it. Names without a dot, reverse lookups (*.arpa) and the self-test of the
+# DNS sensor are never blocked either, and are not listed here.
+# Why these: SpiderRed needs them to update and to download lists, Windows needs them to check
+# that the internet works, to set the clock and to update, and a block would look like "the
+# internet is broken".
+# Written by hand for SpiderRed and released under MIT OR Apache-2.0, like the rest of the code.
+github.com
+githubusercontent.com
+msftconnecttest.com
+msftncsi.com
+captive.apple.com
+connectivitycheck.gstatic.com
+detectportal.firefox.com
+nmcheck.gnome.org
+time.windows.com
+time.apple.com
+time.google.com
+time.cloudflare.com
+pool.ntp.org
+windowsupdate.com
+update.microsoft.com
+delivery.mp.microsoft.com
+ocsp.digicert.com
+ocsp.msocsp.com
+crl.microsoft.com
+ctldl.windowsupdate.com

@@ -34,6 +34,9 @@ pub enum Resource {
     /// `GET /api/v1/lookups`. Not part of [`LiveState`]: sent when the DNS sensor changes state
     /// or a device asks through it for the first time.
     Lookups,
+    /// `GET /api/v1/blocking`, `/rules` and `/changes`. Not part of [`LiveState`]: sent when a
+    /// rule, the pause or the state of blocking changes.
+    Blocking,
 }
 
 impl Resource {
@@ -46,6 +49,7 @@ impl Resource {
             Self::Traffic => "traffic.changed",
             Self::History => "history.changed",
             Self::Lookups => "lookups.changed",
+            Self::Blocking => "blocking.changed",
         }
     }
 }
@@ -130,5 +134,6 @@ mod tests {
         assert_eq!(Resource::Devices.event_name(), "devices.changed");
         assert_eq!(Resource::History.event_name(), "history.changed");
         assert_eq!(Resource::Lookups.event_name(), "lookups.changed");
+        assert_eq!(Resource::Blocking.event_name(), "blocking.changed");
     }
 }

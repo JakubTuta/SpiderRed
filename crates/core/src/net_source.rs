@@ -4,7 +4,7 @@
 //! [`crate::fake::FakeNetSource`]. All methods block, so async code must call them through
 //! `spawn_blocking`.
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, TcpListener, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, UdpSocket};
 use std::time::Duration;
 
 use crate::api::AdapterKind;
@@ -127,6 +127,109 @@ pub trait NetSource: Send + Sync {
     /// `None`, never a guess.
     fn host_facts(&self) -> Result<HostFacts, NetSourceError> {
         Ok(HostFacts::default())
+    }
+
+    /// What rights the program at the `client` end of a connection to `server` has, for the
+    /// check that only an administrator may change what is blocked (ADR-030). Both addresses
+    /// are on this PC.
+    ///
+    /// The default is [`CallerRights::Unknown`]: a source that cannot tell never lets anyone
+    /// change anything.
+    fn caller_rights(
+        &self,
+        _client: SocketAddr,
+        _server: SocketAddr,
+    ) -> Result<CallerRights, NetSourceError> {
+        Ok(CallerRights::Unknown)
+    }
+
+    /// The program files that were seen since the previous call, with the name each is known
+    /// by. A file is reported once. A rule on a program name covers every file seen with that
+    /// name (ADR-030). Never blocks for long.
+    ///
+    /// Empty when this source cannot tell which file a program runs from.
+    fn program_paths(&self) -> Result<Vec<ProgramPath>, NetSourceError> {
+        Ok(Vec::new())
+    }
+
+    /// Makes `paths` the program files whose network traffic is blocked, and nothing else
+    /// (ADR-031). An empty list removes every block. The call replaces what an earlier call
+    /// asked for, so the blocks end with the program that made them.
+    ///
+    /// Fails as a whole when the blocks cannot be changed. The report says what happened to
+    /// each path.
+    fn set_program_blocks(&self, _paths: &[String]) -> Result<ProgramBlockReport, NetSourceError> {
+        Err(NetSourceError::Other(
+            "this source cannot block programs".to_owned(),
+        ))
+    }
+}
+
+/// What rights the program on the other end of a local connection has (ADR-030).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallerRights {
+    /// A member of the Windows Administrators group, with or without the elevated token.
+    Administrator,
+    /// Any other account.
+    Standard,
+    /// It could not be found out. Treated like [`CallerRights::Standard`].
+    Unknown,
+}
+
+/// A program file that was seen, with the name it is shown by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramPath {
+    /// Program name as [`ProcessLabel::Named`] gives it: the file name without `.exe`.
+    pub name: String,
+    /// The full path of the file. Kept on this PC and used to block; never logged or sent.
+    pub path: String,
+}
+
+/// What happened to one program file when blocks were set (ADR-031).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProgramBlockStatus {
+    /// Its traffic is blocked now.
+    Applied,
+    /// The file does not exist any more, so there is nothing to block.
+    Missing,
+    /// The file is part of Windows or of SpiderRed and is never blocked.
+    Protected,
+    /// Windows refused or something else went wrong.
+    Failed,
+}
+
+/// What happened to one path of [`NetSource::set_program_blocks`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramBlockOutcome {
+    /// The path as it was given.
+    pub path: String,
+    /// What happened to it.
+    pub status: ProgramBlockStatus,
+}
+
+/// The answer of [`NetSource::set_program_blocks`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProgramBlockReport {
+    /// One entry per path that was asked for.
+    pub outcomes: Vec<ProgramBlockOutcome>,
+}
+
+impl ProgramBlockReport {
+    /// How many paths were blocked.
+    pub fn applied(&self) -> usize {
+        self.count(ProgramBlockStatus::Applied)
+    }
+
+    /// How many paths could not be blocked because Windows refused or something went wrong.
+    pub fn failed(&self) -> usize {
+        self.count(ProgramBlockStatus::Failed)
+    }
+
+    fn count(&self, status: ProgramBlockStatus) -> usize {
+        self.outcomes
+            .iter()
+            .filter(|outcome| outcome.status == status)
+            .count()
     }
 }
 

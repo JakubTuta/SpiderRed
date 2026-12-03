@@ -7,6 +7,7 @@
 pub mod alerts;
 pub mod api;
 pub mod connections;
+pub mod control;
 pub mod device_kind;
 pub mod devices;
 pub mod directory;

@@ -1,0 +1,410 @@
+//! Checking and cleaning up a rule that a person asks for (ADR-030).
+
+use jiff::Timestamp;
+
+use super::limits::{MAX_NAMES_PER_RULE, MAX_PROGRAM_NAME_CHARS, MAX_PROGRAM_RULES, MAX_RULES};
+use super::protection::{ProtectionReason, is_never_blocked, protection};
+use super::timing::{self, TimingError};
+use crate::api::{CreateRuleRequest, RuleAction, RuleSubject};
+
+/// Why a rule cannot be made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuleError {
+    /// The program name is empty, too long or has characters a file name cannot have.
+    ProgramName,
+    /// The program must never be blocked.
+    Protected(ProtectionReason),
+    /// A rule for websites with no website in it.
+    NoNames,
+    /// More than [`MAX_NAMES_PER_RULE`] names.
+    TooManyNames,
+    /// This text is not a website name.
+    InvalidName(String),
+    /// SpiderRed never blocks this name.
+    NeverBlocked(String),
+    /// Programs cannot be allowed, only blocked.
+    AllowForProgram,
+    /// The timing is wrong.
+    Timing(TimingError),
+    /// [`MAX_RULES`] rules exist already.
+    TooManyRules,
+    /// [`MAX_PROGRAM_RULES`] program rules exist already.
+    TooManyProgramRules,
+    /// There is a rule for this program already.
+    ProgramHasRule,
+}
+
+impl RuleError {
+    /// What to tell the person, in plain words.
+    pub fn detail(&self) -> String {
+        match self {
+            Self::ProgramName => "Type the name of a program, like chrome.".to_owned(),
+            Self::Protected(reason) => reason.explanation().to_owned(),
+            Self::NoNames => "Add at least one website.".to_owned(),
+            Self::TooManyNames => {
+                format!("A rule can have up to {MAX_NAMES_PER_RULE} websites. Make a second rule for the rest.")
+            }
+            Self::InvalidName(_) => {
+                "That is not a website name. Use a name like example.com, with letters, numbers and dashes.".to_owned()
+            }
+            Self::NeverBlocked(_) => {
+                "SpiderRed never blocks this name, because Windows or SpiderRed needs it to work.".to_owned()
+            }
+            Self::AllowForProgram => "A program can be blocked, but not allowed.".to_owned(),
+            Self::Timing(error) => error.to_string(),
+            Self::TooManyRules => {
+                format!("There are {MAX_RULES} rules already. Remove one first.")
+            }
+            Self::TooManyProgramRules => {
+                format!("There are {MAX_PROGRAM_RULES} rules for programs already. Remove one first.")
+            }
+            Self::ProgramHasRule => {
+                "This program has a rule already. Change that rule instead.".to_owned()
+            }
+        }
+    }
+
+    /// The program is protected, so the answer is "protected" and not just "invalid".
+    pub const fn is_protected(&self) -> bool {
+        matches!(self, Self::Protected(_) | Self::NeverBlocked(_))
+    }
+}
+
+impl From<TimingError> for RuleError {
+    fn from(error: TimingError) -> Self {
+        Self::Timing(error)
+    }
+}
+
+/// How many rules there are, to see whether there is room for one more.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RuleCounts {
+    /// All rules.
+    pub total: usize,
+    /// Rules about programs.
+    pub programs: usize,
+}
+
+/// Checks that one more rule about `subject` fits.
+pub fn check_room(counts: RuleCounts, subject: &RuleSubject) -> Result<(), RuleError> {
+    if counts.total >= MAX_RULES {
+        return Err(RuleError::TooManyRules);
+    }
+    if matches!(subject, RuleSubject::Program { .. }) && counts.programs >= MAX_PROGRAM_RULES {
+        return Err(RuleError::TooManyProgramRules);
+    }
+    Ok(())
+}
+
+/// Checks a request and returns it cleaned up: names in lower case without a `.exe` or a
+/// `*.` in front, no name twice, the timing checked against `now`.
+pub fn normalize(
+    request: &CreateRuleRequest,
+    now: Timestamp,
+) -> Result<CreateRuleRequest, RuleError> {
+    timing::validate(&request.timing, now)?;
+    let subject = match &request.subject {
+        RuleSubject::Program { program } => {
+            if request.action == RuleAction::Allow {
+                return Err(RuleError::AllowForProgram);
+            }
+            let program = program_name(program).ok_or(RuleError::ProgramName)?;
+            if let Some(reason) = protection(&program) {
+                return Err(RuleError::Protected(reason));
+            }
+            RuleSubject::Program { program }
+        }
+        RuleSubject::Websites { names, device_id } => {
+            let mut clean: Vec<String> = Vec::new();
+            for raw in names {
+                let name = website_name(raw).ok_or_else(|| RuleError::InvalidName(raw.clone()))?;
+                if request.action == RuleAction::Block && is_never_blocked(&name) {
+                    return Err(RuleError::NeverBlocked(name));
+                }
+                if !clean.contains(&name) {
+                    clean.push(name);
+                }
+            }
+            if clean.is_empty() {
+                return Err(RuleError::NoNames);
+            }
+            if clean.len() > MAX_NAMES_PER_RULE {
+                return Err(RuleError::TooManyNames);
+            }
+            RuleSubject::Websites {
+                names: clean,
+                device_id: *device_id,
+            }
+        }
+    };
+    Ok(CreateRuleRequest {
+        subject,
+        action: request.action,
+        mode: request.mode,
+        timing: request.timing.clone(),
+    })
+}
+
+/// A program name as it is kept: lower case, without `.exe`. `None` when it is empty, too long
+/// or has a character a file name cannot have.
+pub fn program_name(raw: &str) -> Option<String> {
+    let name = raw.trim().to_lowercase();
+    let name = name.strip_suffix(".exe").unwrap_or(&name).trim_end();
+    let valid = !name.is_empty()
+        && name.chars().count() <= MAX_PROGRAM_NAME_CHARS
+        && !name.starts_with('.')
+        && name.chars().all(|c| {
+            !c.is_control() && !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+        });
+    valid.then(|| name.to_owned())
+}
+
+/// A website name as it is kept: lower case, without a `*.`, a dot at the start or a dot at the
+/// end. `None` when it is not a name that could belong to a website.
+pub fn website_name(raw: &str) -> Option<String> {
+    let name = raw.trim().to_ascii_lowercase();
+    let name = name.strip_prefix("*.").unwrap_or(&name);
+    let name = name.trim_matches('.');
+    if name.is_empty() || name.len() > 253 || !name.contains('.') {
+        return None;
+    }
+    let labels_ok = name.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    });
+    // A number such as 1.2.3.4 is an address, not a website name.
+    let last_is_number = name
+        .rsplit('.')
+        .next()
+        .is_some_and(|label| label.chars().all(|c| c.is_ascii_digit()));
+    (labels_ok && !last_is_number).then(|| name.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{RuleMode, RuleTiming};
+
+    fn now() -> Timestamp {
+        "2026-12-03T10:00:00Z".parse().unwrap()
+    }
+
+    fn program(name: &str) -> CreateRuleRequest {
+        CreateRuleRequest {
+            subject: RuleSubject::Program {
+                program: name.to_owned(),
+            },
+            action: RuleAction::Block,
+            mode: RuleMode::Enforce,
+            timing: RuleTiming::Always,
+        }
+    }
+
+    fn websites(names: &[&str], action: RuleAction) -> CreateRuleRequest {
+        CreateRuleRequest {
+            subject: RuleSubject::Websites {
+                names: names.iter().map(|name| (*name).to_owned()).collect(),
+                device_id: None,
+            },
+            action,
+            mode: RuleMode::Enforce,
+            timing: RuleTiming::Always,
+        }
+    }
+
+    #[test]
+    fn cleans_up_a_program_name() {
+        let clean = normalize(&program("  Chrome.EXE "), now()).unwrap();
+        assert_eq!(
+            clean.subject,
+            RuleSubject::Program {
+                program: "chrome".to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn refuses_a_program_that_must_not_be_blocked() {
+        assert_eq!(
+            normalize(&program("svchost.exe"), now()).unwrap_err(),
+            RuleError::Protected(ProtectionReason::Windows)
+        );
+        assert!(
+            normalize(&program("SpiderRed"), now())
+                .unwrap_err()
+                .is_protected()
+        );
+    }
+
+    #[test]
+    fn refuses_a_program_name_that_is_not_a_file_name() {
+        for name in [
+            "",
+            "   ",
+            r"C:\tools\x",
+            "a/b",
+            "a?",
+            ".hidden",
+            &"x".repeat(65),
+        ] {
+            assert_eq!(
+                normalize(&program(name), now()).unwrap_err(),
+                RuleError::ProgramName,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_to_allow_a_program() {
+        let mut request = program("chrome");
+        request.action = RuleAction::Allow;
+        assert_eq!(
+            normalize(&request, now()).unwrap_err(),
+            RuleError::AllowForProgram
+        );
+    }
+
+    #[test]
+    fn cleans_up_website_names_and_drops_repeats() {
+        let clean = normalize(
+            &websites(
+                &[
+                    "Ads.Example.com",
+                    "*.tracker.net",
+                    ".example.org.",
+                    "ads.example.com",
+                ],
+                RuleAction::Block,
+            ),
+            now(),
+        )
+        .unwrap();
+        assert_eq!(
+            clean.subject,
+            RuleSubject::Websites {
+                names: vec![
+                    "ads.example.com".to_owned(),
+                    "tracker.net".to_owned(),
+                    "example.org".to_owned()
+                ],
+                device_id: None
+            }
+        );
+    }
+
+    #[test]
+    fn refuses_names_that_are_not_websites() {
+        for name in [
+            "localhost",
+            "1.2.3.4",
+            "a b.com",
+            "-a.com",
+            "a..com",
+            "https://a.com",
+            "a.com/x",
+            "münchen.de",
+            "",
+        ] {
+            assert!(
+                matches!(
+                    normalize(&websites(&[name], RuleAction::Block), now()),
+                    Err(RuleError::InvalidName(_))
+                ),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn needs_one_name_and_at_most_eight() {
+        assert_eq!(
+            normalize(&websites(&[], RuleAction::Block), now()).unwrap_err(),
+            RuleError::NoNames
+        );
+        let nine: Vec<String> = (0..9).map(|n| format!("site{n}.com")).collect();
+        let nine: Vec<&str> = nine.iter().map(String::as_str).collect();
+        assert_eq!(
+            normalize(&websites(&nine, RuleAction::Block), now()).unwrap_err(),
+            RuleError::TooManyNames
+        );
+        assert!(normalize(&websites(&nine[..8], RuleAction::Block), now()).is_ok());
+    }
+
+    #[test]
+    fn never_blocks_what_windows_needs_but_allows_it() {
+        assert!(
+            normalize(&websites(&["github.com"], RuleAction::Block), now())
+                .unwrap_err()
+                .is_protected()
+        );
+        assert!(normalize(&websites(&["github.com"], RuleAction::Allow), now()).is_ok());
+    }
+
+    #[test]
+    fn checks_the_timing() {
+        let mut request = program("chrome");
+        request.timing = RuleTiming::Until { until: now() };
+        assert_eq!(
+            normalize(&request, now()).unwrap_err(),
+            RuleError::Timing(TimingError::InPast)
+        );
+    }
+
+    #[test]
+    fn keeps_the_number_of_rules_small() {
+        let subject = RuleSubject::Program {
+            program: "chrome".to_owned(),
+        };
+        let counts = RuleCounts {
+            total: 10,
+            programs: MAX_PROGRAM_RULES,
+        };
+        assert_eq!(
+            check_room(counts, &subject).unwrap_err(),
+            RuleError::TooManyProgramRules
+        );
+        let sites = RuleSubject::Websites {
+            names: vec!["a.com".to_owned()],
+            device_id: None,
+        };
+        assert_eq!(check_room(counts, &sites), Ok(()));
+        let full = RuleCounts {
+            total: MAX_RULES,
+            programs: 0,
+        };
+        assert_eq!(
+            check_room(full, &sites).unwrap_err(),
+            RuleError::TooManyRules
+        );
+    }
+
+    #[test]
+    fn every_error_has_calm_words() {
+        let errors = [
+            RuleError::ProgramName,
+            RuleError::Protected(ProtectionReason::Windows),
+            RuleError::NoNames,
+            RuleError::TooManyNames,
+            RuleError::InvalidName("x".to_owned()),
+            RuleError::NeverBlocked("x".to_owned()),
+            RuleError::AllowForProgram,
+            RuleError::Timing(TimingError::NoDays),
+            RuleError::TooManyRules,
+            RuleError::TooManyProgramRules,
+            RuleError::ProgramHasRule,
+        ];
+        for error in errors {
+            let text = error.detail();
+            assert!(!text.is_empty() && text.len() < 200, "{text}");
+            for word in ["threat", "attack", "dangerous", "malware", "error"] {
+                assert!(!text.to_lowercase().contains(word), "{text}");
+            }
+        }
+    }
+}

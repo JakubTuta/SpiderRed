@@ -1,13 +1,14 @@
 //! A scriptable in-memory [`NetSource`] for tests.
 
 use std::collections::HashMap;
-use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, UdpSocket};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::etw::dns_client::DnsAnswer;
 use crate::model::MacAddress;
 use crate::net_source::{
-    DnsListener, HostFacts, NetSource, NetSourceError, ProgramBytes, ProgramFile, RawConnection,
+    CallerRights, DnsListener, HostFacts, NetSource, NetSourceError, ProgramBlockOutcome,
+    ProgramBlockReport, ProgramBlockStatus, ProgramBytes, ProgramFile, ProgramPath, RawConnection,
     RawNeighbor, RawNetwork, TcpLimits, TrafficReading, UdpQuery, UdpReply,
 };
 
@@ -37,6 +38,11 @@ struct State {
     firewall_calls: Vec<bool>,
     firewall_failing: bool,
     host_facts: HostFacts,
+    caller_rights: Option<CallerRights>,
+    program_paths: Vec<ProgramPath>,
+    block_calls: Vec<Vec<String>>,
+    block_statuses: HashMap<String, ProgramBlockStatus>,
+    blocks_failing: bool,
     fail: bool,
 }
 
@@ -157,6 +163,40 @@ impl FakeNetSource {
     /// Sets what [`NetSource::host_facts`] reports.
     pub fn set_host_facts(&self, facts: HostFacts) {
         self.state().host_facts = facts;
+    }
+
+    /// Sets what [`NetSource::caller_rights`] reports. Without a call to this, every caller is
+    /// an administrator, so tests of other features do not have to care.
+    pub fn set_caller_rights(&self, rights: CallerRights) {
+        self.state().caller_rights = Some(rights);
+    }
+
+    /// Sets the files the next [`NetSource::program_paths`] call reports. Like a real source
+    /// they are reported once, and the call after that reports nothing.
+    pub fn set_program_paths(&self, paths: Vec<ProgramPath>) {
+        self.state().program_paths = paths;
+    }
+
+    /// Every [`NetSource::set_program_blocks`] call that worked, oldest first, with the paths it
+    /// asked for.
+    pub fn program_block_calls(&self) -> Vec<Vec<String>> {
+        self.state().block_calls.clone()
+    }
+
+    /// The paths of the last [`NetSource::set_program_blocks`] call that worked: what is blocked
+    /// now.
+    pub fn blocked_paths(&self) -> Vec<String> {
+        self.state().block_calls.last().cloned().unwrap_or_default()
+    }
+
+    /// Sets what happens to `path` when it is blocked. Without a call to this, it is blocked.
+    pub fn set_program_block_status(&self, path: &str, status: ProgramBlockStatus) {
+        self.state().block_statuses.insert(path.to_owned(), status);
+    }
+
+    /// Makes [`NetSource::set_program_blocks`] fail as a whole (or work again).
+    pub fn set_program_blocks_failing(&self, failing: bool) {
+        self.state().blocks_failing = failing;
     }
 
     /// Makes every call fail (or succeed again).
@@ -299,6 +339,46 @@ impl NetSource for FakeNetSource {
         Self::check(&state)?;
         Ok(state.host_facts)
     }
+
+    fn caller_rights(
+        &self,
+        _client: SocketAddr,
+        _server: SocketAddr,
+    ) -> Result<CallerRights, NetSourceError> {
+        let state = self.state();
+        Self::check(&state)?;
+        Ok(state.caller_rights.unwrap_or(CallerRights::Administrator))
+    }
+
+    fn program_paths(&self) -> Result<Vec<ProgramPath>, NetSourceError> {
+        let mut state = self.state();
+        Self::check(&state)?;
+        Ok(std::mem::take(&mut state.program_paths))
+    }
+
+    fn set_program_blocks(&self, paths: &[String]) -> Result<ProgramBlockReport, NetSourceError> {
+        let mut state = self.state();
+        Self::check(&state)?;
+        if state.blocks_failing {
+            return Err(NetSourceError::Os {
+                operation: "FwpmTransactionCommit0",
+                code: 0x8032_0005,
+            });
+        }
+        state.block_calls.push(paths.to_vec());
+        let outcomes = paths
+            .iter()
+            .map(|path| ProgramBlockOutcome {
+                path: path.clone(),
+                status: state
+                    .block_statuses
+                    .get(path)
+                    .copied()
+                    .unwrap_or(ProgramBlockStatus::Applied),
+            })
+            .collect();
+        Ok(ProgramBlockReport { outcomes })
+    }
 }
 
 fn fake_io(error: &std::io::Error) -> NetSourceError {
@@ -342,6 +422,60 @@ mod tests {
         source.set_dns_firewall_failing(false);
         source.set_dns_firewall(false).unwrap();
         assert_eq!(source.firewall_calls(), vec![true, false]);
+    }
+
+    #[test]
+    fn makes_every_caller_an_administrator_until_told_otherwise() {
+        let source = FakeNetSource::new();
+        let from = SocketAddr::from((Ipv4Addr::LOCALHOST, 50_000));
+        let to = SocketAddr::from((Ipv4Addr::LOCALHOST, 47_821));
+        assert_eq!(
+            source.caller_rights(from, to).unwrap(),
+            CallerRights::Administrator
+        );
+        source.set_caller_rights(CallerRights::Standard);
+        assert_eq!(
+            source.caller_rights(from, to).unwrap(),
+            CallerRights::Standard
+        );
+    }
+
+    #[test]
+    fn reports_program_files_once() {
+        let source = FakeNetSource::new();
+        source.set_program_paths(vec![ProgramPath {
+            name: "chrome".to_owned(),
+            path: r"C:\Chrome\chrome.exe".to_owned(),
+        }]);
+        assert_eq!(source.program_paths().unwrap().len(), 1);
+        assert!(source.program_paths().unwrap().is_empty());
+    }
+
+    #[test]
+    fn records_the_blocks_that_were_set_and_what_became_of_each() {
+        let source = FakeNetSource::new();
+        source.set_program_block_status(r"C:\gone.exe", ProgramBlockStatus::Missing);
+        let report = source
+            .set_program_blocks(&[r"C:\a.exe".to_owned(), r"C:\gone.exe".to_owned()])
+            .unwrap();
+        assert_eq!(report.applied(), 1);
+        assert_eq!(report.failed(), 0);
+        assert_eq!(report.outcomes[1].status, ProgramBlockStatus::Missing);
+        source.set_program_blocks(&[]).unwrap();
+        assert_eq!(source.program_block_calls().len(), 2);
+        assert!(source.blocked_paths().is_empty());
+    }
+
+    #[test]
+    fn fails_to_set_blocks_when_told_to_and_records_nothing() {
+        let source = FakeNetSource::new();
+        source.set_program_blocks_failing(true);
+        assert!(
+            source
+                .set_program_blocks(&[r"C:\a.exe".to_owned()])
+                .is_err()
+        );
+        assert!(source.program_block_calls().is_empty());
     }
 
     #[test]
