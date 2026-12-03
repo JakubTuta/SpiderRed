@@ -214,7 +214,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-019: Local API token
 
-**Status:** Accepted (2026-12-02). Supersedes the "no token" part of ADR-010.
+**Status:** Accepted (2026-12-02). Supersedes the "no token" part of ADR-010. Amended by ADR-029 (the desktop app checks who listens before it sends the token).
 
 **Context.** ADR-010 made a token mandatory before the backend runs elevated. M2 moves the backend into a Windows Service running as LocalSystem (ADR-020), and it will read per-program traffic. Without a token, any web page that can reach `127.0.0.1` through a browser bug, and any other account on the PC, could read it.
 
@@ -236,7 +236,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-020: The backend runs as a Windows Service
 
-**Status:** Accepted (2026-12-02). Supersedes the per-user installer of ADR-014 and amends ADR-002 (the backend no longer always runs inside the desktop app).
+**Status:** Accepted (2026-12-02). Supersedes the per-user installer of ADR-014 and amends ADR-002 (the backend no longer always runs inside the desktop app). Amended by ADR-029 (the data folder and the service are checked before they are trusted).
 
 **Context.** Bytes per program and the websites a program talks to come from Event Tracing for Windows (ETW, M2). Starting a trace session needs administrator rights. Asking for them every time the window opens is wrong for a tray app, and running the whole window elevated is worse. A Windows Service starts with Windows, runs without a window, and can hold the rights the trace needs. ADR-019 supplies the token that keeps other programs from using it.
 
@@ -483,3 +483,29 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - GitHub learns that some PC at an internet address asked about SpiderRed once a day. That is accepted and said.
 - A compromised GitHub account alone cannot push an update, because the installer must also carry a signature from the private key. A compromised private key can.
 - Until a code signing certificate exists, installers are unsigned and SmartScreen warns on a first install. The update path does not depend on that certificate.
+
+---
+
+## ADR-029: The data folder and the service are checked before they are trusted
+
+**Status:** Accepted (2026-12-03). Amends ADR-020 (how the service prepares its folder and how the desktop app finds the service) and ADR-019 (where the token is sent).
+
+**Context.** M6's review of the security design found two trust gaps on a PC with more than one account. They matter now that other people install the app.
+
+- The service runs as `LocalSystem` and writes into `%ProgramData%\SpiderRed\`. Any user may create a folder in `%ProgramData%`. A user who creates `SpiderRed` (or `SpiderRed\logs`, as a junction to another place) before the install makes the service write and truncate files as the system through it, and stays the owner of the folder.
+- The desktop app read `endpoint.json` and sent the token to whatever listened on that port. A user who plants a file of their own that points at a listener of their own could make another user's app show false data, and would receive the token the app sends along with every request.
+
+**Decision.**
+
+- **A folder the service did not make is not used as it is.** The service makes its folder in one step, with the permission list already on it (`CreateDirectoryW` with a security descriptor), so there is no moment when it is open. If the folder already exists, it is used only when all three hold: it is a real folder, it is not a link (junction or symbolic link, found by the reparse attribute, not by following it), and its owner is the system, the Administrators group, or the account the program runs as. Then the permission list is applied again as before.
+- **Otherwise it is set aside.** A link is removed (the place it pointed at is not touched). Anything else is renamed to `<name>.untrusted-<time>` next to it, never opened, never deleted, and a fresh folder is made. The service logs one warning without names. If this fails three times in a row, the service does not start (it fails closed here, because the alternative is writing as the system into a place another user controls). The app still works in process (ADR-020, fail open for the user's internet, not for the folder).
+- **The installer follows the same rule.** It copies the database of an old per-user install only when `%ProgramData%\SpiderRed` does not exist yet. It makes the folder itself, closes it with `icacls` (system and Administrators only), and copies only when that worked.
+- **The app checks the service before it sends the token.** After reading `endpoint.json`, the app asks Windows which process listens on that loopback port and which process the `SpiderRed` service is. Only when they are the same process does the app send the token. If not, it ignores the file and starts its own backend inside the app (ADR-020).
+- **Autostart survives an update.** The uninstaller step that removes the start-with-Windows entry is skipped when the uninstaller runs for an update.
+
+**Consequences.**
+
+- A planted folder cannot make the service write where another user chooses. It costs one renamed folder, which an administrator can look at and delete.
+- Starting the service needs the listener check to find the service's process. If Windows cannot answer (for example the service has just restarted), the app does not use the service for that start and uses its own backend. This is the same fallback as before.
+- Still accepted, as in ADR-019 and ADR-020: a program that runs as the signed-in user can read `endpoint.json` and so the token. The check above stops another account from pretending to be the service. It does not stop the user's own programs.
+- The check compares process ids. A program running as an administrator could in principle listen from the service's process only by being it.

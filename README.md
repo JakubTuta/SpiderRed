@@ -2,7 +2,7 @@
 
 **SpiderRed shows you, in plain words, what is happening on your home network.**
 
-> **Early development.** SpiderRed is a first test version. It already works, but it has no public download yet and it will change a lot. It only looks at your network and never changes it.
+> **Early development.** SpiderRed is a first test version. It already works and you can get it from the [Releases page](https://github.com/JakubTuta/SpiderRed/releases), but it will change a lot. It only looks at your network and never changes it.
 
 ## What is it?
 
@@ -34,13 +34,13 @@ Later versions will add: what each device talks to, and the option to pause inte
 ## What it never does
 
 - It never reads your messages, passwords or the pages you visit.
-- It never sends your information anywhere. Everything stays on your computer.
+- It never sends your information anywhere. Everything stays on your computer. The only thing SpiderRed asks the internet by itself is whether a new version exists (see the questions below).
 - It never needs an account, a subscription or extra hardware.
 - It never changes anything on your network in the current versions. It only looks. (If you turn on **Search my network**, it also asks each address at home "is a device here?". If you set up the **Home name server**, other devices send their name questions through this PC and SpiderRed passes them on unchanged. See the questions below.)
 
 ## Privacy promise
 
-SpiderRed keeps a small list of devices and which programs connect where. It also keeps a history: how much data was used, by which programs and websites, and when each device was online. It keeps this for one month unless you choose another time in **Settings**, and older history is deleted for good. For programs it does not know, it also saves what the program file says about itself, such as its description, so it can show it next to the history. If you set up the **Home name server**, it also keeps how often each device asked for each website name, for as long as you keep history. It does not keep the content of anything. There is no tracking, no advertising and no "phone home". You can delete all its history at any time in **Settings**.
+SpiderRed keeps a small list of devices and which programs connect where. It also keeps a history: how much data was used, by which programs and websites, and when each device was online. It keeps this for one month unless you choose another time in **Settings**, and older history is deleted for good. For programs it does not know, it also saves what the program file says about itself, such as its description, so it can show it next to the history. If you set up the **Home name server**, it also keeps how often each device asked for each website name, for as long as you keep history. It does not keep the content of anything. There is no tracking and no advertising. Once a day SpiderRed asks GitHub whether a new version exists. That request says nothing about you, your network or your devices, and you can switch it off in **Settings**. You can delete all its history at any time in **Settings**.
 
 ## Use it only on your own network
 
@@ -51,15 +51,15 @@ SpiderRed is for networks you own or look after, like your home. Please do not u
 - A PC with Windows 10 (version 22H2) or Windows 11.
 - A few megabytes of free space.
 - An administrator account to install it. Windows asks for permission once (see the questions below for why).
-- That is all. You do not need an internet connection to install it.
+- That is all. You need the internet to download the installer, and not to install it.
 
 ## How to install and run it
 
-**1. Get the installer.** It is a single file called `SpiderRed_0.1.0_x64-setup.exe`. There is no public download yet. Until there is, the person who builds SpiderRed gives you the file (developers: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
+**1. Get the installer.** Open the [Releases page](https://github.com/JakubTuta/SpiderRed/releases) and download the newest file whose name ends in `-setup.exe`, for example `SpiderRed_0.2.0_x64-setup.exe`. Download it only from there. (Developers who want to build it themselves: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).)
 
 **2. Start it.** Double-click the file. Windows asks "Do you want to allow this app to make changes to your device?" Click **Yes**. SpiderRed needs this once, to set up its background helper.
 
-**3. If Windows says "Windows protected your PC".** This is expected for now. SpiderRed is new and its installer is not signed yet, so Windows is careful. Click **More info**, then **Run anyway**. We plan to sign the installer before the first public release.
+**3. If Windows says "Windows protected your PC".** This is expected for now. SpiderRed is new and its installer is not signed yet, so Windows is careful. Click **More info**, then **Run anyway**. Do this only for a file you got from the Releases page. We plan to sign the installer as soon as we have a signing certificate.
 
 **4. Follow the setup window.** Click **Next** through the steps. You can keep the suggested folder.
 
@@ -88,6 +88,12 @@ Click **Finish**.
 
 Run the installer again and tick or untick the last box. You can also turn it off in Windows **Settings**, under **Apps**, then **Startup**.
 
+### Updating
+
+SpiderRed looks once a day for a new version. You can also press **Check now** in **Settings**. If there is one, Windows shows a small message and **Settings** says what is new. Nothing is installed until you press **Install**. Windows asks for permission once, as it did the first time. SpiderRed closes while the new version is put in place, then opens again. Your settings, device names and history stay as they are.
+
+To switch the daily look off, turn off **Check for new versions** in **Settings**. **Check now** still works then. You can always update by hand too: download the newer installer from the [Releases page](https://github.com/JakubTuta/SpiderRed/releases) and run it the same way.
+
 ### Removing it
 
 Open Windows **Settings**, then **Apps**, find **SpiderRed** and choose **Uninstall**. This removes the app and the background helper. The uninstaller has a box to delete the information SpiderRed saved (the device names you chose, the list of devices it has seen, and your history). Tick it to remove everything.
@@ -98,7 +104,10 @@ Open Windows **Settings**, then **Apps**, find **SpiderRed** and choose **Uninst
 No. It does not sit in the path of your traffic. If you turn on **Search my network**, it sends a few hundred tiny messages every 5 minutes. You will not notice them. The **Home name server** is the one exception: when it is on, the small "where is this website?" questions of your devices go through this PC. Passing a question on takes a moment, and it is not noticeable. Pages and videos do not go through this PC.
 
 **Is it safe?**
-It mostly reads information Windows already has. If you turn on **Search my network**, it also asks devices at home who they are. It does not break into anything and does not change settings.
+It mostly reads information Windows already has. If you turn on **Search my network**, it also asks devices at home who they are. It does not break into anything and does not change settings. Its design and its limits are written down in [SECURITY.md](SECURITY.md), which also tells you how to report a problem privately.
+
+**Does SpiderRed connect to the internet?**
+Only for one thing, and you can turn it off. Once a day it asks GitHub, where its new versions are published, whether there is one. This is a plain request for a fixed web address. It does not say who you are, which version you use, or anything about your network or devices. GitHub sees, as for any download, that someone at your internet address asked. If you press **Install**, the new installer is downloaded from the same place, and SpiderRed checks that it really comes from the SpiderRed project before it starts it. Everything else SpiderRed shows is read on your own PC and stays there.
 
 **Does installing need administrator permission?**
 Yes, once. SpiderRed installs a small background helper, called "SpiderRed" in the Windows list of services. Installing a helper needs administrator permission. After that, you do not need it to use the app.

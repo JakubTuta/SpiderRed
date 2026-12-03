@@ -77,7 +77,7 @@ Repo, CI, standards, and the thinnest end-to-end slice: Tauri window → React U
 Order is forced by ADR-010: the token comes before anything runs elevated, the service before ETW.
 
 - [x] Local API token (ADR-019): every request carries `Authorization: Bearer`, fetch-based live updates
-- [ ] Backend as a Windows Service (ADR-020): LocalSystem, per-machine installer, desktop connects to it and falls back to an in-process backend. Built; the installer is not yet tried end to end
+- [ ] Backend as a Windows Service (ADR-020): LocalSystem, per-machine installer, desktop connects to it and falls back to an in-process backend. Built; the installer is not yet tried end to end (`bun run smoke:install` and the release workflow do that, M6)
 - [ ] ETW Kernel-Network (ADR-021): bytes per program. `ferrisetw` evaluated and rejected, raw `windows` crate. Built and tested; not yet run elevated against real traffic
 - [x] ETW DNS-Client: domains per program
 - [x] DNS → IP correlation so connections show names, not addresses
@@ -110,8 +110,11 @@ Not yet seen on a real network: the firewall rules (the elevated test `cargo tes
 ### M6: Ship (3–5 weeks)
 
 - [x] Tauri NSIS installer (per-user, desktop icon, optional autostart) built early in M0; M6 extends it to install the service
-- [ ] Updater, signing (Azure Artifact Signing is **not** available to EU individuals: use an OV certificate or a registered organization; EV no longer bypasses SmartScreen), AV submissions
-- [ ] Hardening review, `SECURITY.md`
+- [ ] Updater (ADR-028): built. A daily look and **Check now** in Settings, install only on a click, every installer checked against a public key in the app, a release workflow that makes a draft release with `latest.json`. Not yet tried against a real release: it needs the update key (public key in `apps/desktop/tauri.conf.json`, private key in the GitHub secrets) and two published versions
+- [ ] Code signing: wired through `SPIDERRED_SIGN_COMMAND`, waiting for a certificate (Azure Artifact Signing is **not** available to EU individuals: use an OV certificate or a registered organization; EV no longer bypasses SmartScreen). Releases are unsigned until then
+- [ ] AV submissions: the steps are in `docs/DEVELOPMENT.md` (**Antivirus submissions**). Done for each release, so none yet
+- [ ] First public release: repository public, private vulnerability reporting on, dry run of the release workflow green (it runs `bun run smoke:install` on a clean runner), draft published
+- [x] Hardening review, `SECURITY.md` (ADR-029): the service no longer needs the Visual C++ runtime, the data folder and the service are checked before they are trusted, updates keep autostart, actions are pinned, `bun audit` is part of the check
 
 ### M7: Manage (6+ weeks, in slices)
 

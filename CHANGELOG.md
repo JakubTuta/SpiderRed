@@ -6,6 +6,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+- **SECURITY.md** tells how to report a security problem in private, how SpiderRed is built to stay safe, and what it cannot protect against.
 - **Check for new versions** in Settings, on by default. Once a day SpiderRed asks GitHub whether a newer version exists and, if so, shows one Windows notification. Settings then offers **Install version …**, and **Check now** looks right away. SpiderRed never installs anything without you pressing a button, and checks that an installer is genuine before it starts it. It sends nothing about you or your network, and turning the switch off stops the daily look.
 - A **home name server** (advanced, off by default). It needs the background helper and a change in your router: this PC becomes the place where devices at home ask for website names. SpiderRed passes every question on to the name server this PC already uses, never changes an answer, and counts how often each device asked for which name. If it stops or the PC sleeps, devices use their backup name server. The **Name lookups** page (shown only while it is on) tells which devices ask, which seem to go around it, and what each device looked up. Set it up in Settings with **Set up…**. The counts are history: they follow **Keep history for** and **Delete history** removes them. Nothing is sent to the internet.
 - **Your week** at the top of the Overview. It sums up the last seven days in plain words: how much data this PC used, whether that is more or less than the week before, the programs and websites that used the most, and any new devices. Below it, **Worth a look** lists up to five things that happened or that you can do, each marked News or Tip. Nothing there is a warning. SpiderRed keeps its own words, so no data leaves your PC.
@@ -36,6 +37,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Changed
 
+- The background helper now starts on a PC that does not have the Visual C++ runtime installed. Before, it needed that runtime and could not start without it.
 - The app now checks that the program it is about to talk to really is the SpiderRed background helper before it sends its secret code. If the helper left an old connection file behind and another program took its place, the app ignores it and runs the watching by itself.
 - The background helper no longer trusts a data folder that another Windows user made before it first ran. Such a folder, a link to another place, or a file with that name is moved aside and a new locked folder is made. Updating SpiderRed also keeps your start-with-Windows choice now.
 - **Keep history for** now keeps whole days. One week means the seven days before today and today itself, instead of the last 168 hours.

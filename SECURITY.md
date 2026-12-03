@@ -1,0 +1,97 @@
+# Security
+
+SpiderRed watches a home network and runs a small helper with system rights on your PC. It should be held to a high standard. This page says how to report a problem, how SpiderRed is built to be safe, and where its limits are.
+
+## Reporting a problem
+
+Please report security problems **privately**, not as a public issue.
+
+1. Open <https://github.com/JakubTuta/SpiderRed/security/advisories/new>. This is GitHub's private vulnerability reporting. Only you and the maintainer can see the report.
+2. Say what you found, which version you used, and how to repeat it. A short description is enough. Do not send a real network capture or other people's data.
+3. You get an answer in the same thread. If the problem is real, the fix is released as a new version first, and the report is made public afterwards, with your name if you want it.
+
+SpiderRed has one maintainer and no company behind it. There is no paid bug bounty. A report about security is read before anything else.
+
+If you cannot use GitHub, open a public issue that says only "I have a security problem, how can I tell you privately?" and leave out the details.
+
+## Which versions get fixes
+
+Only the newest release. SpiderRed looks for a new version once a day and offers it in Settings (ADR-028), so older ones should not stay around. Fixes are not made for older versions.
+
+## What counts
+
+In scope:
+
+- The desktop app, the Windows Service (`spiderred-service.exe`), the installer and the update path.
+- Anything that lets another program, another account, a web page or another device on the network read what SpiderRed knows, change its settings, run code through it, or make it write where it should not.
+- Anything that lets a false update be installed.
+
+Not in scope:
+
+- Someone who already has administrator rights on the PC. They can do anything there already.
+- A program that runs as the same Windows user who uses SpiderRed. It can read the local token and everything the app shows. This is a known limit, see below.
+- Weaknesses of the router, the other devices or Windows itself.
+- The warning that Windows SmartScreen shows for an unsigned installer. It is known.
+
+## How SpiderRed is built to be safe
+
+Plain words first. The decisions behind them are in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+**It watches, it does not change.**
+Nothing blocks or changes network traffic. The one feature that sits in the path of other devices is the home name server (ADR-027). It is off by default and relays each lookup unchanged. If it cannot answer, the device gets an error at once and uses its backup, so it fails open.
+
+**It keeps metadata, not content.**
+SpiderRed stores who talked to whom, when and how much. It never stores what was said, and it keeps lookup counts without the time of each one.
+
+**It stays on your PC.**
+The local API listens on `127.0.0.1` only. There is no account, no cloud and no tracking. The one call SpiderRed makes by itself is the daily look for a new version, a plain HTTPS request to this project's GitHub releases that carries no version, no id and nothing about your network (ADR-028). You can turn it off in Settings. Only the app does this, never the background service.
+
+**Only the app can talk to its helper.**
+Every request needs a random 256-bit token that is new at each start (ADR-019). Web pages are turned away by checks on the `Host` and `Origin` headers. The token is never logged and never put in a web address.
+
+**The helper has few rights.**
+The Windows Service runs as the system but keeps only one basic privilege, one that every ordinary program has too (ADR-020). Its folder `C:\ProgramData\SpiderRed` is readable by the system and by administrators only. The one file that other users may read is `endpoint.json`, which holds the port and the token.
+
+**It does not trust a folder or a listener it did not make.**
+The service creates its data folder with the permissions already set. A folder it finds there is used only when it is a real folder, not a link, and owned by the system or an administrator. Anything else is moved aside and replaced. The desktop app sends the token only to the process that is the SpiderRed service (ADR-029).
+
+**Updates are signed.**
+A new version is installed only when you press Install, and only when its signature matches the public key inside the app. The app also refuses an installer that is not from this project's GitHub releases. A GitHub account taken over on its own cannot push an update without the signing key (ADR-028).
+
+**The code is checked.**
+
+- Code with `unsafe` exists only in one place (`crates/winnet/src/ffi/`), every block says why it is sound, and every other crate forbids it.
+- Errors are handled, never `unwrap` outside tests, and Clippy refuses warnings.
+- Every build checks the licenses and the known security advisories of the Rust dependencies (`cargo deny`) and the web dependencies (`bun audit`).
+- The GitHub Actions that build releases are pinned to exact commits.
+- The programs are built with Control Flow Guard. The service links the C runtime statically, so it starts on a PC that lacks the Visual C++ runtime.
+
+## What SpiderRed does not protect against
+
+- **Programs that run as you.** The token and the app's data can be read by anything that runs under your Windows account. Such a program can already read the same facts through Windows (ADR-019).
+- **Other people who sign in to the PC.** `endpoint.json` is readable by every signed-in account, so on a shared PC they can use SpiderRed's local API. On a home PC this is the same household. The data folder itself stays closed to them (ADR-020).
+- **A lost update key.** If the private update key were stolen, an attacker who also controls the download could offer a false update. If it were lost, installed copies could not update and a new version would have to be installed by hand (ADR-028).
+- **An unsigned installer.** Until a code-signing certificate exists, Windows SmartScreen warns about a first install. Download only from <https://github.com/JakubTuta/SpiderRed/releases>. The update signature is separate from this.
+- **A busy local API.** The API has no request time limit and no limit on connections. It listens on `127.0.0.1` only and needs the token, so only a program on this PC that already has the token could use it that way.
+
+## What has not been tried on real hardware
+
+These parts have unit and loopback tests but have not been run end to end on a real home network by the author. Reports from people who try them are welcome:
+
+- The home name server with a real router and real devices, and its Windows Firewall rules.
+- The installer on a clean PC and the first update from one release to the next. A script (`bun run smoke:install`) and the release workflow do the first part. The update path waits for the first two releases.
+
+## The M6 review
+
+Before the first public release the design was read through for what a second account, a web page or a bad download could do. This is what it found, on 2026-12-03.
+
+| Found | Fixed by |
+|---|---|
+| The service needed `VCRUNTIME140.dll`, so on a PC without it the service never started. | Static link of the runtime. Checked in the installer test. |
+| Another user could create `C:\ProgramData\SpiderRed` (or a link in its place) first, and the service, running as the system, would write through it. | The folder is created with permissions in one step and checked before use (ADR-029). |
+| The desktop app trusted any `endpoint.json`, and sent the token to whatever listened on that port. | The app checks that the listener is the service (ADR-029). |
+| An update would have turned off "start with Windows". | The uninstaller step is skipped during an update. |
+| A web dependency (`cn`) was not used. | Removed. |
+| GitHub Actions were pinned by tag, and the release job holds signing secrets. | Pinned by commit. |
+
+Checked and found sound: the token handling (constant-time compare, never logged), the order of the `Host`, `Origin`, CORS and token checks, the loopback-only listener, the content security policy of the window, the single Tauri command, the limits of the home name server, and the privileges of the service.

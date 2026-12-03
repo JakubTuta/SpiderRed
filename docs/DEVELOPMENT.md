@@ -63,7 +63,7 @@ The desktop app shows them with `tauri-plugin-notification`. In `bun run dev` Wi
 
 ## Vendor list
 
-The list of hardware-address makers lives in `crates/core/data/oui.tsv` (IEEE MA-L, ADR-018). To refresh it, run `bun run data:oui` (it downloads from the IEEE, so it needs internet) and commit the file. Do it before a release. The app itself never downloads anything.
+The list of hardware-address makers lives in `crates/core/data/oui.tsv` (IEEE MA-L, ADR-018). To refresh it, run `bun run data:oui` (it downloads from the IEEE, so it needs internet) and commit the file. Do it before a release (see **Releasing**). The app never downloads this list: it is part of the program. The only thing the app fetches by itself is the version check (ADR-028).
 
 ## Service directory
 
@@ -153,7 +153,7 @@ Two tests need the real Windows event system and are skipped by default. Run the
 cargo test -p spiderred-winnet --test etw -- --ignored
 ```
 
-`counts_the_bytes_this_test_moves` needs elevation; `sees_the_name_lookups_this_test_makes` works without it.
+`counts_the_bytes_this_test_moves` needs elevation; `sees_the_name_lookups_this_test_makes` works without it. The release workflow runs these and the firewall test below on a hosted runner, which is an administrator (see **Releasing**).
 
 ## The home name server (DNS sensor)
 
@@ -182,7 +182,98 @@ Counts are saved with the minute flush (`HistoryBuffer::add_lookups`, migration 
 bun run build
 ```
 
-`bun run build` builds `spiderred-service.exe` in release mode first and bundles it as a resource (`apps/desktop/tauri.bundle.conf.json`; the normal config has no resources, so `bun run dev` and the checks do not need the file). The installer is per-machine: it asks for administrator rights, installs and starts the service, and copies the database of an older per-user install over once (`apps/desktop/windows/hooks.nsh`). It is written to `target/release/bundle/nsis/SpiderRed_<version>_x64-setup.exe`. The first build downloads the NSIS tooling. The installer is unsigned, so Windows SmartScreen shows a warning until signing is set up (M6). Do not run `target\debug\spiderred-desktop.exe` directly: debug builds expect the Vite dev server (`bun run dev`).
+`bun run build` (`scripts/build.ts`) builds `spiderred-service.exe` in release mode first and bundles it as a resource (`apps/desktop/tauri.bundle.conf.json`; the normal config has no resources, so `bun run dev` and the checks do not need the file). The installer is per-machine: it asks for administrator rights, installs and starts the service, and copies the database of an older per-user install over once, only when the data folder does not exist yet (`apps/desktop/windows/hooks.nsh`, ADR-029). It is written to `target/release/bundle/nsis/SpiderRed_<version>_x64-setup.exe`. The first build downloads the NSIS tooling. Do not run `target\debug\spiderred-desktop.exe` directly for normal work: debug builds expect the Vite dev server (`bun run dev`).
+
+With no setting at all, `bun run build` makes an **unsigned** installer, and Windows SmartScreen warns when someone runs it. Two optional environment variables switch on what a release needs. Empty values count as not set.
+
+| Variable | Effect |
+|---|---|
+| `SPIDERRED_SIGN_COMMAND` | Code-signs `spiderred-service.exe`, the app and the installer with this command. `%1` stands for the file. See **Signing** |
+| `TAURI_SIGNING_PRIVATE_KEY` (and `_PASSWORD`) | Makes the build write the update signature next to the installer (`*-setup.exe.sig`). See **The update key**. The build stops when `plugins.updater.pubkey` in `tauri.conf.json` is still the placeholder |
+
+The build writes what it adds to `tauri.conf.json` into `target/build-overlay.json`, so secrets never end up in a commit.
+
+### Trying the installer
+
+```powershell
+bun run smoke:install                       # uses target/release/bundle/nsis
+bun run smoke:install --installer <path>
+```
+
+It installs the installer quietly, waits for the service, asks `/api/v1/health` with the token from `endpoint.json` (expects mode `service`, and 401 without the token), checks that the data folder is closed to ordinary users, checks that neither program needs `VCRUNTIME140.dll`, then uninstalls and checks that the service is gone. It **changes this PC** and needs an **elevated** shell. It refuses to run when SpiderRed is already installed, unless you pass `--force` (then it replaces that install and removes it at the end, data included). The release workflow runs it on a clean GitHub runner.
+
+## Releasing
+
+A release is a tag. The workflow (`.github/workflows/release.yml`) builds, tests, installs the result on a clean runner and makes a **draft** release. Nothing is public until you press **Publish release**.
+
+1. Run `bun run data:oui`, look at the diff and commit it. Add the programs and websites you learned about to the service lists if you have time (see **Service directory**).
+2. Raise the version in `[workspace.package]` of `Cargo.toml`. It is the only place: the crates and Tauri take it from there. Run `cargo check` so `Cargo.lock` follows.
+3. In `CHANGELOG.md`, turn the `Unreleased` lines into a section `## [x.y.z] - YYYY-MM-DD` and leave a new empty `Unreleased` above it. The workflow refuses a tag that has no such section, and uses it as the release notes (and as the text the app shows in Settings, so write it for users).
+4. `bun run check` must be green. Commit as `chore: release x.y.z`.
+5. **Dry run.** On GitHub, Actions, Release, **Run workflow** on `main`. It does everything except make a release. Read the log (the installer test must be green) and keep the `release` artifact if you want to look at the files.
+6. Tag and push: `git tag vX.Y.Z` and `git push origin main vX.Y.Z`. A tag with a dash (`v0.3.0-beta.1`) makes a pre-release: the app never offers it, because GitHub's `latest` skips pre-releases.
+7. Open the draft release on GitHub. It must hold the installer, its `.sig` and `latest.json`. Do the **antivirus submissions** below with the installer.
+8. Press **Publish release**. From then on, `releases/latest/download/latest.json` names this version and installed apps will offer it within a day.
+9. The first time, and after any change to the installer: install the previous release on a PC and press **Check now** in Settings. It must offer the new version, install it, and open again with the service running and **Start SpiderRed when I sign in** still set.
+
+The workflow also has a job that runs the tests that need administrator rights (the ETW and DNS-sensor tests marked `#[ignore]`). A hosted runner is an administrator. A red job there does not stop a release, but read it.
+
+## Signing
+
+There are two different signatures. Do not mix them up.
+
+| Signature | Made by | What it is for |
+|---|---|---|
+| **Update signature** (minisign) | The update key, always | The app checks it before it starts an installer it downloaded (ADR-028) |
+| **Code signature** (Authenticode) | A code-signing certificate, when there is one | Windows SmartScreen and antivirus tools use it to decide how much to trust a new file |
+
+Releases are **unsigned** (no code signature) until a certificate is bought. Everything is ready for it. To switch it on, set `SPIDERRED_SIGN_COMMAND` (as a repository secret for the workflow, or in your shell for a local build). No code changes. An example, with `%1` where the file goes (a certificate in your PC's store, found by its thumbprint):
+
+```text
+signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /sha1 <certificate thumbprint> %1
+```
+
+Notes for when you choose (see also the M6 line in `docs/ROADMAP.md`):
+
+- **Which certificate.** An OV certificate, or a registered organization. Azure Artifact Signing is not available to EU individuals, and EV no longer bypasses SmartScreen.
+- **Where the key lives decides where you can sign.** Since 2023 a certificate authority must keep the key of a new code-signing certificate on hardware. You get either a USB token, which works on your own PC only (build and sign there with `bun run build`, then upload the files to the draft release by hand), or a cloud key, which can work from CI. For a cloud key the authority gives you a signing tool or a `signtool` plug-in. Its command goes into `SPIDERRED_SIGN_COMMAND`.
+- A new certificate starts without reputation. SmartScreen may warn for a while even for a signed installer. The warning fades as more people install it. Do not promise otherwise in the README.
+- The command is run once for each of the three files. It must sign the file in place and exit with 0.
+
+## The update key
+
+The app trusts one public key, written in `plugins.updater.pubkey` in `apps/desktop/tauri.conf.json`. Until the real key is there, the file holds the placeholder `REPLACE_WITH_THE_UPDATER_PUBLIC_KEY`, and a build with a private key set stops.
+
+Make the key once, on your own PC:
+
+```powershell
+bun tauri signer generate -w "$env:USERPROFILE\.tauri\spiderred-updater.key"
+```
+
+- Choose a password. It prints the public key and writes it next to the key as `spiderred-updater.key.pub`. Put the text of the **public** key in `plugins.updater.pubkey` and commit it.
+- Add two repository secrets (Settings, Secrets and variables, Actions): `TAURI_SIGNING_PRIVATE_KEY` (the contents of the `.key` file) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. A tag build stops with a clear message when the first one is missing.
+- **Back the key up** in two places that are not this repository (a password manager, an encrypted drive). Never commit it.
+- **If the key is lost,** installed copies can never verify another update. The only way out is a new key, a new public key in a new version, and people downloading that version by hand. **If the key leaks,** do the same at once, delete the old secret, and say so in the release notes.
+
+To try the look for a new version without a release, run a **debug** build with a fake server on this PC (debug builds ignore the daily timer unless told, and may talk to loopback):
+
+```powershell
+$env:SPIDERRED_CHECK_UPDATES = "1"
+$env:SPIDERRED_UPDATE_ENDPOINT = "http://127.0.0.1:47999/latest.json"
+cargo run -p spiderred-desktop
+```
+
+Serve a `latest.json` with a higher version (for example `python -m http.server 47999 --bind 127.0.0.1` in the folder that holds it). The first look comes two minutes after the start and the log says `a newer version of SpiderRed exists`. Pressing **Install** on such a fake fails, as it must: the fake has no valid update signature.
+
+## Antivirus submissions
+
+A program that installs a service and reads network activity looks, to a scanner, like some malware does. Before you publish each release:
+
+1. Upload the installer to <https://www.virustotal.com> and read the list. A few engines flagging a new unsigned file is common. Note which.
+2. Send the installer to Microsoft at <https://www.microsoft.com/en-us/wdsi/filesubmission>, as a software developer, and say what it is: an open-source network monitor, with the link to the repository and to the release. Microsoft Defender is what most users have, and SmartScreen takes its verdict from the same place.
+3. For any other engine that flags it, use that vendor's false-positive form. They want the file, the link to the source and a sentence on what the program does.
+
+Keep a short list of what was sent and the answers in the release's issue or discussion, so the next release can refer to it.
 
 ## Adding a UI component
 
@@ -206,4 +297,4 @@ The CLI may write `from "cn"`; change it to `from "@/lib/utils"` (see CLAUDE.md,
 
 ## CI
 
-GitHub Actions on `windows-latest`. Private repositories are billed 2x for Windows minutes, so CI cancels superseded runs and skips documentation-only changes.
+GitHub Actions on `windows-latest`. Private repositories are billed 2x for Windows minutes, so CI cancels superseded runs and skips documentation-only changes. Every action is pinned to a commit, with its tag in a comment. When you raise one, look up the new commit (`git ls-remote https://github.com/<owner>/<action> <tag>`) and read what changed. `bun run check:web` includes `bun audit --audit-level=high`, so a known serious problem in a web dependency fails the check. The release workflow is described under **Releasing**.

@@ -13,6 +13,7 @@ SpiderRed is a Windows desktop app that shows ordinary people what happens on th
 | `docs/DECISIONS.md` | Why things are the way they are (ADRs) | Developers |
 | `docs/DEVELOPMENT.md` | Setup, commands, troubleshooting | Developers |
 | `CHANGELOG.md` | What changed per release | Everyone |
+| `SECURITY.md` | How to report a problem, the security design and its limits | Everyone |
 | `CLAUDE.md` (this file) | Standards | Developers and AI |
 
 ## 2. Ground rules (never break)
@@ -22,7 +23,7 @@ SpiderRed is a Windows desktop app that shows ordinary people what happens on th
 3. **Own network only.** The app is for networks the user owns or administers.
 4. **Metadata, never payloads.** Store who talked to whom, when, how much. Never packet contents.
 5. **Local only.** No telemetry, no cloud, no accounts.
-6. **No new listener** beyond `127.0.0.1` and **no new outbound network call** without an ADR (ADR-011).
+6. **No new listener** beyond `127.0.0.1` and **no new outbound network call** without an ADR (ADR-011; the one call that exists is the version check of ADR-028).
 7. **OS APIs only.** No packet capture (pktmon, Npcap, WinDivert) without an ADR (ADR-003).
 8. **English only** in UI, docs, code and commits (ADR-004).
 
@@ -43,7 +44,8 @@ Run from the repository root. Use only these; do not invent parallel ways.
 | `bun run check` | Everything CI runs: `check:rust` + `check:web` |
 | `bun run check:rust` | `cargo fmt --check`, clippy (`-D warnings`), tests, `cargo deny check`, generated-types drift check |
 | `bun run check:web` | ESLint, `tsc`, Vitest, production build |
-| `bun run build` | Release build with NSIS installer |
+| `bun run build` | Release build with NSIS installer (`scripts/build.ts`). Signs when `SPIDERRED_SIGN_COMMAND` is set and writes the update signature when `TAURI_SIGNING_PRIVATE_KEY` is set (ADR-028) |
+| `bun run smoke:install` | Installs the built installer on this PC, checks the service, uninstalls. Elevated shell only, changes the PC, run by hand and by the release workflow. Not part of `check` |
 
 **`bun run check` must pass before you say work is done.** If you cannot run it, say so; never claim it passes.
 
