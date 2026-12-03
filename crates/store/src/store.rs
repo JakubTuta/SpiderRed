@@ -11,6 +11,7 @@ use spiderred_core::devices::{Sighting, StoredDetail, StoredDevice, StoredIp};
 use spiderred_core::discovery::{DeviceHint, HintSource};
 use spiderred_core::model::{DeviceId, DeviceName, MacAddress};
 
+use crate::control;
 use crate::error::StoreError;
 use crate::history;
 
@@ -29,6 +30,7 @@ const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0009_dns_sensor.sql")),
     M::up(include_str!("../migrations/0010_lookup_history.sql")),
     M::up(include_str!("../migrations/0011_check_updates.sql")),
+    M::up(include_str!("../migrations/0012_blocking.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 
@@ -279,6 +281,7 @@ impl Store {
             )?;
             history::move_presence(&transaction, keep, other)?;
             history::move_lookups(&transaction, keep, other)?;
+            control::move_rules(&transaction, keep, other)?;
 
             transaction.execute(
                 "UPDATE devices SET user_name = ?2, first_seen_ms = ?3, last_seen_ms = ?4 \

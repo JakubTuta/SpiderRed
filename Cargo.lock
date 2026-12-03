@@ -3720,6 +3720,7 @@ dependencies = [
  "jiff 0.2.46",
  "rusqlite",
  "rusqlite_migration",
+ "serde_json",
  "spiderred-core",
  "thiserror 2.0.21",
 ]

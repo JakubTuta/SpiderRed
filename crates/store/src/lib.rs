@@ -4,9 +4,11 @@
 //! All SQL lives in this crate. Schema changes are append-only files in `migrations/`.
 #![forbid(unsafe_code)]
 
+mod control;
 mod error;
 mod history;
 mod store;
 
+pub use control::{CreateOutcome, PauseState, UndoOutcome, UpdatedRule};
 pub use error::StoreError;
 pub use store::{MergeOutcome, Store};

@@ -12,6 +12,7 @@ publish.workspace = true
 jiff.workspace = true
 rusqlite.workspace = true
 rusqlite_migration.workspace = true
+serde_json.workspace = true
 spiderred-core.workspace = true
 thiserror.workspace = true
 

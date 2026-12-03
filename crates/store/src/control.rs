@@ -1,0 +1,1239 @@
+//! Rules that block, the list of changes and the state of blocking (ADR-030).
+
+use std::collections::HashMap;
+
+use jiff::Timestamp;
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use spiderred_core::api::{
+    Change, CreateRuleRequest, PauseReason, Rule, RuleAction, RuleMode, RuleSubject, RuleTiming,
+    UpdateRuleRequest,
+};
+use spiderred_core::control::changes::{self, RuleSnapshot, UndoAction};
+use spiderred_core::control::limits::MAX_CHANGES;
+use spiderred_core::control::rules::RuleCounts;
+use spiderred_core::model::DeviceId;
+
+use crate::error::StoreError;
+use crate::store::Store;
+
+/// Unclean starts older than this are forgotten.
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+const RULE_COLUMNS: &str = "id, kind, program, device_id, action, mode, timing, until_ms, days, \
+                            start_minute, end_minute, enabled, created_ms";
+
+/// What came of making a rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CreateOutcome {
+    /// The rule exists now, and so does the entry in the list of changes.
+    Created {
+        /// The rule as saved.
+        rule: Box<Rule>,
+        /// The change that can undo it.
+        change_id: i64,
+    },
+    /// The rule is about a device that does not exist, or that was merged into another one.
+    UnknownDevice,
+    /// There is a rule for this program already.
+    ProgramHasRule,
+}
+
+/// What came of changing a rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdatedRule {
+    /// The rule before.
+    pub before: Rule,
+    /// The rule after.
+    pub after: Rule,
+    /// The change that can undo it. `None` when nothing changed.
+    pub change_id: Option<i64>,
+}
+
+/// What came of undoing a change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UndoOutcome {
+    /// It was undone. `text` is what the change said.
+    Undone {
+        /// What the undone change said.
+        text: String,
+    },
+    /// There is no such change.
+    UnknownChange,
+    /// The change is not the newest one that can be undone, or what it did cannot be taken back
+    /// any more (the rule was changed in the meantime).
+    NotUndoable,
+}
+
+/// Blocking is paused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PauseState {
+    /// When the pause ends. `None` means when somebody switches blocking on.
+    pub until: Option<Timestamp>,
+    /// Why it is paused.
+    pub reason: PauseReason,
+}
+
+impl Store {
+    /// Every rule, newest first. `in_effect` is `false`: whether a rule applies now is for the
+    /// caller to work out.
+    pub fn list_rules(&self) -> Result<Vec<Rule>, StoreError> {
+        read_rules(&self.connection(), "ORDER BY id DESC", params![])
+    }
+
+    /// One rule, or `None` when there is no such rule.
+    pub fn rule(&self, id: i64) -> Result<Option<Rule>, StoreError> {
+        Ok(
+            read_rules(&self.connection(), "WHERE id = ?1", params![id])?
+                .into_iter()
+                .next(),
+        )
+    }
+
+    /// How many rules there are.
+    pub fn rule_counts(&self) -> Result<RuleCounts, StoreError> {
+        let (total, programs): (i64, i64) = self.connection().query_row(
+            "SELECT COUNT(*), COUNT(program) FROM rules",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        Ok(RuleCounts {
+            total: usize::try_from(total).unwrap_or(usize::MAX),
+            programs: usize::try_from(programs).unwrap_or(usize::MAX),
+        })
+    }
+
+    /// Makes a rule and writes `text` to the list of changes, in one transaction.
+    pub fn create_rule(
+        &self,
+        request: &CreateRuleRequest,
+        now: Timestamp,
+        text: &str,
+    ) -> Result<CreateOutcome, StoreError> {
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        match &request.subject {
+            RuleSubject::Program { program } => {
+                let taken = transaction
+                    .query_row(
+                        "SELECT 1 FROM rules WHERE kind = 'program' AND program = ?1",
+                        [program],
+                        |_| Ok(()),
+                    )
+                    .optional()?
+                    .is_some();
+                if taken {
+                    return Ok(CreateOutcome::ProgramHasRule);
+                }
+            }
+            RuleSubject::Websites {
+                device_id: Some(device),
+                ..
+            } => {
+                if !device_exists(&transaction, *device)? {
+                    return Ok(CreateOutcome::UnknownDevice);
+                }
+            }
+            RuleSubject::Websites { .. } => {}
+        }
+        let id = insert_rule(
+            &transaction,
+            None,
+            &Fields {
+                subject: &request.subject,
+                action: request.action,
+                mode: request.mode,
+                timing: &request.timing,
+                enabled: true,
+            },
+            now.as_millisecond(),
+        )?;
+        let change_id = add_change(
+            &transaction,
+            now,
+            text,
+            Some(&UndoAction::RemoveRule { id }),
+        )?;
+        let rule = read_rules(&transaction, "WHERE id = ?1", params![id])?
+            .into_iter()
+            .next()
+            .ok_or_else(|| StoreError::Corrupt("a new rule is missing".to_owned()))?;
+        transaction.commit()?;
+        Ok(CreateOutcome::Created {
+            rule: Box::new(rule),
+            change_id,
+        })
+    }
+
+    /// Changes the fields of a rule that `change` has, and writes `text` to the list of changes.
+    /// `Ok(None)` means there is no such rule. When nothing differs, nothing is written.
+    pub fn update_rule(
+        &self,
+        id: i64,
+        change: &UpdateRuleRequest,
+        now: Timestamp,
+        text: &str,
+    ) -> Result<Option<UpdatedRule>, StoreError> {
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        let Some(before) = read_rules(&transaction, "WHERE id = ?1", params![id])?
+            .into_iter()
+            .next()
+        else {
+            return Ok(None);
+        };
+        let mut after = before.clone();
+        if let Some(enabled) = change.enabled {
+            after.enabled = enabled;
+        }
+        if let Some(mode) = change.mode {
+            after.mode = mode;
+        }
+        if let Some(timing) = &change.timing {
+            after.timing = timing.clone();
+        }
+        if after == before {
+            return Ok(Some(UpdatedRule {
+                before,
+                after,
+                change_id: None,
+            }));
+        }
+        write_fields(&transaction, id, after.enabled, after.mode, &after.timing)?;
+        let undo = UndoAction::RestoreFields {
+            id,
+            enabled: before.enabled,
+            mode: before.mode,
+            timing: before.timing.clone(),
+        };
+        let change_id = add_change(&transaction, now, text, Some(&undo))?;
+        transaction.commit()?;
+        Ok(Some(UpdatedRule {
+            before,
+            after,
+            change_id: Some(change_id),
+        }))
+    }
+
+    /// Removes a rule and writes `text` to the list of changes. `Ok(None)` means there is no such
+    /// rule. Answers the rule as it was.
+    pub fn delete_rule(
+        &self,
+        id: i64,
+        now: Timestamp,
+        text: &str,
+    ) -> Result<Option<Rule>, StoreError> {
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        let Some(rule) = read_rules(&transaction, "WHERE id = ?1", params![id])?
+            .into_iter()
+            .next()
+        else {
+            return Ok(None);
+        };
+        transaction.execute("DELETE FROM rules WHERE id = ?1", [id])?;
+        let undo = UndoAction::RestoreRule {
+            rule: RuleSnapshot {
+                id: rule.id,
+                subject: rule.subject.clone(),
+                action: rule.action,
+                mode: rule.mode,
+                timing: rule.timing.clone(),
+                enabled: rule.enabled,
+                created_at: rule.created_at,
+            },
+        };
+        add_change(&transaction, now, text, Some(&undo))?;
+        transaction.commit()?;
+        Ok(Some(rule))
+    }
+
+    /// Writes a change that cannot be undone, for example a pause. Answers its id.
+    pub fn record_change(&self, now: Timestamp, text: &str) -> Result<i64, StoreError> {
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        let id = add_change(&transaction, now, text, None)?;
+        transaction.commit()?;
+        Ok(id)
+    }
+
+    /// The last changes, newest first. The newest one that can be undone says so.
+    pub fn list_changes(&self) -> Result<Vec<Change>, StoreError> {
+        let connection = self.connection();
+        let mut statement = connection.prepare_cached(
+            "SELECT id, at_ms, text, undo IS NOT NULL FROM changes ORDER BY id DESC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, bool>(3)?,
+            ))
+        })?;
+        let mut items = Vec::new();
+        let mut found = false;
+        for row in rows {
+            let (id, at_ms, text, undoable) = row?;
+            let can_undo = undoable && !found;
+            found |= undoable;
+            items.push(Change {
+                id,
+                at: timestamp(at_ms)?,
+                text,
+                can_undo,
+            });
+        }
+        Ok(items)
+    }
+
+    /// The id of the newest change that can be undone.
+    pub fn newest_undoable_change(&self) -> Result<Option<i64>, StoreError> {
+        newest_undoable(&self.connection())
+    }
+
+    /// Takes back the change `id`, which must be the newest one that can be undone, and writes
+    /// that to the list of changes. A change that cannot be taken back any more is marked so
+    /// and the next one becomes the newest.
+    pub fn undo_change(&self, id: i64, now: Timestamp) -> Result<UndoOutcome, StoreError> {
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        let row: Option<(String, Option<String>)> = transaction
+            .query_row(
+                "SELECT text, undo FROM changes WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((text, undo)) = row else {
+            return Ok(UndoOutcome::UnknownChange);
+        };
+        let Some(undo) = undo else {
+            return Ok(UndoOutcome::NotUndoable);
+        };
+        if newest_undoable(&transaction)? != Some(id) {
+            return Ok(UndoOutcome::NotUndoable);
+        }
+        let action: UndoAction = serde_json::from_str(&undo)
+            .map_err(|error| StoreError::Corrupt(format!("an undo is not readable: {error}")))?;
+        let done = apply_undo(&transaction, &action)?;
+        transaction.execute("UPDATE changes SET undo = NULL WHERE id = ?1", [id])?;
+        let outcome = if done {
+            add_change(&transaction, now, &changes::undone(&text), None)?;
+            UndoOutcome::Undone { text }
+        } else {
+            UndoOutcome::NotUndoable
+        };
+        transaction.commit()?;
+        Ok(outcome)
+    }
+
+    /// Whether blocking is paused, and until when. A pause that has run out is still answered:
+    /// the caller decides, because it knows the time.
+    pub fn pause_state(&self) -> Result<Option<PauseState>, StoreError> {
+        let row: (bool, Option<i64>, Option<String>) = self.connection().query_row(
+            "SELECT paused, paused_until_ms, pause_reason FROM blocking_state WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        let (paused, until_ms, reason) = row;
+        if !paused {
+            return Ok(None);
+        }
+        let reason = match reason.as_deref() {
+            Some("crashes") => PauseReason::Crashes,
+            _ => PauseReason::User,
+        };
+        let until = until_ms.map(timestamp).transpose()?;
+        Ok(Some(PauseState { until, reason }))
+    }
+
+    /// Pauses blocking, or with `None` ends the pause.
+    pub fn set_pause(&self, pause: Option<PauseState>) -> Result<(), StoreError> {
+        let (paused, until_ms, reason) = match pause {
+            None => (false, None, None),
+            Some(state) => (
+                true,
+                state.until.map(Timestamp::as_millisecond),
+                Some(match state.reason {
+                    PauseReason::User => "user",
+                    PauseReason::Crashes => "crashes",
+                }),
+            ),
+        };
+        self.connection().execute(
+            "UPDATE blocking_state SET paused = ?1, paused_until_ms = ?2, pause_reason = ?3 \
+             WHERE id = 1",
+            params![paused, until_ms, reason],
+        )?;
+        Ok(())
+    }
+
+    /// Marks that the service is running. Answers the times of the starts that followed a stop
+    /// without warning in the last day, this one included when the last run was not stopped
+    /// cleanly.
+    pub fn begin_run(&self, now: Timestamp) -> Result<Vec<Timestamp>, StoreError> {
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        let was_running: bool = transaction.query_row(
+            "SELECT running FROM blocking_state WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )?;
+        let now_ms = now.as_millisecond();
+        if was_running {
+            transaction.execute(
+                "INSERT OR IGNORE INTO unclean_starts (at_ms) VALUES (?1)",
+                [now_ms],
+            )?;
+        }
+        transaction.execute("UPDATE blocking_state SET running = 1 WHERE id = 1", [])?;
+        transaction.execute(
+            "DELETE FROM unclean_starts WHERE at_ms < ?1",
+            [now_ms.saturating_sub(DAY_MS)],
+        )?;
+        let starts = {
+            let mut statement =
+                transaction.prepare("SELECT at_ms FROM unclean_starts ORDER BY at_ms")?;
+            statement
+                .query_map([], |row| row.get::<_, i64>(0))?
+                .map(|ms| ms.map_err(StoreError::from).and_then(timestamp))
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        transaction.commit()?;
+        Ok(starts)
+    }
+
+    /// Marks that the service stopped on purpose.
+    pub fn end_run(&self) -> Result<(), StoreError> {
+        self.connection()
+            .execute("UPDATE blocking_state SET running = 0 WHERE id = 1", [])?;
+        Ok(())
+    }
+
+    /// Remembers program files, as pairs of program name and path. A pair that is known is left
+    /// as it is.
+    pub fn add_program_paths(
+        &self,
+        paths: &[(String, String)],
+        now: Timestamp,
+    ) -> Result<(), StoreError> {
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        {
+            let mut insert = transaction.prepare_cached(
+                "INSERT OR IGNORE INTO program_paths (name, path, seen_ms) VALUES (?1, ?2, ?3)",
+            )?;
+            for (name, path) in paths {
+                insert.execute(params![name.to_lowercase(), path, now.as_millisecond()])?;
+            }
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Every remembered program file as a pair of program name (lower case) and path, oldest
+    /// first within a name.
+    pub fn program_paths(&self) -> Result<Vec<(String, String)>, StoreError> {
+        let connection = self.connection();
+        let mut statement = connection
+            .prepare_cached("SELECT name, path FROM program_paths ORDER BY name, seen_ms, path")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+}
+
+/// Moves the rules of the device `other` to the device `keep`, when two devices are merged.
+pub(crate) fn move_rules(
+    transaction: &Transaction<'_>,
+    keep: DeviceId,
+    other: DeviceId,
+) -> Result<(), StoreError> {
+    transaction.execute(
+        "UPDATE rules SET device_id = ?1 WHERE device_id = ?2",
+        params![keep.0, other.0],
+    )?;
+    Ok(())
+}
+
+fn newest_undoable(connection: &Connection) -> Result<Option<i64>, StoreError> {
+    Ok(connection
+        .query_row(
+            "SELECT id FROM changes WHERE undo IS NOT NULL ORDER BY id DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// Adds an entry to the list of changes and forgets the ones beyond the last [`MAX_CHANGES`].
+fn add_change(
+    transaction: &Transaction<'_>,
+    now: Timestamp,
+    text: &str,
+    undo: Option<&UndoAction>,
+) -> Result<i64, StoreError> {
+    let undo = undo
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|error| StoreError::Corrupt(format!("an undo cannot be written: {error}")))?;
+    transaction.execute(
+        "INSERT INTO changes (at_ms, text, undo) VALUES (?1, ?2, ?3)",
+        params![now.as_millisecond(), text, undo],
+    )?;
+    let id = transaction.last_insert_rowid();
+    transaction.execute(
+        "DELETE FROM changes WHERE id NOT IN (SELECT id FROM changes ORDER BY id DESC LIMIT ?1)",
+        [i64::try_from(MAX_CHANGES).unwrap_or(i64::MAX)],
+    )?;
+    Ok(id)
+}
+
+/// Does what an undo says. `false` when it cannot be done any more.
+fn apply_undo(transaction: &Transaction<'_>, action: &UndoAction) -> Result<bool, StoreError> {
+    match action {
+        UndoAction::RemoveRule { id } => {
+            // A rule that is gone already is as good as removed.
+            transaction.execute("DELETE FROM rules WHERE id = ?1", [id])?;
+            Ok(true)
+        }
+        UndoAction::RestoreRule { rule } => {
+            if exists(transaction, "SELECT 1 FROM rules WHERE id = ?1", rule.id)? {
+                return Ok(false);
+            }
+            match &rule.subject {
+                RuleSubject::Program { program } => {
+                    let taken = transaction
+                        .query_row(
+                            "SELECT 1 FROM rules WHERE kind = 'program' AND program = ?1",
+                            [program],
+                            |_| Ok(()),
+                        )
+                        .optional()?
+                        .is_some();
+                    if taken {
+                        return Ok(false);
+                    }
+                }
+                RuleSubject::Websites {
+                    device_id: Some(device),
+                    ..
+                } => {
+                    if !device_exists(transaction, *device)? {
+                        return Ok(false);
+                    }
+                }
+                RuleSubject::Websites { .. } => {}
+            }
+            insert_rule(
+                transaction,
+                Some(rule.id),
+                &Fields {
+                    subject: &rule.subject,
+                    action: rule.action,
+                    mode: rule.mode,
+                    timing: &rule.timing,
+                    enabled: rule.enabled,
+                },
+                rule.created_at.as_millisecond(),
+            )?;
+            Ok(true)
+        }
+        UndoAction::RestoreFields {
+            id,
+            enabled,
+            mode,
+            timing,
+        } => {
+            if !exists(transaction, "SELECT 1 FROM rules WHERE id = ?1", *id)? {
+                return Ok(false);
+            }
+            write_fields(transaction, *id, *enabled, *mode, timing)?;
+            Ok(true)
+        }
+    }
+}
+
+fn exists(connection: &Connection, sql: &str, id: i64) -> Result<bool, StoreError> {
+    Ok(connection
+        .query_row(sql, [id], |_| Ok(()))
+        .optional()?
+        .is_some())
+}
+
+fn device_exists(connection: &Connection, id: i64) -> Result<bool, StoreError> {
+    exists(
+        connection,
+        "SELECT 1 FROM devices WHERE id = ?1 AND merged_into IS NULL",
+        id,
+    )
+}
+
+/// What a rule is made of, apart from its id and the time it was made.
+struct Fields<'a> {
+    subject: &'a RuleSubject,
+    action: RuleAction,
+    mode: RuleMode,
+    timing: &'a RuleTiming,
+    enabled: bool,
+}
+
+fn insert_rule(
+    transaction: &Transaction<'_>,
+    id: Option<i64>,
+    fields: &Fields<'_>,
+    created_ms: i64,
+) -> Result<i64, StoreError> {
+    let (kind, program, device_id, names): (&str, Option<&str>, Option<i64>, &[String]) =
+        match fields.subject {
+            RuleSubject::Program { program } => ("program", Some(program), None, &[]),
+            RuleSubject::Websites { names, device_id } => ("websites", None, *device_id, names),
+        };
+    let (timing, until_ms, days, start, end) = timing_columns(fields.timing);
+    transaction.execute(
+        "INSERT INTO rules (id, kind, program, device_id, action, mode, timing, until_ms, days, \
+         start_minute, end_minute, enabled, created_ms) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            id,
+            kind,
+            program,
+            device_id,
+            action_text(fields.action),
+            mode_text(fields.mode),
+            timing,
+            until_ms,
+            days,
+            start,
+            end,
+            fields.enabled,
+            created_ms,
+        ],
+    )?;
+    let id = transaction.last_insert_rowid();
+    let mut insert_name = transaction
+        .prepare_cached("INSERT INTO rule_names (rule_id, position, name) VALUES (?1, ?2, ?3)")?;
+    for (position, name) in names.iter().enumerate() {
+        insert_name.execute(params![id, i64::try_from(position).unwrap_or(0), name])?;
+    }
+    Ok(id)
+}
+
+fn write_fields(
+    transaction: &Transaction<'_>,
+    id: i64,
+    enabled: bool,
+    mode: RuleMode,
+    timing: &RuleTiming,
+) -> Result<(), StoreError> {
+    let (timing, until_ms, days, start, end) = timing_columns(timing);
+    transaction.execute(
+        "UPDATE rules SET enabled = ?2, mode = ?3, timing = ?4, until_ms = ?5, days = ?6, \
+         start_minute = ?7, end_minute = ?8 WHERE id = ?1",
+        params![
+            id,
+            enabled,
+            mode_text(mode),
+            timing,
+            until_ms,
+            days,
+            start,
+            end
+        ],
+    )?;
+    Ok(())
+}
+
+type TimingColumns = (
+    &'static str,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+);
+
+fn timing_columns(timing: &RuleTiming) -> TimingColumns {
+    match timing {
+        RuleTiming::Always => ("always", None, None, None, None),
+        RuleTiming::Until { until } => ("until", Some(until.as_millisecond()), None, None, None),
+        RuleTiming::Weekly {
+            days,
+            start_minute,
+            end_minute,
+        } => (
+            "weekly",
+            None,
+            Some(i64::from(*days)),
+            Some(i64::from(*start_minute)),
+            Some(i64::from(*end_minute)),
+        ),
+    }
+}
+
+const fn action_text(action: RuleAction) -> &'static str {
+    match action {
+        RuleAction::Block => "block",
+        RuleAction::Allow => "allow",
+    }
+}
+
+const fn mode_text(mode: RuleMode) -> &'static str {
+    match mode {
+        RuleMode::Enforce => "enforce",
+        RuleMode::WatchOnly => "watch_only",
+    }
+}
+
+/// A row of `rules`, before the website names are added.
+struct RuleRow {
+    id: i64,
+    kind: String,
+    program: Option<String>,
+    device_id: Option<i64>,
+    action: String,
+    mode: String,
+    timing: String,
+    until_ms: Option<i64>,
+    days: Option<i64>,
+    start_minute: Option<i64>,
+    end_minute: Option<i64>,
+    enabled: bool,
+    created_ms: i64,
+}
+
+fn rule_row(row: &Row<'_>) -> rusqlite::Result<RuleRow> {
+    Ok(RuleRow {
+        id: row.get(0)?,
+        kind: row.get(1)?,
+        program: row.get(2)?,
+        device_id: row.get(3)?,
+        action: row.get(4)?,
+        mode: row.get(5)?,
+        timing: row.get(6)?,
+        until_ms: row.get(7)?,
+        days: row.get(8)?,
+        start_minute: row.get(9)?,
+        end_minute: row.get(10)?,
+        enabled: row.get(11)?,
+        created_ms: row.get(12)?,
+    })
+}
+
+fn read_rules(
+    connection: &Connection,
+    tail: &str,
+    parameters: impl rusqlite::Params,
+) -> Result<Vec<Rule>, StoreError> {
+    let rows = {
+        let mut statement =
+            connection.prepare_cached(&format!("SELECT {RULE_COLUMNS} FROM rules {tail}"))?;
+        statement
+            .query_map(parameters, rule_row)?
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    let mut names: HashMap<i64, Vec<String>> = HashMap::new();
+    if rows.iter().any(|row| row.kind == "websites") {
+        let mut statement = connection
+            .prepare_cached("SELECT rule_id, name FROM rule_names ORDER BY rule_id, position")?;
+        for pair in statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get(1)?)))? {
+            let (id, name) = pair?;
+            names.entry(id).or_default().push(name);
+        }
+    }
+    rows.into_iter()
+        .map(|row| {
+            let names = names.remove(&row.id).unwrap_or_default();
+            rule_from_row(&row, names)
+        })
+        .collect()
+}
+
+fn rule_from_row(row: &RuleRow, names: Vec<String>) -> Result<Rule, StoreError> {
+    let corrupt = |what: &str| StoreError::Corrupt(format!("rule {}: {what}", row.id));
+    let subject = match row.kind.as_str() {
+        "program" => RuleSubject::Program {
+            program: row.program.clone().ok_or_else(|| corrupt("no program"))?,
+        },
+        "websites" => RuleSubject::Websites {
+            names,
+            device_id: row.device_id,
+        },
+        _ => return Err(corrupt("unknown kind")),
+    };
+    let action = match row.action.as_str() {
+        "block" => RuleAction::Block,
+        "allow" => RuleAction::Allow,
+        _ => return Err(corrupt("unknown action")),
+    };
+    let mode = match row.mode.as_str() {
+        "enforce" => RuleMode::Enforce,
+        "watch_only" => RuleMode::WatchOnly,
+        _ => return Err(corrupt("unknown mode")),
+    };
+    let minute = |value: Option<i64>| {
+        value
+            .and_then(|value| u16::try_from(value).ok())
+            .ok_or_else(|| corrupt("bad time of day"))
+    };
+    let timing = match row.timing.as_str() {
+        "always" => RuleTiming::Always,
+        "until" => RuleTiming::Until {
+            until: timestamp(row.until_ms.ok_or_else(|| corrupt("no end"))?)?,
+        },
+        "weekly" => RuleTiming::Weekly {
+            days: row
+                .days
+                .and_then(|days| u8::try_from(days).ok())
+                .ok_or_else(|| corrupt("bad days"))?,
+            start_minute: minute(row.start_minute)?,
+            end_minute: minute(row.end_minute)?,
+        },
+        _ => return Err(corrupt("unknown timing")),
+    };
+    Ok(Rule {
+        id: row.id,
+        subject,
+        action,
+        mode,
+        timing,
+        enabled: row.enabled,
+        in_effect: false,
+        created_at: timestamp(row.created_ms)?,
+    })
+}
+
+fn timestamp(ms: i64) -> Result<Timestamp, StoreError> {
+    Timestamp::from_millisecond(ms).map_err(|_| StoreError::Corrupt(format!("{ms} is not a time")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spiderred_core::devices::Sighting;
+    use spiderred_core::model::MacAddress;
+
+    fn ts(ms: i64) -> Timestamp {
+        Timestamp::from_millisecond(ms).unwrap()
+    }
+
+    fn program(name: &str) -> CreateRuleRequest {
+        CreateRuleRequest {
+            subject: RuleSubject::Program {
+                program: name.to_owned(),
+            },
+            action: RuleAction::Block,
+            mode: RuleMode::Enforce,
+            timing: RuleTiming::Always,
+        }
+    }
+
+    fn websites(names: &[&str], device_id: Option<i64>) -> CreateRuleRequest {
+        CreateRuleRequest {
+            subject: RuleSubject::Websites {
+                names: names.iter().map(|name| (*name).to_owned()).collect(),
+                device_id,
+            },
+            action: RuleAction::Block,
+            mode: RuleMode::WatchOnly,
+            timing: RuleTiming::Weekly {
+                days: 0b001_1111,
+                start_minute: 22 * 60,
+                end_minute: 7 * 60,
+            },
+        }
+    }
+
+    fn created(outcome: CreateOutcome) -> (Rule, i64) {
+        match outcome {
+            CreateOutcome::Created { rule, change_id } => (*rule, change_id),
+            other => panic!("expected a rule, got {other:?}"),
+        }
+    }
+
+    const PHONE: MacAddress = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x01]);
+    const PHONE_B: MacAddress = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x02]);
+
+    fn store_with_two_phones() -> Store {
+        let store = Store::open_in_memory().unwrap();
+        let seen = |mac| Sighting {
+            mac,
+            ips: vec![],
+            confirmed: true,
+            is_this_pc: false,
+        };
+        store
+            .record_sightings(&[seen(PHONE), seen(PHONE_B)], ts(1_000))
+            .unwrap();
+        store
+    }
+
+    #[test]
+    fn saves_a_rule_about_a_program_and_reads_it_back() {
+        let store = Store::open_in_memory().unwrap();
+        let (rule, change_id) = created(
+            store
+                .create_rule(&program("chrome"), ts(5_000), "Blocked chrome.")
+                .unwrap(),
+        );
+        assert_eq!(rule.subject, program("chrome").subject);
+        assert!(rule.enabled && !rule.in_effect);
+        assert_eq!(rule.created_at, ts(5_000));
+        assert_eq!(store.rule(rule.id).unwrap(), Some(rule.clone()));
+        assert_eq!(store.list_rules().unwrap(), vec![rule]);
+        assert_eq!(store.newest_undoable_change().unwrap(), Some(change_id));
+        assert_eq!(
+            store.rule_counts().unwrap(),
+            RuleCounts {
+                total: 1,
+                programs: 1
+            }
+        );
+    }
+
+    #[test]
+    fn saves_a_rule_about_websites_with_its_names_in_order() {
+        let store = store_with_two_phones();
+        let request = websites(&["b.com", "a.com", "c.net"], Some(2));
+        let (rule, _) = created(store.create_rule(&request, ts(5_000), "Watching.").unwrap());
+        assert_eq!(rule.subject, request.subject);
+        assert_eq!(rule.timing, request.timing);
+        assert_eq!(rule.mode, RuleMode::WatchOnly);
+        assert_eq!(store.rule_counts().unwrap().programs, 0);
+    }
+
+    #[test]
+    fn refuses_a_second_rule_for_a_program_and_a_rule_for_an_unknown_device() {
+        let store = Store::open_in_memory().unwrap();
+        created(store.create_rule(&program("chrome"), ts(1), "a").unwrap());
+        assert_eq!(
+            store.create_rule(&program("chrome"), ts(2), "b").unwrap(),
+            CreateOutcome::ProgramHasRule
+        );
+        assert_eq!(
+            store
+                .create_rule(&websites(&["a.com"], Some(99)), ts(3), "c")
+                .unwrap(),
+            CreateOutcome::UnknownDevice
+        );
+        assert_eq!(
+            store.list_changes().unwrap().len(),
+            1,
+            "nothing else was written"
+        );
+    }
+
+    #[test]
+    fn changes_only_what_the_patch_names_and_writes_nothing_when_nothing_differs() {
+        let store = Store::open_in_memory().unwrap();
+        let (rule, _) = created(store.create_rule(&program("chrome"), ts(1), "a").unwrap());
+        let patch = UpdateRuleRequest {
+            mode: Some(RuleMode::WatchOnly),
+            ..UpdateRuleRequest::default()
+        };
+        let updated = store
+            .update_rule(rule.id, &patch, ts(2), "watching")
+            .unwrap()
+            .unwrap();
+        assert_eq!(updated.before.mode, RuleMode::Enforce);
+        assert_eq!(updated.after.mode, RuleMode::WatchOnly);
+        assert!(updated.after.enabled);
+        assert!(updated.change_id.is_some());
+
+        let again = store
+            .update_rule(rule.id, &patch, ts(3), "watching")
+            .unwrap()
+            .unwrap();
+        assert_eq!(again.change_id, None);
+        assert_eq!(store.list_changes().unwrap().len(), 2);
+        assert!(store.update_rule(99, &patch, ts(4), "x").unwrap().is_none());
+    }
+
+    #[test]
+    fn undoes_a_new_rule_by_removing_it() {
+        let store = Store::open_in_memory().unwrap();
+        let (rule, change_id) = created(
+            store
+                .create_rule(&program("chrome"), ts(1), "Blocked chrome.")
+                .unwrap(),
+        );
+        assert_eq!(
+            store.undo_change(change_id, ts(2)).unwrap(),
+            UndoOutcome::Undone {
+                text: "Blocked chrome.".to_owned()
+            }
+        );
+        assert!(store.rule(rule.id).unwrap().is_none());
+        let list = store.list_changes().unwrap();
+        assert_eq!(list[0].text, "Undid: Blocked chrome.");
+        assert!(!list[0].can_undo && !list[1].can_undo);
+    }
+
+    #[test]
+    fn undoes_a_removed_rule_by_making_it_again_with_the_same_id_and_names() {
+        let store = store_with_two_phones();
+        let (rule, _) = created(
+            store
+                .create_rule(&websites(&["a.com", "b.com"], Some(2)), ts(1), "made")
+                .unwrap(),
+        );
+        store
+            .delete_rule(rule.id, ts(2), "Removed.")
+            .unwrap()
+            .unwrap();
+        assert!(store.rule(rule.id).unwrap().is_none());
+        let id = store.newest_undoable_change().unwrap().unwrap();
+        assert!(matches!(
+            store.undo_change(id, ts(3)).unwrap(),
+            UndoOutcome::Undone { .. }
+        ));
+        assert_eq!(store.rule(rule.id).unwrap(), Some(rule));
+    }
+
+    #[test]
+    fn undoes_an_edit_by_putting_the_old_values_back() {
+        let store = Store::open_in_memory().unwrap();
+        let (rule, _) = created(
+            store
+                .create_rule(&program("chrome"), ts(1), "made")
+                .unwrap(),
+        );
+        let patch = UpdateRuleRequest {
+            enabled: Some(false),
+            mode: Some(RuleMode::WatchOnly),
+            timing: Some(RuleTiming::Until { until: ts(9_000) }),
+        };
+        let updated = store
+            .update_rule(rule.id, &patch, ts(2), "edited")
+            .unwrap()
+            .unwrap();
+        store
+            .undo_change(updated.change_id.unwrap(), ts(3))
+            .unwrap();
+        assert_eq!(store.rule(rule.id).unwrap(), Some(rule));
+    }
+
+    #[test]
+    fn undoes_only_the_newest_change_that_can_be_undone() {
+        let store = Store::open_in_memory().unwrap();
+        let (_, first) = created(store.create_rule(&program("a"), ts(1), "first").unwrap());
+        let (_, second) = created(store.create_rule(&program("b"), ts(2), "second").unwrap());
+        store
+            .record_change(ts(3), "Paused blocking for 1 hour.")
+            .unwrap();
+        assert_eq!(
+            store.undo_change(first, ts(4)).unwrap(),
+            UndoOutcome::NotUndoable
+        );
+        assert_eq!(
+            store.undo_change(99, ts(4)).unwrap(),
+            UndoOutcome::UnknownChange
+        );
+        let list = store.list_changes().unwrap();
+        assert_eq!(list.iter().filter(|change| change.can_undo).count(), 1);
+        assert!(
+            list.iter()
+                .find(|change| change.id == second)
+                .unwrap()
+                .can_undo
+        );
+        assert!(matches!(
+            store.undo_change(second, ts(5)).unwrap(),
+            UndoOutcome::Undone { .. }
+        ));
+        // Now the first one is the newest that can be undone.
+        assert_eq!(store.newest_undoable_change().unwrap(), Some(first));
+    }
+
+    #[test]
+    fn gives_up_on_an_undo_that_no_longer_fits() {
+        let store = Store::open_in_memory().unwrap();
+        let (rule, _) = created(
+            store
+                .create_rule(&program("chrome"), ts(1), "made")
+                .unwrap(),
+        );
+        store.delete_rule(rule.id, ts(2), "removed").unwrap();
+        // The program gets a new rule, so the old one cannot come back.
+        created(
+            store
+                .create_rule(&program("chrome"), ts(3), "again")
+                .unwrap(),
+        );
+        let removal = store.list_changes().unwrap()[1].id;
+        // The newest one that can be undone is "again": take that back first.
+        assert_eq!(
+            store.undo_change(removal, ts(4)).unwrap(),
+            UndoOutcome::NotUndoable
+        );
+        let newest = store.newest_undoable_change().unwrap().unwrap();
+        store.undo_change(newest, ts(5)).unwrap();
+        // The removal can come back now that the program is free.
+        let removal = store.newest_undoable_change().unwrap().unwrap();
+        assert!(matches!(
+            store.undo_change(removal, ts(6)).unwrap(),
+            UndoOutcome::Undone { .. }
+        ));
+    }
+
+    #[test]
+    fn marks_an_undo_as_gone_when_it_cannot_be_done() {
+        let store = Store::open_in_memory().unwrap();
+        let (rule, _) = created(
+            store
+                .create_rule(&program("chrome"), ts(1), "made")
+                .unwrap(),
+        );
+        store.delete_rule(rule.id, ts(2), "removed").unwrap();
+        // Another rule takes the program, made outside the list of changes.
+        store
+            .connection()
+            .execute(
+                "INSERT INTO rules (kind, program, action, mode, timing, created_ms) \
+                 VALUES ('program', 'chrome', 'block', 'enforce', 'always', 0)",
+                [],
+            )
+            .unwrap();
+        let removal = store.newest_undoable_change().unwrap().unwrap();
+        assert_eq!(
+            store.undo_change(removal, ts(3)).unwrap(),
+            UndoOutcome::NotUndoable
+        );
+        // It is not offered again, and the one before it is the newest now.
+        let list = store.list_changes().unwrap();
+        assert!(
+            list.iter()
+                .find(|change| change.id == removal)
+                .is_some_and(|c| !c.can_undo)
+        );
+    }
+
+    #[test]
+    fn keeps_the_last_fifty_changes() {
+        let store = Store::open_in_memory().unwrap();
+        for n in 0..60 {
+            store.record_change(ts(n), &format!("change {n}")).unwrap();
+        }
+        let list = store.list_changes().unwrap();
+        assert_eq!(list.len(), MAX_CHANGES);
+        assert_eq!(list[0].text, "change 59");
+        assert_eq!(list[MAX_CHANGES - 1].text, "change 10");
+    }
+
+    #[test]
+    fn remembers_a_pause_across_a_restart() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.pause_state().unwrap(), None);
+        let pause = PauseState {
+            until: Some(ts(60_000)),
+            reason: PauseReason::User,
+        };
+        store.set_pause(Some(pause)).unwrap();
+        assert_eq!(store.pause_state().unwrap(), Some(pause));
+        let until_resumed = PauseState {
+            until: None,
+            reason: PauseReason::Crashes,
+        };
+        store.set_pause(Some(until_resumed)).unwrap();
+        assert_eq!(store.pause_state().unwrap(), Some(until_resumed));
+        store.set_pause(None).unwrap();
+        assert_eq!(store.pause_state().unwrap(), None);
+    }
+
+    #[test]
+    fn notices_a_start_after_a_stop_without_warning() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(
+            store.begin_run(ts(1_000)).unwrap().is_empty(),
+            "the first start"
+        );
+        store.end_run().unwrap();
+        assert!(
+            store.begin_run(ts(2_000)).unwrap().is_empty(),
+            "after a clean stop"
+        );
+        // Not stopped: the next start finds the mark.
+        assert_eq!(store.begin_run(ts(3_000)).unwrap(), vec![ts(3_000)]);
+        assert_eq!(
+            store.begin_run(ts(4_000)).unwrap(),
+            vec![ts(3_000), ts(4_000)]
+        );
+        // A clean stop does not forget them, but a day later they are forgotten.
+        store.end_run().unwrap();
+        assert_eq!(store.begin_run(ts(5_000)).unwrap().len(), 2);
+        store.end_run().unwrap();
+        assert!(store.begin_run(ts(5_000 + DAY_MS)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn remembers_program_files_once_under_a_lower_case_name() {
+        let store = Store::open_in_memory().unwrap();
+        let pair = |name: &str, path: &str| (name.to_owned(), path.to_owned());
+        store
+            .add_program_paths(
+                &[
+                    pair("Chrome", r"C:\a\chrome.exe"),
+                    pair("chrome", r"D:\b\chrome.exe"),
+                ],
+                ts(1),
+            )
+            .unwrap();
+        store
+            .add_program_paths(&[pair("chrome", r"C:\a\chrome.exe")], ts(2))
+            .unwrap();
+        assert_eq!(
+            store.program_paths().unwrap(),
+            vec![
+                pair("chrome", r"C:\a\chrome.exe"),
+                pair("chrome", r"D:\b\chrome.exe")
+            ]
+        );
+    }
+
+    #[test]
+    fn moves_the_rules_of_a_device_that_is_merged_into_another() {
+        let store = store_with_two_phones();
+        let (rule, _) = created(
+            store
+                .create_rule(&websites(&["a.com"], Some(2)), ts(1), "made")
+                .unwrap(),
+        );
+        let (other, _) = created(
+            store
+                .create_rule(&websites(&["b.com"], Some(1)), ts(2), "made")
+                .unwrap(),
+        );
+        store.merge_devices(DeviceId(1), DeviceId(2)).unwrap();
+        let moved = store.rule(rule.id).unwrap().unwrap();
+        assert!(matches!(
+            moved.subject,
+            RuleSubject::Websites {
+                device_id: Some(1),
+                ..
+            }
+        ));
+        assert_eq!(
+            store.rule(other.id).unwrap().unwrap().subject,
+            other.subject
+        );
+    }
+
+    #[test]
+    fn rejects_a_row_that_breaks_the_rules_of_the_table() {
+        let store = Store::open_in_memory().unwrap();
+        let insert = |sql: &str| store.connection().execute(sql, []);
+        // A program rule with no program.
+        assert!(
+            insert("INSERT INTO rules (kind, action, mode, timing, created_ms) VALUES ('program', 'block', 'enforce', 'always', 0)")
+                .is_err()
+        );
+        // A weekly rule with no days.
+        assert!(
+            insert("INSERT INTO rules (kind, action, mode, timing, created_ms) VALUES ('websites', 'block', 'enforce', 'weekly', 0)")
+                .is_err()
+        );
+        // An allow rule for a program.
+        assert!(
+            insert("INSERT INTO rules (kind, program, action, mode, timing, created_ms) VALUES ('program', 'x', 'allow', 'enforce', 'always', 0)")
+                .is_err()
+        );
+    }
+}
