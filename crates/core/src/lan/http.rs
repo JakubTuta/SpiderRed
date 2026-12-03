@@ -130,6 +130,48 @@ pub fn authorized_get_request(url: &HttpUrl, token: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+/// A request with a JSON body and `Authorization: Bearer <token>`, for the backend's own API on
+/// this PC (ADR-019). `method` is one of the words the API uses; the token is cleaned as in
+/// [`authorized_get_request`].
+pub fn authorized_json_request(
+    method: JsonMethod,
+    url: &HttpUrl,
+    token: &str,
+    json: &str,
+) -> Vec<u8> {
+    let token: String = token.chars().filter(char::is_ascii_graphic).collect();
+    format!(
+        "{method} {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUser-Agent: SpiderRed\r\n\
+         Authorization: Bearer {token}\r\nAccept: application/json\r\n\
+         Content-Type: application/json\r\nContent-Length: {length}\r\n\
+         Connection: close\r\n\r\n{json}",
+        method = method.as_str(),
+        path = url.path,
+        host = url.host,
+        port = url.port,
+        length = json.len(),
+    )
+    .into_bytes()
+}
+
+/// The request words [`authorized_json_request`] can send.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JsonMethod {
+    /// Make something.
+    Post,
+    /// Change some fields of something.
+    Patch,
+}
+
+impl JsonMethod {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Post => "POST",
+            Self::Patch => "PATCH",
+        }
+    }
+}
+
 /// A `POST` request with a SOAP body, as UPnP control calls use.
 pub fn soap_request(url: &HttpUrl, soap_action: &str, body: &str) -> Vec<u8> {
     format!(
@@ -252,6 +294,32 @@ mod tests {
         let text = String::from_utf8(sneaky).unwrap();
         assert!(text.contains("Bearer abcX-Evil:1\r\n"), "{text}");
         assert!(!text.contains("\r\nX-Evil"), "{text}");
+    }
+
+    #[test]
+    fn sends_a_json_body_with_its_length_and_the_token() {
+        let target = url("http://127.0.0.1:47821/api/v1/blocking");
+        let body = r#"{"pause":"oneHour"}"#;
+        let bytes = authorized_json_request(JsonMethod::Patch, &target, "abc\r\nX-Evil: 1", body);
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(
+            text.starts_with("PATCH /api/v1/blocking HTTP/1.1\r\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\r\nAuthorization: Bearer abcX-Evil:1\r\n"),
+            "{text}"
+        );
+        assert!(!text.contains("\r\nX-Evil"), "{text}");
+        assert!(
+            text.contains("\r\nContent-Type: application/json\r\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("\r\nContent-Length: {}\r\n", body.len())),
+            "{text}"
+        );
+        assert!(text.ends_with(&format!("\r\n\r\n{body}")), "{text}");
     }
 
     #[test]

@@ -10,6 +10,7 @@
 
 mod alerts;
 mod backend;
+mod blocking;
 mod connect;
 mod tray;
 mod updates;

@@ -4,7 +4,9 @@ use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use spiderred_core::lan::http::{HttpUrl, Response, authorized_get_request, parse_response};
+use spiderred_core::lan::http::{
+    HttpUrl, JsonMethod, Response, authorized_get_request, authorized_json_request, parse_response,
+};
 use spiderred_server::{ApiToken, ENDPOINT_FILE, Endpoint};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -84,12 +86,36 @@ fn is_the_service(listeners: &[u32], service: Option<u32>) -> bool {
 
 /// Asks the backend for `path`. `None` when it does not answer in time or answers nonsense.
 pub(crate) async fn get(connection: &Connection, path: &str, wait: Duration) -> Option<Response> {
-    let url = HttpUrl {
+    let url = local_url(connection, path);
+    let request = authorized_get_request(&url, connection.token.as_str());
+    exchange(&url, request, wait).await
+}
+
+/// Sends `json` to `path` with `method`. `None` when the backend does not answer in time or
+/// answers nonsense. The token goes only to the loopback address, in one request of ours: no
+/// HTTP library, no proxy settings.
+pub(crate) async fn send(
+    connection: &Connection,
+    method: JsonMethod,
+    path: &str,
+    json: &str,
+    wait: Duration,
+) -> Option<Response> {
+    let url = local_url(connection, path);
+    let request = authorized_json_request(method, &url, connection.token.as_str(), json);
+    exchange(&url, request, wait).await
+}
+
+fn local_url(connection: &Connection, path: &str) -> HttpUrl {
+    HttpUrl {
         host: Ipv4Addr::LOCALHOST,
         port: connection.port,
         path: path.to_owned(),
-    };
-    let request = authorized_get_request(&url, connection.token.as_str());
+    }
+}
+
+/// Sends one request and reads the answer to the end of the connection.
+async fn exchange(url: &HttpUrl, request: Vec<u8>, wait: Duration) -> Option<Response> {
     tokio::time::timeout(wait, async {
         let mut stream = TcpStream::connect(url.address()).await.ok()?;
         stream.write_all(&request).await.ok()?;
@@ -164,6 +190,23 @@ mod tests {
             .unwrap();
         assert_eq!(answer.status, 200);
         assert_eq!(answer.text(), r#"{"items":[]}"#);
+        shutdown.cancel();
+    }
+
+    #[tokio::test]
+    async fn changes_something_with_a_json_body() {
+        let (connection, shutdown) = server().await;
+        let answer = send(
+            &connection,
+            JsonMethod::Patch,
+            "/api/v1/blocking",
+            r#"{"pause":"oneHour"}"#,
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
+        // The in-process backend cannot block, and says so. The body arrived and was understood.
+        assert_eq!(answer.status, 422, "{}", answer.text());
         shutdown.cancel();
     }
 
