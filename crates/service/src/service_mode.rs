@@ -133,7 +133,7 @@ async fn serve(data_dir: &Path, stop: StopSignal) -> anyhow::Result<()> {
 /// A service has no console, so everything it says goes to `logs\service.log`.
 fn start_logging(data_dir: &Path) -> anyhow::Result<()> {
     let logs = data_dir.join("logs");
-    std::fs::create_dir_all(&logs).context("could not make the log folder")?;
+    create_private_folder(&logs).context("could not prepare the log folder")?;
     let file = open_log(&logs.join("service.log"))?;
     // A second start in the same process (tests) finds a logger already set. That is fine.
     let _ = tracing_subscriber::fmt()

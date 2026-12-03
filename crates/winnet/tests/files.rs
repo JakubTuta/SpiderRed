@@ -10,11 +10,15 @@
     reason = "test helpers may panic on failure"
 )]
 
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use spiderred_winnet::files::{Readers, create_private_folder, write_file};
+
+/// `FILE_ATTRIBUTE_REPARSE_POINT`: set on junctions and symbolic links.
+const REPARSE_POINT: u32 = 0x400;
 
 /// A new empty folder for one test, removed at the end.
 struct TempFolder(PathBuf);
@@ -130,4 +134,60 @@ fn writes_a_file_that_only_administrators_may_read() {
     assert!(text.starts_with("D:P"), "{text}");
     assert!(!text.contains(";;;IU)"), "{text}");
     assert_eq!(entries(&text), 2, "{text}");
+}
+
+/// Makes `link` a junction to `target`. Works without administrator rights.
+fn make_junction(link: &Path, target: &Path) {
+    let status = Command::new("cmd")
+        .arg("/C")
+        .arg("mklink")
+        .arg("/J")
+        .arg(link)
+        .arg(target)
+        .output()
+        .expect("cmd runs");
+    assert!(status.status.success(), "mklink failed");
+}
+
+#[test]
+fn replaces_a_junction_without_touching_what_it_points_at() {
+    let parent = TempFolder::new("junction");
+    let target = parent.0.join("elsewhere");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("keep.txt"), b"keep").unwrap();
+    let before = sddl(&target);
+    let folder = parent.0.join("data");
+    make_junction(&folder, &target);
+
+    create_private_folder(&folder).unwrap();
+
+    // The junction is gone and a real, locked folder stands in its place ...
+    let text = sddl(&folder);
+    assert!(text.starts_with("D:P"), "{text}");
+    assert_eq!(entries(&text), 2, "{text}");
+    let attributes = std::fs::symlink_metadata(&folder)
+        .unwrap()
+        .file_attributes();
+    assert_eq!(attributes & REPARSE_POINT, 0, "still a link");
+    // ... and the place it pointed at is exactly as it was.
+    assert_eq!(std::fs::read(target.join("keep.txt")).unwrap(), b"keep");
+    assert_eq!(sddl(&target), before);
+}
+
+#[test]
+fn moves_a_file_in_the_way_aside() {
+    let parent = TempFolder::new("in-the-way");
+    let folder = parent.0.join("data");
+    std::fs::write(&folder, b"not a folder").unwrap();
+
+    create_private_folder(&folder).unwrap();
+
+    assert!(folder.is_dir());
+    let aside: Vec<_> = std::fs::read_dir(&parent.0)
+        .unwrap()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().contains(".untrusted-"))
+        .collect();
+    assert_eq!(aside.len(), 1);
+    assert_eq!(std::fs::read(aside[0].path()).unwrap(), b"not a folder");
 }

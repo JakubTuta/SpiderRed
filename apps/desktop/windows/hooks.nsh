@@ -62,12 +62,22 @@ Var SpiderRedAutostartBox
 
 !macro NSIS_HOOK_POSTINSTALL
   ; Earlier versions kept the device names in the user's own folder. Copy that database to the
-  ; service's folder once, and only if the service has none yet.
-  ${IfNot} ${FileExists} "${SPIDERRED_DATA_DIR}\spiderred.db"
+  ; service's folder once. Only when that folder is not there yet: every user may make a folder
+  ; in %ProgramData%, so one that already exists could belong to someone else. (The service
+  ; checks that again each time it starts.) The folder is closed to everyone but the system and
+  ; the administrators before anything is put into it. *S-1-5-18 is the system and *S-1-5-32-544
+  ; the administrators, which works on every language of Windows.
+  ${IfNot} ${FileExists} "${SPIDERRED_DATA_DIR}"
   ${AndIf} ${FileExists} "$LOCALAPPDATA\${BUNDLEID}\spiderred.db"
     DetailPrint "Copying your device names to the SpiderRed service"
     CreateDirectory "${SPIDERRED_DATA_DIR}"
-    CopyFiles /SILENT "$LOCALAPPDATA\${BUNDLEID}\spiderred.db" "${SPIDERRED_DATA_DIR}\spiderred.db"
+    nsExec::ExecToLog 'icacls "${SPIDERRED_DATA_DIR}" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F'
+    Pop $0
+    ${If} $0 == 0
+      CopyFiles /SILENT "$LOCALAPPDATA\${BUNDLEID}\spiderred.db" "${SPIDERRED_DATA_DIR}\spiderred.db"
+    ${Else}
+      DetailPrint "The data folder could not be closed to other users, so the device names were not copied"
+    ${EndIf}
   ${EndIf}
 
   DetailPrint "Installing the SpiderRed service"
@@ -80,7 +90,11 @@ Var SpiderRedAutostartBox
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-  DeleteRegValue HKCU "${SPIDERRED_RUN_KEY}" "SpiderRed"
+  ; An update keeps the start-with-Windows choice: a quiet update never shows the last page,
+  ; so nothing would put the entry back.
+  ${If} $UpdateMode <> 1
+    DeleteRegValue HKCU "${SPIDERRED_RUN_KEY}" "SpiderRed"
+  ${EndIf}
 
   ; An update only stops the service. The new installer starts it again.
   ${If} ${FileExists} "${SPIDERRED_SERVICE_EXE}"
