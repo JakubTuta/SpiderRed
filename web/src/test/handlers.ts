@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw'
 
+import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { Connection } from '@/api/generated/Connection'
 import type { ConnectionAbout } from '@/api/generated/ConnectionAbout'
 import type { Device } from '@/api/generated/Device'
@@ -16,6 +17,7 @@ import type { NetworkSummary } from '@/api/generated/NetworkSummary'
 import type { Problem } from '@/api/generated/Problem'
 import type { Settings } from '@/api/generated/Settings'
 import type { TrafficList } from '@/api/generated/TrafficList'
+import type { UpdateBlockingRequest } from '@/api/generated/UpdateBlockingRequest'
 import type { UpdateSettingsRequest } from '@/api/generated/UpdateSettingsRequest'
 import type { UsageBucket } from '@/api/generated/UsageBucket'
 import type { UsageHistory } from '@/api/generated/UsageHistory'
@@ -281,6 +283,18 @@ function noWords(): ConnectionAbout {
   return { programs: {}, websites: {} }
 }
 
+/** Blocking as the service reports it to an administrator: on, nothing paused. */
+export function initialBlocking(): BlockingStatus {
+  return {
+    state: 'on',
+    canChange: true,
+    pausedUntil: null,
+    pauseReason: null,
+    blockedPrograms: 0,
+    lastChangeId: null,
+  }
+}
+
 /** Mutable state behind the fake API, so a rename shows up in the next list request. */
 export const fake = {
   network: connectedNetwork,
@@ -293,6 +307,7 @@ export const fake = {
   history: initialHistory(),
   insights: initialInsights(),
   lookups: initialLookups(),
+  blocking: initialBlocking(),
 }
 
 /** The fake server-sent event stream: lets a test push events and see what the app sent. */
@@ -329,6 +344,7 @@ export function resetFake(): void {
   fake.history = initialHistory()
   fake.insights = initialInsights()
   fake.lookups = initialLookups()
+  fake.blocking = initialBlocking()
   endEventStreams()
   eventStream.authorizations = []
 }
@@ -423,6 +439,29 @@ export const handlers = [
     const deletions = fake.history.deletions + 1
     fake.history = { ...initialHistory(), deletions }
     return new HttpResponse(null, { status: 204 })
+  }),
+  http.get(api('/api/v1/blocking'), () => HttpResponse.json(fake.blocking)),
+  http.patch(api('/api/v1/blocking'), async ({ request }) => {
+    const change = (await request.json()) as UpdateBlockingRequest
+    if (fake.blocking.state === 'needsService') {
+      return problem(422, 'Blocking only works while the SpiderRed background helper runs.')
+    }
+    if (!fake.blocking.canChange) {
+      return problem(403, 'Only a Windows administrator can change what SpiderRed blocks.')
+    }
+    const minutes = { fifteenMinutes: 15, oneHour: 60 } as const
+    if (change.pause === 'resume') {
+      fake.blocking = { ...fake.blocking, state: 'on', pausedUntil: null, pauseReason: null }
+    } else if (change.pause) {
+      const length = change.pause === 'untilResumed' ? null : minutes[change.pause]
+      fake.blocking = {
+        ...fake.blocking,
+        state: 'paused',
+        pausedUntil: length === null ? null : new Date(Date.now() + length * 60_000).toISOString(),
+        pauseReason: 'user',
+      }
+    }
+    return HttpResponse.json(fake.blocking)
   }),
   http.get(api('/api/v1/settings'), () => HttpResponse.json(fake.settings)),
   http.patch(api('/api/v1/settings'), async ({ request }) => {

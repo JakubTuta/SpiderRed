@@ -55,6 +55,8 @@ pub struct ServerConfig {
     pub dns_upstream_port: u16,
     /// Pass lookups on to this address instead of the name servers of the PC. For tests.
     pub dns_upstream_host: Option<Ipv4Addr>,
+    /// How often the rules are looked at to see which of them apply now (ADR-030).
+    pub blocking_interval: Duration,
     /// The time zone whose midnight starts a day of history.
     pub time_zone: TimeZone,
     /// The time history is booked at.
@@ -85,6 +87,7 @@ impl ServerConfig {
             dns_upstream_timeout: Duration::from_millis(1500),
             dns_upstream_port: 53,
             dns_upstream_host: None,
+            blocking_interval: Duration::from_secs(2),
             time_zone: TimeZone::try_system().unwrap_or(TimeZone::UTC),
             clock: Clock::system(),
         }

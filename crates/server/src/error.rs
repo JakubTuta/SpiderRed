@@ -80,6 +80,26 @@ impl ApiError {
         )
     }
 
+    /// Blocking needs the background helper, and this backend is not it (ADR-030).
+    pub(crate) fn blocking_needs_service() -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:spiderred:problem:needs-service",
+            "The background helper is needed",
+            "Blocking only works while the SpiderRed background helper runs. Install SpiderRed with its installer to use it.",
+        )
+    }
+
+    /// Only a Windows administrator may change what is blocked (ADR-030).
+    pub(crate) fn needs_admin() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "urn:spiderred:problem:needs-admin",
+            "An administrator is needed",
+            "Only a Windows administrator can change what SpiderRed blocks. Sign in with an administrator account, or ask one to do it.",
+        )
+    }
+
     /// A setting was given a value that is not one of its choices.
     pub(crate) fn invalid_setting(detail: &str) -> Self {
         Self::new(

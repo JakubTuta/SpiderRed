@@ -18,6 +18,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use crate::alert_log::AlertLog;
 use crate::announcer::Announcer;
 use crate::auth::{ApiToken, require_token};
+use crate::blocking::Blocker;
 use crate::config::{ServerConfig, ServerError};
 use crate::digest::DigestSender;
 use crate::dns_sensor::DnsSensor;
@@ -46,6 +47,7 @@ pub struct App {
     keeper: HistoryKeeper,
     digest: DigestSender,
     dns: DnsSensor,
+    blocker: Blocker,
     alerts: broadcast::Sender<NewDeviceAlert>,
     shutdown: CancellationToken,
 }
@@ -79,6 +81,14 @@ impl App {
             alert_log.clone(),
             &config,
         );
+        let (blocker, blocking) = Blocker::launch(
+            Arc::clone(&source),
+            Arc::clone(&store),
+            events.clone(),
+            alert_log.clone(),
+            &config,
+        )
+        .await;
         let state = AppState {
             live: live_rx.clone(),
             events: events.clone(),
@@ -93,6 +103,9 @@ impl App {
             alerts: alert_log.clone(),
             mode: config.mode,
             dns_status,
+            source: Arc::clone(&source),
+            local_addr,
+            blocking,
         };
         let router = build_router(
             state,
@@ -101,33 +114,22 @@ impl App {
             config.api_token.clone(),
         );
 
-        let (wan_tx, wan_rx) = watch::channel(None);
-        let traffic = HomeTrafficPoller::new(
-            Arc::clone(&source),
-            settings.subscribe(),
-            wan_rx,
-            discovery_tx.clone(),
-            &config,
-        );
-        let sweeper = Sweeper::new(
-            Arc::clone(&source),
-            settings.subscribe(),
-            discovery_tx,
-            wan_tx,
-            &config,
-        );
-        let keeper = HistoryKeeper::new(
-            Arc::clone(&store),
-            settings.subscribe(),
-            events.clone(),
-            &config,
-        );
-        let digest = DigestSender::new(
-            Arc::clone(&store),
-            settings.subscribe(),
+        let Helpers {
+            traffic,
+            sweeper,
+            keeper,
+            digest,
+        } = Helpers::new(
+            &Context {
+                source: &source,
+                store: &store,
+                settings: &settings,
+                events: &events,
+                alerts: &alert_log,
+                config: &config,
+            },
             live_rx,
-            alert_log.clone(),
-            &config,
+            discovery_tx,
         );
         let (alerts, _) = broadcast::channel::<NewDeviceAlert>(ALERT_BACKLOG);
         let announcer = Announcer::new(settings.subscribe(), alerts.clone(), alert_log);
@@ -154,6 +156,7 @@ impl App {
             keeper,
             digest,
             dns,
+            blocker,
             alerts,
             shutdown,
         })
@@ -221,6 +224,12 @@ impl App {
         self.dns.count_lookup(client, name);
     }
 
+    /// Looks at the rules and the pause once, and makes what is blocked match them. For tests:
+    /// the real server does this in the background.
+    pub async fn blocking_now(&mut self) {
+        self.blocker.tick().await;
+    }
+
     /// Serves until the shutdown token is cancelled, then stops the monitor and the sweeper.
     pub async fn serve(self, listener: TcpListener) -> Result<(), ServerError> {
         let Self {
@@ -231,6 +240,7 @@ impl App {
             keeper,
             digest,
             dns,
+            blocker,
             alerts: _,
             shutdown,
         } = self;
@@ -240,10 +250,15 @@ impl App {
         let keeper_task = tokio::spawn(keeper.run(shutdown.clone()));
         let digest_task = tokio::spawn(digest.run(shutdown.clone()));
         let dns_task = tokio::spawn(dns.run(shutdown.clone()));
+        let blocker_task = tokio::spawn(blocker.run(shutdown.clone()));
 
-        let result = axum::serve(listener, router)
-            .with_graceful_shutdown(shutdown.clone().cancelled_owned())
-            .await;
+        // The address each request came from is how the service finds out who sent it (ADR-030).
+        let result = axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(shutdown.clone().cancelled_owned())
+        .await;
 
         // Whatever ended the server, stop the background tasks too.
         shutdown.cancel();
@@ -253,7 +268,70 @@ impl App {
         let _ = keeper_task.await;
         let _ = digest_task.await;
         let _ = dns_task.await;
+        let _ = blocker_task.await;
         result.map_err(ServerError::from)
+    }
+}
+
+/// What the helper tasks are made from.
+struct Context<'a> {
+    source: &'a Arc<dyn NetSource>,
+    store: &'a Arc<Store>,
+    settings: &'a Arc<watch::Sender<Settings>>,
+    events: &'a broadcast::Sender<Resource>,
+    alerts: &'a AlertLog,
+    config: &'a ServerConfig,
+}
+
+/// The tasks that read the router's counters, search the network, trim the history and send the
+/// weekly summary.
+struct Helpers {
+    traffic: HomeTrafficPoller,
+    sweeper: Sweeper,
+    keeper: HistoryKeeper,
+    digest: DigestSender,
+}
+
+impl Helpers {
+    fn new(
+        context: &Context<'_>,
+        live: watch::Receiver<Arc<LiveState>>,
+        discovery: mpsc::Sender<crate::sweeper::DiscoveryUpdate>,
+    ) -> Self {
+        let (wan_tx, wan_rx) = watch::channel(None);
+        let traffic = HomeTrafficPoller::new(
+            Arc::clone(context.source),
+            context.settings.subscribe(),
+            wan_rx,
+            discovery.clone(),
+            context.config,
+        );
+        let sweeper = Sweeper::new(
+            Arc::clone(context.source),
+            context.settings.subscribe(),
+            discovery,
+            wan_tx,
+            context.config,
+        );
+        let keeper = HistoryKeeper::new(
+            Arc::clone(context.store),
+            context.settings.subscribe(),
+            context.events.clone(),
+            context.config,
+        );
+        let digest = DigestSender::new(
+            Arc::clone(context.store),
+            context.settings.subscribe(),
+            live,
+            context.alerts.clone(),
+            context.config,
+        );
+        Self {
+            traffic,
+            sweeper,
+            keeper,
+            digest,
+        }
     }
 }
 

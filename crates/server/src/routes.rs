@@ -22,6 +22,7 @@ use spiderred_store::MergeOutcome;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
+use crate::blocking_routes;
 use crate::error::{ApiError, ApiJson};
 use crate::history_routes;
 use crate::insight_routes;
@@ -43,6 +44,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/settings", get(settings).patch(update_settings))
         .route("/api/v1/lookups", get(lookups))
         .route("/api/v1/events", get(events))
+        .merge(blocking_routes::router())
         .merge(history_routes::router())
         .merge(insight_routes::router())
         .fallback(not_found)

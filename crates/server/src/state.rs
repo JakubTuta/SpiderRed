@@ -1,14 +1,18 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use std::net::SocketAddr;
+
 use jiff::tz::TimeZone;
 use spiderred_core::api::{BackendMode, DnsSensorStatus, Settings};
 use spiderred_core::live::{LiveState, Resource};
+use spiderred_core::net_source::NetSource;
 use spiderred_store::Store;
 use tokio::sync::{Notify, broadcast, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::alert_log::AlertLog;
+use crate::blocking::BlockingHandle;
 use crate::clock::Clock;
 
 /// Shared state handed to every request handler.
@@ -40,4 +44,10 @@ pub(crate) struct AppState {
     pub mode: BackendMode,
     /// How the DNS sensor is doing (ADR-027).
     pub dns_status: watch::Receiver<DnsSensorStatus>,
+    /// The operating system, to find out who sent a request (ADR-030).
+    pub source: Arc<dyn NetSource>,
+    /// The address this server listens on: the far end of every request.
+    pub local_addr: SocketAddr,
+    /// How blocking is doing, and how to wake the task that applies the rules (ADR-030).
+    pub blocking: BlockingHandle,
 }
