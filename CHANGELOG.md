@@ -35,6 +35,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Changed
 
+- The app now checks that the program it is about to talk to really is the SpiderRed background helper before it sends its secret code. If the helper left an old connection file behind and another program took its place, the app ignores it and runs the watching by itself.
 - The background helper no longer trusts a data folder that another Windows user made before it first ran. Such a folder, a link to another place, or a file with that name is moved aside and a new locked folder is made. Updating SpiderRed also keeps your start-with-Windows choice now.
 - **Keep history for** now keeps whole days. One week means the seven days before today and today itself, instead of the last 168 hours.
 - Website names now stay on this PC as part of the history, together with how much data each used. Before, they were kept in memory for an hour only. SpiderRed never saves the address of a website, and never what was sent or received. **Delete history** in Settings removes the names.

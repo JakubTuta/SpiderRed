@@ -2,10 +2,12 @@
 
 use std::error::Error as _;
 use std::ffi::OsString;
+use std::net::IpAddr;
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use spiderred_core::net_source::TcpState;
 use windows_service::service::{
     ServiceAccess, ServiceAction, ServiceActionType, ServiceErrorControl, ServiceFailureActions,
     ServiceFailureResetPeriod, ServiceInfo, ServiceStartType, ServiceState, ServiceType,
@@ -213,6 +215,47 @@ pub fn stop() -> Result<(), ServiceError> {
     }
 }
 
+/// The process id of the running service, or `None` when it is not installed or not running.
+/// Any signed-in user may ask.
+pub fn process_id() -> Result<Option<u32>, ServiceError> {
+    let Some(service) = open(ServiceAccess::QUERY_STATUS)? else {
+        return Ok(None);
+    };
+    let status = service
+        .query_status()
+        .map_err(|error| ServiceError::failed("asking for the service's state", &error))?;
+    // A stopped service has no process: Windows reports 0 for it.
+    Ok(status.process_id.filter(|id| *id != 0))
+}
+
+/// The ids of the processes that listen on `port` of this PC's own address (`127.0.0.1`) or on
+/// every address. Empty when nothing listens or the table cannot be read.
+///
+/// The desktop app uses this to check that the program behind `endpoint.json` is the service
+/// and not something else that took the port.
+#[must_use]
+pub fn loopback_listener_pids(port: u16) -> Vec<u32> {
+    let connections = match crate::ffi::tcp::list() {
+        Ok(connections) => connections,
+        Err(error) => {
+            tracing::debug!(%error, "could not read the list of listening programs");
+            return Vec::new();
+        }
+    };
+    let mut pids: Vec<u32> = connections
+        .iter()
+        .filter(|row| row.state == TcpState::Listen && row.local_port == port)
+        .filter(|row| match row.local_ip {
+            IpAddr::V4(address) => address.is_loopback() || address.is_unspecified(),
+            IpAddr::V6(address) => address.is_unspecified(),
+        })
+        .map(|row| row.pid)
+        .collect();
+    pids.sort_unstable();
+    pids.dedup();
+    pids
+}
+
 /// Stops the service and removes it. Does nothing when it is not installed.
 pub fn uninstall() -> Result<(), ServiceError> {
     stop()?;
@@ -259,6 +302,21 @@ mod tests {
         signal.trigger();
         waiter.join().unwrap();
         assert!(signal.is_stopped());
+    }
+
+    #[test]
+    fn finds_this_process_as_the_listener_of_its_own_port() {
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert_eq!(loopback_listener_pids(port), vec![std::process::id()]);
+        drop(listener);
+        assert!(loopback_listener_pids(port).is_empty());
+    }
+
+    #[test]
+    fn can_ask_for_the_process_of_the_service_without_rights() {
+        // Whether the service is installed on this PC is not known here, only that asking works.
+        assert!(process_id().is_ok());
     }
 
     #[test]

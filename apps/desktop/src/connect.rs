@@ -45,13 +45,41 @@ fn service_endpoint_path() -> Option<PathBuf> {
 }
 
 /// The backend service, if it is installed and answering.
+///
+/// `endpoint.json` says where to connect and gives the token. The token is only sent after the
+/// program that listens on that port is shown to be the service itself: a file left behind by a
+/// crashed service, and a port that another program took since, must never receive it.
 pub(crate) async fn find_service() -> Option<Connection> {
     let text = tokio::fs::read_to_string(service_endpoint_path()?)
         .await
         .ok()?;
     let connection = Connection::from(Endpoint::from_json(&text).ok()?);
+    if !listener_is_the_service(connection.port).await {
+        tracing::warn!("endpoint.json does not lead to the SpiderRed service, so it is not used");
+        return None;
+    }
     let answer = get(&connection, "/api/v1/health", HEALTH_TIMEOUT).await?;
     (answer.status == 200).then_some(connection)
+}
+
+/// Whether the program that listens on `port` is the running `SpiderRed` service.
+async fn listener_is_the_service(port: u16) -> bool {
+    // These are Windows calls, so they stay off the async threads.
+    tokio::task::spawn_blocking(move || {
+        let service = spiderred_winnet::service::process_id().ok().flatten();
+        let listeners = spiderred_winnet::service::loopback_listener_pids(port);
+        is_the_service(&listeners, service)
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// The listeners of a port are the service when there is at least one, and every one of them
+/// is the service's own process. Anything else, including a port nobody listens on yet, is not.
+fn is_the_service(listeners: &[u32], service: Option<u32>) -> bool {
+    service.is_some_and(|service| {
+        !listeners.is_empty() && listeners.iter().all(|listener| *listener == service)
+    })
 }
 
 /// Asks the backend for `path`. `None` when it does not answer in time or answers nonsense.
@@ -108,6 +136,24 @@ mod tests {
             token,
         };
         (connection, shutdown)
+    }
+
+    #[test]
+    fn accepts_a_port_that_only_the_service_listens_on() {
+        assert!(is_the_service(&[4120], Some(4120)));
+    }
+
+    #[test]
+    fn refuses_a_port_that_another_program_listens_on() {
+        assert!(!is_the_service(&[9001], Some(4120)));
+        assert!(!is_the_service(&[4120, 9001], Some(4120)));
+    }
+
+    #[test]
+    fn refuses_when_nothing_listens_or_the_service_is_not_running() {
+        assert!(!is_the_service(&[], Some(4120)));
+        assert!(!is_the_service(&[4120], None));
+        assert!(!is_the_service(&[], None));
     }
 
     #[tokio::test]
