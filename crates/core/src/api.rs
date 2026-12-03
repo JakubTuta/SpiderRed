@@ -1226,6 +1226,33 @@ pub struct UpdateRuleRequest {
     pub timing: Option<RuleTiming>,
 }
 
+/// The query of `GET /api/v1/rules/preview`: a program, or website names and maybe a device.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RulePreviewQuery {
+    /// The program, as in [`RuleSubject::Program`].
+    pub program: Option<String>,
+    /// Website names separated by commas, as in [`RuleSubject::Websites`].
+    pub names: Option<String>,
+    /// The device the websites are for.
+    pub device_id: Option<i64>,
+}
+
+/// Answer of `GET /api/v1/rules/preview`: what a rule would have touched in the last 7 days,
+/// from the history SpiderRed already has (ADR-030).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RulePreview {
+    /// Bytes the program moved. `None` for a rule about websites.
+    pub bytes_last_week: Option<u64>,
+    /// How often devices asked for the names. `None` for a rule about a program, and `None`
+    /// when the home name server was not listening during that week, so SpiderRed cannot say.
+    pub lookups_last_week: Option<u64>,
+    /// On how many of those days it moved data, or was asked for.
+    pub days_seen: u32,
+}
+
 /// What blocking is doing (ADR-030).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

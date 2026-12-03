@@ -99,6 +99,11 @@ pub fn removed(label: &str) -> String {
     format!("Removed the rule for {label}.")
 }
 
+/// The words for a rule that was edited in more than one way at once.
+pub fn edited(label: &str) -> String {
+    format!("Changed the rule for {label}.")
+}
+
 /// The words for a rule that was switched on or off.
 pub fn switched(enabled: bool, label: &str) -> String {
     if enabled {
@@ -216,6 +221,7 @@ mod tests {
                 "a-long-program-name and 7 more for the Living Room TV",
             ),
             removed("chrome"),
+            edited("chrome"),
             switched(true, "chrome"),
             switched(false, "chrome"),
             mode_set(RuleMode::Enforce, "chrome"),

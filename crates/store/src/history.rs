@@ -13,6 +13,24 @@ use spiderred_core::program_files::ProgramFileRow;
 use crate::error::StoreError;
 use crate::store::Store;
 
+/// What one program moved over a stretch of time (the preview of a rule, ADR-030).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ProgramActivity {
+    /// Bytes sent and received.
+    pub bytes: u64,
+    /// On how many days it moved any.
+    pub days: u32,
+}
+
+/// How often websites were asked for over a stretch of time (the preview of a rule, ADR-030).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LookupActivity {
+    /// The number of lookups.
+    pub lookups: u64,
+    /// On how many days there were any.
+    pub days: u32,
+}
+
 /// A day in milliseconds. Trimming deletes this much of the oldest history at a time.
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
@@ -256,6 +274,61 @@ impl Store {
             });
         }
         Ok(usage)
+    }
+
+    /// What the program `program` moved from `from_ms` to `to_ms`, read from the day buckets,
+    /// and on how many days that was. The name is compared without regard to case.
+    pub fn program_activity(
+        &self,
+        program: &str,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<ProgramActivity, StoreError> {
+        let connection = self.connection();
+        let (bytes, days): (i64, i64) = connection.query_row(
+            "SELECT COALESCE(SUM(h.received_bytes + h.sent_bytes), 0), COUNT(DISTINCT h.bucket_ms) FROM name_history h JOIN history_names n ON n.id = h.name_id WHERE h.resolution = 'day' AND n.kind = 'program' AND lower(n.name) = lower(?1) AND h.bucket_ms BETWEEN ?2 AND ?3 AND h.received_bytes + h.sent_bytes > 0",
+            params![program, from_ms, to_ms],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        Ok(ProgramActivity {
+            bytes: to_u64(bytes),
+            days: u32::try_from(days).unwrap_or(u32::MAX),
+        })
+    }
+
+    /// How often devices asked for the websites `names` (each name covers the names below it)
+    /// from `from_ms` to `to_ms`, read from the day buckets, and on how many days that was.
+    /// `device` limits it to one device.
+    pub fn lookup_activity(
+        &self,
+        names: &[String],
+        device: Option<DeviceId>,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<LookupActivity, StoreError> {
+        let connection = self.connection();
+        let mut statement = connection.prepare_cached(
+            "SELECT h.bucket_ms, h.device_id, SUM(h.lookups) FROM lookup_history h JOIN history_names n ON n.id = h.name_id WHERE h.resolution = 'day' AND h.bucket_ms BETWEEN ?1 AND ?2 AND (?3 IS NULL OR h.device_id = ?3) AND (n.name = ?4 OR substr(n.name, -(length(?4) + 1)) = '.' || ?4) GROUP BY h.bucket_ms, h.device_id",
+        )?;
+        let mut lookups: u64 = 0;
+        let mut days = std::collections::BTreeSet::new();
+        // A name that sits below two of the names is counted for each, so the names of one rule
+        // must not overlap. A rule is cleaned up that way before it is saved.
+        for name in names {
+            let rows = statement.query_map(
+                params![from_ms, to_ms, device.map(|device| device.0), name],
+                |row| Ok((row.get::<_, i64>(0)?, to_u64(row.get(2)?))),
+            )?;
+            for row in rows {
+                let (bucket, count) = row?;
+                lookups = lookups.saturating_add(count);
+                days.insert(bucket);
+            }
+        }
+        Ok(LookupActivity {
+            lookups,
+            days: u32::try_from(days.len()).unwrap_or(u32::MAX),
+        })
     }
 
     /// The `limit` programs or websites that used the most data from `from_ms` to `to_ms`,
@@ -1104,6 +1177,86 @@ mod tests {
             ..HistoryBatch::default()
         };
         assert!(store.record_history(&batch).is_err());
+    }
+
+    #[test]
+    fn sums_what_a_program_moved_and_counts_the_days_it_did() {
+        let store = store_with_two_phones();
+        for minute in [
+            "2026-12-02T10:05:10Z",
+            "2026-12-02T18:40:10Z",
+            "2026-12-04T09:00:10Z",
+        ] {
+            store
+                .record_history(&batch_of(
+                    minute,
+                    &[
+                        pc_use("Chrome", Some("example.com"), 1_000),
+                        pc_use("steam", None, 77),
+                    ],
+                    &[],
+                ))
+                .unwrap();
+        }
+        let from = day_start();
+        let to = from + 7 * DAY_MS;
+        let chrome = store.program_activity("chrome", from, to).unwrap();
+        assert_eq!(chrome.days, 2);
+        assert!(chrome.bytes >= 3_000, "{}", chrome.bytes);
+        assert_eq!(store.program_activity("nothing", from, to).unwrap().days, 0);
+        // Outside the stretch there is nothing.
+        let later = store
+            .program_activity("chrome", from + 5 * DAY_MS, to)
+            .unwrap();
+        assert_eq!(later, ProgramActivity::default());
+    }
+
+    #[test]
+    fn counts_the_lookups_of_a_website_and_of_what_is_below_it() {
+        let store = store_with_two_phones();
+        let (phone, tv) = (DeviceId(1), DeviceId(2));
+        store
+            .record_history(&lookups_batch(
+                "2026-12-02T10:05:10Z",
+                9,
+                &[
+                    (phone, "ads.example.com", 3),
+                    (phone, "example.com", 2),
+                    (tv, "cdn.ads.example.com", 4),
+                    (tv, "notexample.com", 9),
+                ],
+            ))
+            .unwrap();
+        let (from, to) = (day_start(), day_start() + DAY_MS);
+        let names = |text: &[&str]| text.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+
+        let all = store
+            .lookup_activity(&names(&["example.com"]), None, from, to)
+            .unwrap();
+        assert_eq!(
+            all,
+            LookupActivity {
+                lookups: 9,
+                days: 1
+            }
+        );
+        let tv_only = store
+            .lookup_activity(&names(&["ads.example.com"]), Some(tv), from, to)
+            .unwrap();
+        assert_eq!(tv_only.lookups, 4);
+        let two = store
+            .lookup_activity(
+                &names(&["ads.example.com", "notexample.com"]),
+                None,
+                from,
+                to,
+            )
+            .unwrap();
+        assert_eq!(two.lookups, 3 + 4 + 9);
+        let none = store
+            .lookup_activity(&names(&["example.org"]), None, from, to)
+            .unwrap();
+        assert_eq!(none, LookupActivity::default());
     }
 
     #[test]

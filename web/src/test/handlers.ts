@@ -1,8 +1,10 @@
 import { http, HttpResponse } from 'msw'
 
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
+import type { Change } from '@/api/generated/Change'
 import type { Connection } from '@/api/generated/Connection'
 import type { ConnectionAbout } from '@/api/generated/ConnectionAbout'
+import type { CreateRuleRequest } from '@/api/generated/CreateRuleRequest'
 import type { Device } from '@/api/generated/Device'
 import type { DeviceLookupList } from '@/api/generated/DeviceLookupList'
 import type { DevicePresenceList } from '@/api/generated/DevicePresenceList'
@@ -15,9 +17,12 @@ import type { NamedLookupList } from '@/api/generated/NamedLookupList'
 import type { NamedUsageList } from '@/api/generated/NamedUsageList'
 import type { NetworkSummary } from '@/api/generated/NetworkSummary'
 import type { Problem } from '@/api/generated/Problem'
+import type { Rule } from '@/api/generated/Rule'
+import type { RulePreview } from '@/api/generated/RulePreview'
 import type { Settings } from '@/api/generated/Settings'
 import type { TrafficList } from '@/api/generated/TrafficList'
 import type { UpdateBlockingRequest } from '@/api/generated/UpdateBlockingRequest'
+import type { UpdateRuleRequest } from '@/api/generated/UpdateRuleRequest'
 import type { UpdateSettingsRequest } from '@/api/generated/UpdateSettingsRequest'
 import type { UsageBucket } from '@/api/generated/UsageBucket'
 import type { UsageHistory } from '@/api/generated/UsageHistory'
@@ -295,6 +300,30 @@ export function initialBlocking(): BlockingStatus {
   }
 }
 
+/** What the fake service keeps about rules: the rules, the changes, and the next ids. */
+export interface FakeRules {
+  rules: Rule[]
+  /** Newest first, like the service lists them. */
+  changes: Change[]
+  /** The rule a change made, so an undo can take it back. */
+  undo: Record<number, { kind: 'remove' | 'restore'; rule: Rule }>
+  nextRuleId: number
+  nextChangeId: number
+  /** What a preview says for everything. */
+  preview: RulePreview
+}
+
+export function initialRules(): FakeRules {
+  return {
+    rules: [],
+    changes: [],
+    undo: {},
+    nextRuleId: 1,
+    nextChangeId: 1,
+    preview: { bytesLastWeek: 1_500_000, lookupsLastWeek: null, daysSeen: 3 },
+  }
+}
+
 /** Mutable state behind the fake API, so a rename shows up in the next list request. */
 export const fake = {
   network: connectedNetwork,
@@ -308,6 +337,7 @@ export const fake = {
   insights: initialInsights(),
   lookups: initialLookups(),
   blocking: initialBlocking(),
+  rules: initialRules(),
 }
 
 /** The fake server-sent event stream: lets a test push events and see what the app sent. */
@@ -345,16 +375,50 @@ export function resetFake(): void {
   fake.insights = initialInsights()
   fake.lookups = initialLookups()
   fake.blocking = initialBlocking()
+  fake.rules = initialRules()
   endEventStreams()
   eventStream.authorizations = []
 }
 
-export function problem(status: number, detail: string): Response {
-  const body: Problem = { type: 'about:blank', title: 'Problem', status, detail }
+export function problem(status: number, detail: string, type = 'about:blank'): Response {
+  const body: Problem = { type, title: 'Problem', status, detail }
   return HttpResponse.json(body, {
     status,
     headers: { 'Content-Type': 'application/problem+json' },
   })
+}
+
+/** Programs the fake service refuses to block, like the real one. */
+const protectedPrograms = ['svchost', 'lsass', 'msmpeng']
+
+/** The answer for a change that this caller may not make, or nothing when it is allowed. */
+function refuseControl(): Response | null {
+  if (fake.blocking.state === 'needsService') {
+    return problem(
+      422,
+      'Blocking only works while the SpiderRed background helper runs.',
+      'urn:spiderred:problem:needs-service',
+    )
+  }
+  if (!fake.blocking.canChange) {
+    return problem(
+      403,
+      'Only a Windows administrator can change what SpiderRed blocks.',
+      'urn:spiderred:problem:needs-admin',
+    )
+  }
+  return null
+}
+
+/** Writes a change to the fake list, newest first. Only the newest one can be undone. */
+function recordChange(text: string, undo: { kind: 'remove' | 'restore'; rule: Rule }): number {
+  const id = fake.rules.nextChangeId++
+  fake.rules.changes = [
+    { id, at: new Date().toISOString(), text, canUndo: true },
+    ...fake.rules.changes.map((c) => ({ ...c, canUndo: false })),
+  ].slice(0, 50)
+  fake.rules.undo[id] = undo
+  return id
 }
 
 export const handlers = [
@@ -443,12 +507,8 @@ export const handlers = [
   http.get(api('/api/v1/blocking'), () => HttpResponse.json(fake.blocking)),
   http.patch(api('/api/v1/blocking'), async ({ request }) => {
     const change = (await request.json()) as UpdateBlockingRequest
-    if (fake.blocking.state === 'needsService') {
-      return problem(422, 'Blocking only works while the SpiderRed background helper runs.')
-    }
-    if (!fake.blocking.canChange) {
-      return problem(403, 'Only a Windows administrator can change what SpiderRed blocks.')
-    }
+    const refused = refuseControl()
+    if (refused) return refused
     const minutes = { fifteenMinutes: 15, oneHour: 60 } as const
     if (change.pause === 'resume') {
       fake.blocking = { ...fake.blocking, state: 'on', pausedUntil: null, pauseReason: null }
@@ -461,6 +521,107 @@ export const handlers = [
         pauseReason: 'user',
       }
     }
+    return HttpResponse.json(fake.blocking)
+  }),
+  http.get(api('/api/v1/rules'), () => HttpResponse.json({ items: fake.rules.rules })),
+  http.get(api('/api/v1/rules/preview'), () => HttpResponse.json(fake.rules.preview)),
+  http.post(api('/api/v1/rules'), async ({ request }) => {
+    const refused = refuseControl()
+    if (refused) return refused
+    const body = (await request.json()) as CreateRuleRequest
+    if (body.subject.kind === 'program') {
+      const program = body.subject.program
+        .trim()
+        .toLowerCase()
+        .replace(/\.exe$/, '')
+      if (protectedPrograms.includes(program)) {
+        return problem(
+          422,
+          'Windows needs this program to work, so SpiderRed will not block it.',
+          'urn:spiderred:problem:protected',
+        )
+      }
+      if (
+        fake.rules.rules.some((r) => r.subject.kind === 'program' && r.subject.program === program)
+      ) {
+        return problem(
+          422,
+          'This program has a rule already. Change that rule instead.',
+          'urn:spiderred:problem:invalid-rule',
+        )
+      }
+      body.subject = { kind: 'program', program }
+    }
+    const rule: Rule = {
+      id: fake.rules.nextRuleId++,
+      subject: body.subject,
+      action: body.action,
+      mode: body.mode,
+      timing: body.timing,
+      enabled: true,
+      inEffect: true,
+      createdAt: new Date().toISOString(),
+    }
+    fake.rules.rules = [rule, ...fake.rules.rules]
+    const label =
+      body.subject.kind === 'program' ? body.subject.program : (body.subject.names[0] ?? 'websites')
+    const text =
+      body.mode === 'watchOnly'
+        ? `Started watching ${label}. Nothing is blocked yet.`
+        : `Blocked ${label}.`
+    const id = recordChange(text, { kind: 'remove', rule })
+    fake.blocking = { ...fake.blocking, lastChangeId: id }
+    return HttpResponse.json(rule, { status: 201 })
+  }),
+  http.patch(api('/api/v1/rules/:id'), async ({ params, request }) => {
+    const refused = refuseControl()
+    if (refused) return refused
+    const body = (await request.json()) as UpdateRuleRequest
+    const found = fake.rules.rules.find((r) => String(r.id) === params.id)
+    if (!found) return problem(404, 'There is no rule with this id.')
+    const enabled = body.enabled ?? found.enabled
+    const updated: Rule = {
+      ...found,
+      enabled,
+      mode: body.mode ?? found.mode,
+      timing: body.timing ?? found.timing,
+      inEffect: enabled,
+    }
+    fake.rules.rules = fake.rules.rules.map((r) => (r.id === updated.id ? updated : r))
+    const id = recordChange('Changed the rule.', { kind: 'restore', rule: found })
+    fake.blocking = { ...fake.blocking, lastChangeId: id }
+    return HttpResponse.json(updated)
+  }),
+  http.delete(api('/api/v1/rules/:id'), ({ params }) => {
+    const refused = refuseControl()
+    if (refused) return refused
+    const found = fake.rules.rules.find((r) => String(r.id) === params.id)
+    if (!found) return problem(404, 'There is no rule with this id.')
+    fake.rules.rules = fake.rules.rules.filter((r) => r.id !== found.id)
+    const id = recordChange('Removed the rule.', { kind: 'restore', rule: found })
+    fake.blocking = { ...fake.blocking, lastChangeId: id }
+    return new HttpResponse(null, { status: 204 })
+  }),
+  http.get(api('/api/v1/changes'), () => HttpResponse.json({ items: fake.rules.changes })),
+  http.post(api('/api/v1/changes/:id/undo'), ({ params }) => {
+    const refused = refuseControl()
+    if (refused) return refused
+    const id = Number(params.id)
+    const action = fake.rules.undo[id]
+    if (!action) return problem(404, 'There is no change with this id.')
+    if (fake.blocking.lastChangeId !== id) {
+      return problem(
+        422,
+        'This change cannot be undone, because the rule it touched has changed since. Make the rule again by hand.',
+        'urn:spiderred:problem:cannot-undo',
+      )
+    }
+    fake.rules.rules =
+      action.kind === 'remove'
+        ? fake.rules.rules.filter((r) => r.id !== action.rule.id)
+        : [action.rule, ...fake.rules.rules.filter((r) => r.id !== action.rule.id)]
+    fake.rules.changes = fake.rules.changes.map((c) => ({ ...c, canUndo: false }))
+    fake.blocking = { ...fake.blocking, lastChangeId: null }
     return HttpResponse.json(fake.blocking)
   }),
   http.get(api('/api/v1/settings'), () => HttpResponse.json(fake.settings)),

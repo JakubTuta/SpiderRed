@@ -125,6 +125,17 @@ pub fn normalize(
                     clean.push(name);
                 }
             }
+            // A name below another name of the rule is covered already.
+            let covered: Vec<String> = clean
+                .iter()
+                .filter(|name| {
+                    clean
+                        .iter()
+                        .any(|other| name.ends_with(&format!(".{other}")))
+                })
+                .cloned()
+                .collect();
+            clean.retain(|name| !covered.contains(name));
             if clean.is_empty() {
                 return Err(RuleError::NoNames);
             }
@@ -292,6 +303,34 @@ mod tests {
                     "ads.example.com".to_owned(),
                     "tracker.net".to_owned(),
                     "example.org".to_owned()
+                ],
+                device_id: None
+            }
+        );
+    }
+
+    #[test]
+    fn drops_a_name_that_another_name_of_the_rule_covers() {
+        let clean = normalize(
+            &websites(
+                &[
+                    "cdn.ads.example.com",
+                    "ads.example.com",
+                    "example.org",
+                    "notexample.org",
+                ],
+                RuleAction::Block,
+            ),
+            now(),
+        )
+        .unwrap();
+        assert_eq!(
+            clean.subject,
+            RuleSubject::Websites {
+                names: vec![
+                    "ads.example.com".to_owned(),
+                    "example.org".to_owned(),
+                    "notexample.org".to_owned()
                 ],
                 device_id: None
             }

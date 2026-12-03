@@ -11,4 +11,5 @@ mod store;
 
 pub use control::{CreateOutcome, PauseState, UndoOutcome, UpdatedRule};
 pub use error::StoreError;
+pub use history::{LookupActivity, ProgramActivity};
 pub use store::{MergeOutcome, Store};

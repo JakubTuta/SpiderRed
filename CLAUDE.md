@@ -95,6 +95,7 @@ web/                               React app.
 - Partial update is `PATCH` with only the changed fields.
 - An action that is not a field update is `POST /api/v1/<resource>/{id}/<verb>` with a small JSON body, for example `POST /api/v1/devices/{id}/merge`. It answers with the changed resource, 404 for an unknown id and 422 when the action is not possible.
 - Deleting a whole collection is `DELETE /api/v1/<resource>` and answers 204 with no body (`DELETE /api/v1/history`).
+- Making one item is `POST /api/v1/<resource>` and answers 201 with the new item (`POST /api/v1/rules`). Removing one item is `DELETE /api/v1/<resource>/{id}`: 204 with no body, 404 for an unknown id.
 - Errors are RFC 9457 `application/problem+json` with `type`, `title`, `status`, `detail`. Never leak internal error text or file paths in `detail`.
 - Every request carries `Authorization: Bearer <token>` (ADR-019), except the CORS preflight. The web app reads the token through `api/connection.ts`; never put it in a URL or a log.
 - Plain-word explanations of programs and websites are long. A list that repeats names (`ConnectionList`) sends them once in an `about` map keyed by name; a short list (`NamedUsage`) carries `about` on each item.

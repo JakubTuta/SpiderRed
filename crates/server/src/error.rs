@@ -5,6 +5,7 @@ use axum::extract::{FromRequest, Request};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use spiderred_core::api::Problem;
+use spiderred_core::control::rules::RuleError;
 use spiderred_core::model::DeviceNameError;
 use spiderred_store::StoreError;
 
@@ -100,6 +101,46 @@ impl ApiError {
         )
     }
 
+    /// The program or the name must never be blocked (ADR-030).
+    pub(crate) fn protected(detail: &str) -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:spiderred:problem:protected",
+            "SpiderRed will not block this",
+            detail,
+        )
+    }
+
+    /// A rule that cannot be made as asked (ADR-030).
+    pub(crate) fn invalid_rule(detail: &str) -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:spiderred:problem:invalid-rule",
+            "That rule cannot be made",
+            detail,
+        )
+    }
+
+    /// There are as many rules as are allowed (ADR-030).
+    pub(crate) fn too_many_rules(detail: &str) -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:spiderred:problem:too-many-rules",
+            "There are too many rules",
+            detail,
+        )
+    }
+
+    /// A change that cannot be taken back (ADR-030).
+    pub(crate) fn cannot_undo() -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:spiderred:problem:cannot-undo",
+            "That cannot be undone",
+            "This change cannot be undone, because the rule it touched has changed since. Make the rule again by hand.",
+        )
+    }
+
     /// A setting was given a value that is not one of its choices.
     pub(crate) fn invalid_setting(detail: &str) -> Self {
         Self::new(
@@ -125,6 +166,19 @@ impl ApiError {
             kind,
             title,
             detail: detail.to_owned(),
+        }
+    }
+}
+
+impl From<RuleError> for ApiError {
+    fn from(error: RuleError) -> Self {
+        let detail = error.detail();
+        match error {
+            RuleError::Protected(_) | RuleError::NeverBlocked(_) => Self::protected(&detail),
+            RuleError::TooManyRules | RuleError::TooManyProgramRules => {
+                Self::too_many_rules(&detail)
+            }
+            _ => Self::invalid_rule(&detail),
         }
     }
 }

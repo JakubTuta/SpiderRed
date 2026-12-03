@@ -6,135 +6,30 @@
     reason = "test helpers may panic on failure"
 )]
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use axum::Router;
 use axum::body::Body;
-use axum::extract::connect_info::MockConnectInfo;
-use axum::http::{Request, Response, StatusCode, header};
-use http_body_util::BodyExt;
+use axum::http::{StatusCode, header};
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use spiderred_core::api::{
     BackendMode, CreateRuleRequest, RuleAction, RuleMode, RuleSubject, RuleTiming,
 };
-use spiderred_core::fake::FakeNetSource;
 use spiderred_core::net_source::CallerRights;
-use spiderred_server::{ApiToken, App, Clock, ServerConfig};
 use spiderred_store::Store;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use tower::ServiceExt;
 
-const ADDR: &str = "127.0.0.1:47821";
-const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-const START_MS: i64 = 1_796_292_000_000; // 2026-12-03T10:00:00Z
+#[path = "support/harness.rs"]
+mod harness_support;
 
-struct Harness {
-    app: App,
-    router: Router,
-    source: Arc<FakeNetSource>,
-    store: Arc<Store>,
-    now_ms: Arc<AtomicI64>,
-}
+use harness_support::{
+    Harness, START_MS, app_with, get_json, harness, harness_with, request, send, send_json,
+};
 
-impl Harness {
-    fn move_clock_minutes(&self, minutes: i64) {
-        self.now_ms.fetch_add(minutes * 60_000, Ordering::SeqCst);
-    }
-}
-
-async fn app_with(
-    mode: BackendMode,
-    store: Arc<Store>,
-    now_ms: Arc<AtomicI64>,
-    shutdown: CancellationToken,
-) -> (App, Arc<FakeNetSource>) {
-    let source = Arc::new(FakeNetSource::new());
-    let mut config = ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap());
-    config.mode = mode;
-    let clock_ms = Arc::clone(&now_ms);
-    config.clock = Clock::from_fn(move || {
-        Timestamp::from_millisecond(clock_ms.load(Ordering::SeqCst)).unwrap()
-    });
-    let app = App::new(
-        ADDR.parse().unwrap(),
-        config,
-        Arc::clone(&source) as _,
-        store,
-        shutdown,
-    )
-    .await
-    .unwrap();
-    (app, source)
-}
-
-async fn harness_with(mode: BackendMode, store: Arc<Store>, now_ms: Arc<AtomicI64>) -> Harness {
-    let (app, source) = app_with(
-        mode,
-        Arc::clone(&store),
-        Arc::clone(&now_ms),
-        CancellationToken::new(),
-    )
-    .await;
-    // The address a request came from is how the service finds out who sent it.
-    let router = app
-        .router()
-        .layer(MockConnectInfo(SocketAddr::from(([127, 0, 0, 1], 50_000))));
-    Harness {
-        app,
-        router,
-        source,
-        store,
-        now_ms,
-    }
-}
-
-async fn harness(mode: BackendMode) -> Harness {
-    harness_with(
-        mode,
-        Arc::new(Store::open_in_memory().unwrap()),
-        Arc::new(AtomicI64::new(START_MS)),
-    )
-    .await
-}
-
-fn request(method: &str, path: &str) -> axum::http::request::Builder {
-    Request::builder()
-        .method(method)
-        .uri(path)
-        .header(header::HOST, ADDR)
-        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
-}
-
-async fn send(router: &Router, request: Request<Body>) -> Response<Body> {
-    router.clone().oneshot(request).await.unwrap()
-}
-
-async fn json_of(response: Response<Body>) -> Value {
-    let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    serde_json::from_slice(&bytes).unwrap()
-}
-
-async fn get_json(router: &Router, path: &str) -> (StatusCode, Value) {
-    let response = send(router, request("GET", path).body(Body::empty()).unwrap()).await;
-    let status = response.status();
-    (status, json_of(response).await)
-}
-
-async fn patch_blocking(router: &Router, body: &Value) -> (StatusCode, Value) {
-    let response = send(
-        router,
-        request("PATCH", "/api/v1/blocking")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(body.to_string()))
-            .unwrap(),
-    )
-    .await;
-    let status = response.status();
-    (status, json_of(response).await)
+async fn patch_blocking(router: &axum::Router, body: &Value) -> (StatusCode, Value) {
+    send_json(router, "PATCH", "/api/v1/blocking", body).await
 }
 
 fn a_rule() -> CreateRuleRequest {
