@@ -7,36 +7,60 @@ import { renderApp } from '@/test/render'
 
 /**
  * The History page loads the chart library the first time it opens. In a full test run, with
- * every test file competing for the CPU, that can take longer than the default second.
+ * every test file competing for the CPU, that can take longer than the default second, and the
+ * tests that open it longer than the default five seconds.
  */
 const SLOW_CHUNK = { timeout: 10_000 }
 
 describe('the app', () => {
-  it('opens on the overview and moves between pages with the menu', async () => {
+  it(
+    'opens on the overview and moves between pages with the menu',
+    async () => {
+      const user = userEvent.setup()
+      await renderApp('/')
+
+      expect(await screen.findByRole('heading', { name: 'Your network' })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
+
+      await user.click(screen.getByRole('link', { name: 'Devices' }))
+      expect(await screen.findByRole('heading', { name: 'Devices' })).toBeInTheDocument()
+
+      await user.click(screen.getByRole('link', { name: 'Activity' }))
+      expect(
+        await screen.findByRole('heading', { name: 'Programs using the network now' }),
+      ).toBeInTheDocument()
+
+      await user.click(screen.getByRole('link', { name: 'History' }))
+      expect(
+        await screen.findByRole('heading', { name: 'History' }, SLOW_CHUNK),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'History' })).toHaveAttribute('aria-current', 'page')
+
+      await user.click(screen.getByRole('link', { name: 'Settings' }))
+      expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
+
+      await user.click(screen.getByRole('link', { name: 'Help' }))
+      expect(await screen.findByRole('heading', { name: 'Help' })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Help' })).toHaveAttribute('aria-current', 'page')
+    },
+    SLOW_CHUNK.timeout,
+  )
+
+  it('shows the name lookups page in the menu only while the home name server is on', async () => {
     const user = userEvent.setup()
     await renderApp('/')
+    await screen.findByRole('heading', { name: 'Your network' })
+    expect(screen.queryByRole('link', { name: 'Lookups' })).not.toBeInTheDocument()
 
-    expect(await screen.findByRole('heading', { name: 'Your network' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
-
-    await user.click(screen.getByRole('link', { name: 'Devices' }))
-    expect(await screen.findByRole('heading', { name: 'Devices' })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('link', { name: 'Activity' }))
-    expect(
-      await screen.findByRole('heading', { name: 'Programs using the network now' }),
-    ).toBeInTheDocument()
-
-    await user.click(screen.getByRole('link', { name: 'History' }))
-    expect(await screen.findByRole('heading', { name: 'History' }, SLOW_CHUNK)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'History' })).toHaveAttribute('aria-current', 'page')
-
+    fake.settings = { ...fake.settings, dnsSensor: true }
+    fake.lookups.status = { ...fake.lookups.status, state: 'running', answering: true }
     await user.click(screen.getByRole('link', { name: 'Settings' }))
-    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
+    // The settings are read again when the page opens.
+    await screen.findByRole('heading', { name: 'Settings' })
+    await user.click(await screen.findByRole('link', { name: 'Lookups' }))
 
-    await user.click(screen.getByRole('link', { name: 'Help' }))
-    expect(await screen.findByRole('heading', { name: 'Help' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Help' })).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('heading', { name: 'Name lookups' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Lookups' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('opens Help at the word that the address names', async () => {
@@ -47,18 +71,22 @@ describe('the app', () => {
     })
   })
 
-  it('reads the range of the history from the address and writes it back', async () => {
-    const user = userEvent.setup()
-    const { client } = await renderApp('/history?range=week')
-    expect(await screen.findByRole('radio', { name: 'Week' }, SLOW_CHUNK)).toBeChecked()
+  it(
+    'reads the range of the history from the address and writes it back',
+    async () => {
+      const user = userEvent.setup()
+      const { client } = await renderApp('/history?range=week')
+      expect(await screen.findByRole('radio', { name: 'Week' }, SLOW_CHUNK)).toBeChecked()
 
-    await user.click(screen.getByRole('radio', { name: 'Month' }))
-    await waitFor(() => {
-      expect(screen.getByRole('radio', { name: 'Month' })).toBeChecked()
-    })
-    expect(fake.history.requestedRanges).toContain('month')
-    expect(client.getQueryData(['history', 'usage', 'month'])).toBeDefined()
-  })
+      await user.click(screen.getByRole('radio', { name: 'Month' }))
+      await waitFor(() => {
+        expect(screen.getByRole('radio', { name: 'Month' })).toBeChecked()
+      })
+      expect(fake.history.requestedRanges).toContain('month')
+      expect(client.getQueryData(['history', 'usage', 'month'])).toBeDefined()
+    },
+    SLOW_CHUNK.timeout,
+  )
 
   it('shows a day of history when the address asks for a range that does not exist', async () => {
     await renderApp('/history?range=decade')

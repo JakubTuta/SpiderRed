@@ -1,3 +1,4 @@
+import type { UseQueryResult } from '@tanstack/react-query'
 import { AlertCircle } from 'lucide-react'
 import type { ReactNode } from 'react'
 
@@ -32,6 +33,21 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
       </AlertDescription>
     </Alert>
   )
+}
+
+/** Shows loading and error states for one query, and the content when it has an answer. */
+export function Query<T>({
+  result,
+  children,
+}: {
+  result: UseQueryResult<T>
+  children: (data: T) => ReactNode
+}) {
+  if (result.isPending) return <LoadingRows count={1} />
+  if (result.isError) {
+    return <ErrorState message={result.error.message} onRetry={() => void result.refetch()} />
+  }
+  return <>{children(result.data)}</>
 }
 
 /** Shown when a list has nothing to show. */

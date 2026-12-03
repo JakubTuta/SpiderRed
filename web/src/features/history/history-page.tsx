@@ -1,8 +1,5 @@
-import type { UseQueryResult } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
-
 import type { HistoryRange } from '@/api/generated/HistoryRange'
-import { EmptyState, ErrorState, LoadingRows } from '@/components/layout/state-views'
+import { EmptyState, ErrorState, LoadingRows, Query } from '@/components/layout/state-views'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useSettings } from '@/features/settings/use-settings'
 
@@ -137,19 +134,4 @@ function HistoryContent({ range }: { range: HistoryRange }) {
       <Query result={devices}>{(list) => <DevicePresenceCard list={list} />}</Query>
     </div>
   )
-}
-
-/** Shows loading and error states for one query, and the content when it has an answer. */
-function Query<T>({
-  result,
-  children,
-}: {
-  result: UseQueryResult<T>
-  children: (data: T) => ReactNode
-}) {
-  if (result.isPending) return <LoadingRows count={1} />
-  if (result.isError) {
-    return <ErrorState message={result.error.message} onRetry={() => void result.refetch()} />
-  }
-  return <>{children(result.data)}</>
 }

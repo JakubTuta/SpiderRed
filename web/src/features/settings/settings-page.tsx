@@ -10,6 +10,7 @@ import { useNetwork } from '@/features/network/use-network'
 import { timeAgo } from '@/lib/format'
 
 import { DigestSetting } from './digest-setting'
+import { DnsSensorSetting } from './dns-sensor-setting'
 import { DeleteHistorySetting, KeepHistorySetting } from './history-settings'
 import { useSettings, useUpdateSettings } from './use-settings'
 
@@ -30,6 +31,7 @@ export function SettingsPage() {
       {settings.isSuccess ? <SearchSetting settings={settings.data} /> : null}
       {settings.isSuccess ? <NotifySetting settings={settings.data} /> : null}
       {settings.isSuccess ? <DigestSetting settings={settings.data} /> : null}
+      {settings.isSuccess ? <DnsSensorSetting settings={settings.data} /> : null}
       {settings.isSuccess ? <KeepHistorySetting settings={settings.data} /> : null}
       {settings.isSuccess ? <DeleteHistorySetting /> : null}
     </section>

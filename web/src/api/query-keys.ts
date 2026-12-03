@@ -9,6 +9,7 @@ export const queryKeys = {
   settings: ['settings'] as const,
   history: ['history'] as const,
   insights: ['insights'] as const,
+  lookups: ['lookups'] as const,
 }
 
 /** The history queries. All start with `queryKeys.history`, so one event makes them all stale. */
@@ -17,4 +18,7 @@ export const historyKeys = {
   programs: (range: HistoryRange) => [...queryKeys.history, 'programs', range] as const,
   websites: (range: HistoryRange) => [...queryKeys.history, 'websites', range] as const,
   devices: (range: HistoryRange) => [...queryKeys.history, 'devices', range] as const,
+  lookupDevices: (range: HistoryRange) => [...queryKeys.history, 'lookup-devices', range] as const,
+  deviceLookups: (deviceId: number, range: HistoryRange) =>
+    [...queryKeys.history, 'lookups', deviceId, range] as const,
 }

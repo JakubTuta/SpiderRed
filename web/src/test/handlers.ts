@@ -3,11 +3,14 @@ import { http, HttpResponse } from 'msw'
 import type { Connection } from '@/api/generated/Connection'
 import type { ConnectionAbout } from '@/api/generated/ConnectionAbout'
 import type { Device } from '@/api/generated/Device'
+import type { DeviceLookupList } from '@/api/generated/DeviceLookupList'
 import type { DevicePresenceList } from '@/api/generated/DevicePresenceList'
+import type { DnsSensorStatus } from '@/api/generated/DnsSensorStatus'
 import type { HistoryRange } from '@/api/generated/HistoryRange'
 import type { HistoryResolution } from '@/api/generated/HistoryResolution'
 import type { InsightReport } from '@/api/generated/InsightReport'
 import type { MergeDeviceRequest } from '@/api/generated/MergeDeviceRequest'
+import type { NamedLookupList } from '@/api/generated/NamedLookupList'
 import type { NamedUsageList } from '@/api/generated/NamedUsageList'
 import type { NetworkSummary } from '@/api/generated/NetworkSummary'
 import type { Problem } from '@/api/generated/Problem'
@@ -192,6 +195,72 @@ export function initialHistory(): FakeHistory {
   }
 }
 
+/** The home name server as it is when nobody has set it up. */
+export function initialLookupSensor(): DnsSensorStatus {
+  return {
+    state: 'off',
+    problem: null,
+    address: null,
+    backup: null,
+    upstreams: [],
+    answering: null,
+    checkedAt: null,
+    lookupsLastHour: 0,
+    lastLookupAt: null,
+    checks: {
+      pcUsesItself: null,
+      backupNameServer: null,
+      addressFromRouter: null,
+      networkIsPublic: null,
+      hasBattery: null,
+      sleepsAfterMinutes: null,
+      ipv6NameServer: null,
+    },
+    coverage: {
+      devicesOnline: 0,
+      using: [],
+      notUsing: [],
+      encryptedDns: [],
+      measuredSeconds: 0,
+    },
+  }
+}
+
+/** What the fake name-lookup endpoints answer. */
+export interface FakeLookups {
+  status: DnsSensorStatus
+  devices: Omit<DeviceLookupList, 'range'>
+  /** The names each device asked for, by device id. */
+  names: Record<number, Omit<NamedLookupList, 'range' | 'deviceId'>>
+  /** What turning the sensor on does: it starts, or the server says the helper is missing. */
+  turnOn: 'starts' | 'needsHelper'
+  /** The `range` of every request for lookups, oldest first. */
+  requestedRanges: string[]
+}
+
+export function initialLookups(): FakeLookups {
+  return {
+    status: initialLookupSensor(),
+    devices: { items: [], totalLookups: 0, measuredSeconds: 0 },
+    names: {},
+    turnOn: 'starts',
+    requestedRanges: [],
+  }
+}
+
+/** A sensor that works: this PC answers on its address and the router is the backup. */
+export function runningLookupSensor(): DnsSensorStatus {
+  return {
+    ...initialLookupSensor(),
+    state: 'running',
+    address: '192.168.18.110',
+    backup: '192.168.18.1',
+    upstreams: ['192.168.18.1'],
+    answering: true,
+    checkedAt: '2026-12-02T10:00:00Z',
+  }
+}
+
 /** How long one bucket is for a range, as the server decides it. */
 function resolutionOf(range: HistoryRange): HistoryResolution {
   if (range === 'hour') return 'minute'
@@ -222,6 +291,7 @@ export const fake = {
   traffic: initialTraffic(),
   history: initialHistory(),
   insights: initialInsights(),
+  lookups: initialLookups(),
 }
 
 /** The fake server-sent event stream: lets a test push events and see what the app sent. */
@@ -257,6 +327,7 @@ export function resetFake(): void {
   fake.traffic = initialTraffic()
   fake.history = initialHistory()
   fake.insights = initialInsights()
+  fake.lookups = initialLookups()
   endEventStreams()
   eventStream.authorizations = []
 }
@@ -326,6 +397,27 @@ export const handlers = [
       ...fake.history.devices,
     } satisfies DevicePresenceList)
   }),
+  http.get(api('/api/v1/lookups'), () => HttpResponse.json(fake.lookups.status)),
+  http.get(api('/api/v1/history/lookup-devices'), ({ request }) => {
+    const range = new URL(request.url).searchParams.get('range') ?? 'day'
+    fake.lookups.requestedRanges.push(range)
+    return HttpResponse.json({
+      // The tests only ask for the ranges the server knows.
+      range: range as HistoryRange,
+      ...fake.lookups.devices,
+    } satisfies DeviceLookupList)
+  }),
+  http.get(api('/api/v1/history/lookups'), ({ request }) => {
+    const query = new URL(request.url).searchParams
+    const deviceId = Number(query.get('device'))
+    const names = fake.lookups.names[deviceId]
+    if (!names) return problem(404, 'There is no device with that id.')
+    return HttpResponse.json({
+      range: (query.get('range') ?? 'day') as HistoryRange,
+      deviceId,
+      ...names,
+    } satisfies NamedLookupList)
+  }),
   http.delete(api('/api/v1/history'), () => {
     const deletions = fake.history.deletions + 1
     fake.history = { ...initialHistory(), deletions }
@@ -334,7 +426,15 @@ export const handlers = [
   http.get(api('/api/v1/settings'), () => HttpResponse.json(fake.settings)),
   http.patch(api('/api/v1/settings'), async ({ request }) => {
     const change = (await request.json()) as UpdateSettingsRequest
+    if (change.dnsSensor === true && fake.lookups.turnOn === 'needsHelper') {
+      return problem(
+        422,
+        'The home name server only works while the SpiderRed background helper runs.',
+      )
+    }
     fake.settings = { ...fake.settings, ...change }
+    if (change.dnsSensor === true) fake.lookups.status = runningLookupSensor()
+    if (change.dnsSensor === false) fake.lookups.status = initialLookupSensor()
     return HttpResponse.json(fake.settings)
   }),
   http.post(api('/api/v1/devices/:id/merge'), async ({ params, request }) => {

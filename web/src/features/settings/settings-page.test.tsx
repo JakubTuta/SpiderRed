@@ -4,7 +4,7 @@ import { http } from 'msw'
 import { describe, expect, it } from 'vitest'
 
 import { api, connectedNetwork, fake, problem } from '@/test/handlers'
-import { renderWithProviders } from '@/test/render'
+import { renderApp, renderWithProviders } from '@/test/render'
 import { server } from '@/test/server'
 
 import { SettingsPage } from './settings-page'
@@ -278,6 +278,57 @@ describe('SettingsPage', () => {
       'SpiderRed hit a problem. Try again.',
     )
     expect(screen.queryByText('History deleted.')).not.toBeInTheDocument()
+  })
+
+  it('keeps the home name server off until it is set up', async () => {
+    renderWithProviders(<SettingsPage />)
+
+    expect(await screen.findByText('Home name server')).toBeInTheDocument()
+    expect(screen.getByText('Advanced')).toBeInTheDocument()
+    expect(screen.getByText('Off. Devices ask their own name server.')).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: /Home name server/ })).not.toBeInTheDocument()
+  })
+
+  it('opens the setup steps instead of switching the home name server on by itself', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Set up…' }))
+
+    expect(await screen.findByRole('dialog', { name: 'Before you start' })).toBeInTheDocument()
+    expect(fake.settings.dnsSensor).toBe(false)
+  })
+
+  it('shows how the home name server is doing and switches it off again', async () => {
+    fake.settings = { ...fake.settings, dnsSensor: true }
+    fake.lookups.status = {
+      ...fake.lookups.status,
+      state: 'running',
+      answering: true,
+      address: '192.168.18.110',
+      backup: '192.168.18.1',
+    }
+    const user = userEvent.setup()
+    await renderApp('/settings')
+
+    const home = await screen.findByRole('switch', { name: 'Home name server' })
+    expect(home).toBeChecked()
+    expect(
+      await screen.findByText('Working. Devices at home can ask this PC for names.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open name lookups' })).toHaveAttribute(
+      'href',
+      '/lookups',
+    )
+    expect(screen.getByText(/change your router back too/)).toBeInTheDocument()
+
+    await user.click(home)
+
+    await waitFor(() => {
+      expect(screen.queryByRole('switch', { name: 'Home name server' })).not.toBeInTheDocument()
+    })
+    expect(fake.settings.dnsSensor).toBe(false)
+    expect(screen.getByRole('button', { name: 'Set up…' })).toBeInTheDocument()
   })
 
   it('shows an error when the settings cannot be loaded', async () => {

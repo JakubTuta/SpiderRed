@@ -14,6 +14,7 @@ import { Route as ActivityRouteImport } from './routes/activity'
 import { Route as DevicesRouteImport } from './routes/devices'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as HistoryRouteImport } from './routes/history'
+import { Route as LookupsRouteImport } from './routes/lookups'
 import { Route as SettingsRouteImport } from './routes/settings'
 
 const IndexRoute = IndexRouteImport.update({
@@ -41,6 +42,11 @@ const HistoryRoute = HistoryRouteImport.update({
   path: '/history',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LookupsRoute = LookupsRouteImport.update({
+  id: '/lookups',
+  path: '/lookups',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -53,6 +59,7 @@ export interface FileRoutesByFullPath {
   '/devices': typeof DevicesRoute
   '/help': typeof HelpRoute
   '/history': typeof HistoryRoute
+  '/lookups': typeof LookupsRoute
   '/settings': typeof SettingsRoute
 }
 export interface FileRoutesByTo {
@@ -61,6 +68,7 @@ export interface FileRoutesByTo {
   '/devices': typeof DevicesRoute
   '/help': typeof HelpRoute
   '/history': typeof HistoryRoute
+  '/lookups': typeof LookupsRoute
   '/settings': typeof SettingsRoute
 }
 export interface FileRoutesById {
@@ -70,13 +78,28 @@ export interface FileRoutesById {
   '/devices': typeof DevicesRoute
   '/help': typeof HelpRoute
   '/history': typeof HistoryRoute
+  '/lookups': typeof LookupsRoute
   '/settings': typeof SettingsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/activity' | '/devices' | '/help' | '/history' | '/settings'
+  fullPaths:
+    | '/'
+    | '/activity'
+    | '/devices'
+    | '/help'
+    | '/history'
+    | '/lookups'
+    | '/settings'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/activity' | '/devices' | '/help' | '/history' | '/settings'
+  to:
+    | '/'
+    | '/activity'
+    | '/devices'
+    | '/help'
+    | '/history'
+    | '/lookups'
+    | '/settings'
   id:
     | '__root__'
     | '/'
@@ -84,6 +107,7 @@ export interface FileRouteTypes {
     | '/devices'
     | '/help'
     | '/history'
+    | '/lookups'
     | '/settings'
   fileRoutesById: FileRoutesById
 }
@@ -93,6 +117,7 @@ export interface RootRouteChildren {
   DevicesRoute: typeof DevicesRoute
   HelpRoute: typeof HelpRoute
   HistoryRoute: typeof HistoryRoute
+  LookupsRoute: typeof LookupsRoute
   SettingsRoute: typeof SettingsRoute
 }
 
@@ -133,6 +158,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HistoryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lookups': {
+      id: '/lookups'
+      path: '/lookups'
+      fullPath: '/lookups'
+      preLoaderRoute: typeof LookupsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings': {
       id: '/settings'
       path: '/settings'
@@ -149,6 +181,7 @@ const rootRouteChildren: RootRouteChildren = {
   DevicesRoute: DevicesRoute,
   HelpRoute: HelpRoute,
   HistoryRoute: HistoryRoute,
+  LookupsRoute: LookupsRoute,
   SettingsRoute: SettingsRoute,
 }
 export const routeTree = rootRouteImport

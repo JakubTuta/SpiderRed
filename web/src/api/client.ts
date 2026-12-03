@@ -1,10 +1,13 @@
 import type { ConnectionList } from './generated/ConnectionList'
 import type { Device } from './generated/Device'
 import type { DeviceList } from './generated/DeviceList'
+import type { DeviceLookupList } from './generated/DeviceLookupList'
 import type { DevicePresenceList } from './generated/DevicePresenceList'
+import type { DnsSensorStatus } from './generated/DnsSensorStatus'
 import type { InsightReport } from './generated/InsightReport'
 import type { HistoryRange } from './generated/HistoryRange'
 import type { MergeDeviceRequest } from './generated/MergeDeviceRequest'
+import type { NamedLookupList } from './generated/NamedLookupList'
 import type { NamedUsageList } from './generated/NamedUsageList'
 import type { NetworkSummary } from './generated/NetworkSummary'
 import type { Problem } from './generated/Problem'
@@ -121,6 +124,21 @@ export function getWebsiteHistory(range: HistoryRange): Promise<NamedUsageList> 
 /** How long each device was online. */
 export function getDeviceHistory(range: HistoryRange): Promise<DevicePresenceList> {
   return request(`/api/v1/history/devices?range=${range}`)
+}
+
+/** How the home name server is doing, and which devices ask it (ADR-027). */
+export function getLookupSensor(): Promise<DnsSensorStatus> {
+  return request('/api/v1/lookups')
+}
+
+/** How often each device asked for names. The range must not be `hour`. */
+export function getLookupDevices(range: HistoryRange): Promise<DeviceLookupList> {
+  return request(`/api/v1/history/lookup-devices?range=${range}`)
+}
+
+/** The names one device asked for most often. The range must not be `hour`. */
+export function getDeviceLookups(deviceId: number, range: HistoryRange): Promise<NamedLookupList> {
+  return request(`/api/v1/history/lookups?range=${range}&device=${deviceId}`)
 }
 
 /** Deletes all history. Devices and settings stay. */

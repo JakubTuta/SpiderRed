@@ -186,6 +186,44 @@ const ENTRIES = {
       'SpiderRed asks each address at home whether a device is there. The messages are tiny and stay inside your home.',
     aliases: ['discovery', 'scan', 'sweep', 'arp'],
   },
+  'home-name-server': {
+    term: 'Home name server',
+    question: 'What is the home name server?',
+    short:
+      'It makes this PC the place where devices at home ask for website names. SpiderRed passes each question on and counts who asked.',
+    more: 'It never changes an answer. It is off until you set it up in Settings.',
+    aliases: ['dns sensor', 'name lookups of other devices', 'dns forwarder', 'dns relay'],
+  },
+  'backup-name-server': {
+    term: 'Backup name server',
+    question: 'What is a backup name server?',
+    short:
+      'A device can know two name servers. It asks the second one when the first does not answer.',
+    more: 'Keep your router as the backup. Then devices keep working when this PC sleeps or SpiderRed stops.',
+    aliases: ['secondary dns', 'second dns', 'fallback dns'],
+  },
+  dhcp: {
+    term: 'Address handout (DHCP)',
+    question: 'What is DHCP?',
+    short:
+      'DHCP is how your router gives each device its address when it joins. The router can also tell devices which name server to use.',
+    more: 'You can ask the router to always give one device the same address. This is called a reserved address.',
+    aliases: ['dhcp', 'reserved address', 'static address', 'fixed address'],
+  },
+  'ip-version': {
+    term: 'IPv6',
+    question: 'What is IPv6?',
+    short: 'IPv6 is a newer kind of address. Many networks use it next to the older kind.',
+    more: 'A device can ask an IPv6 name server and skip the home name server on this PC.',
+    aliases: ['ipv4', 'newer address'],
+  },
+  'encrypted-dns': {
+    term: 'Encrypted name lookups',
+    question: 'What are encrypted name lookups?',
+    short:
+      'Some browsers and phones send their lookups in a locked envelope straight to a company. SpiderRed cannot see those.',
+    aliases: ['doh', 'dot', 'dns over https', 'private dns', 'secure dns'],
+  },
   connection: {
     term: 'Connection',
     question: 'What is a connection?',

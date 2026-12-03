@@ -44,6 +44,17 @@ describe('connectEvents', () => {
     expect(isStale(queryKeys.connections)).toBe(false)
   })
 
+  it('asks for the home name server again when it changes or history is saved', async () => {
+    const { isStale } = await setup()
+
+    emitEvent('lookups.changed')
+    await waitFor(() => {
+      expect(isStale(queryKeys.lookups)).toBe(true)
+    })
+    expect(isStale(queryKeys.devices)).toBe(false)
+    expect(isStale(queryKeys.insights)).toBe(false)
+  })
+
   it('asks for the week report again when devices or history change, but not for every poll', async () => {
     const { client, isStale } = await setup()
 

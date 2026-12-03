@@ -2,18 +2,26 @@ import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { useSettings } from '@/features/settings/use-settings'
 
 const LINKS = [
   { to: '/', label: 'Overview' },
   { to: '/devices', label: 'Devices' },
   { to: '/activity', label: 'Activity' },
   { to: '/history', label: 'History' },
+  { to: '/lookups', label: 'Lookups' },
   { to: '/settings', label: 'Settings' },
   { to: '/help', label: 'Help' },
 ] as const
 
 /** Page frame: title, main navigation and the content area. */
 export function AppShell({ children }: { children: ReactNode }) {
+  const settings = useSettings()
+  // The name lookups page only means something while the home name server is on (ADR-027).
+  const links = LINKS.filter(
+    (link) => link.to !== '/lookups' || (settings.isSuccess && settings.data.dnsSensor),
+  )
+
   return (
     <TooltipProvider>
       <div className="mx-auto flex min-h-screen max-w-4xl flex-col px-4 pb-8">
@@ -23,7 +31,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </h1>
           <nav aria-label="Main">
             <ul className="flex gap-1">
-              {LINKS.map((link) => (
+              {links.map((link) => (
                 <li key={link.to}>
                   <Link
                     to={link.to}

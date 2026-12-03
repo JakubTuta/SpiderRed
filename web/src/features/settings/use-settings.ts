@@ -15,10 +15,12 @@ export function useUpdateSettings() {
   return useMutation({
     mutationFn: (change: UpdateSettingsRequest) => updateSettings(change),
     // The answer holds the settings as they are now, so no refetch is needed. The week report
-    // depends on some of them (search, how long history is kept), so it is asked for again.
+    // depends on some of them (search, how long history is kept), so it is asked for again. So
+    // is the home name server, whose state follows its switch.
     onSuccess: (saved) => {
       queryClient.setQueryData(queryKeys.settings, saved)
       void queryClient.invalidateQueries({ queryKey: queryKeys.insights })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.lookups })
     },
   })
 }
