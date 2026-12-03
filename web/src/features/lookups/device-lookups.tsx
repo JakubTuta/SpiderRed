@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { AboutPopover } from '@/features/directory/about-popover'
 import { displayTitle, showsOriginalName } from '@/features/directory/about-text'
+import { BlockWebsitesDialog } from '@/features/blocking/block-websites-dialog'
 import { kindIcons } from '@/features/devices/device-kind'
 import { availableRanges, fitRange, parseRange, rangePhrase } from '@/features/history/ranges'
 import { useSettings } from '@/features/settings/use-settings'
@@ -188,8 +189,15 @@ function DeviceNames({ device, range }: { device: DeviceLookups; range: HistoryR
                           <AboutPopover name={item.name} about={item.about} kind="website" />
                         ) : null}
                       </span>
-                      <span className="shrink-0 text-sm tabular-nums">
-                        {plural(item.lookups, 'lookup')}
+                      <span className="flex shrink-0 items-center gap-2">
+                        <span className="text-sm tabular-nums">
+                          {plural(item.lookups, 'lookup')}
+                        </span>
+                        <BlockWebsitesDialog
+                          names={[item.name]}
+                          device={{ id: device.deviceId, name: device.name }}
+                          ariaLabel={`Block ${item.name} for ${device.name}`}
+                        />
                       </span>
                     </div>
                     {item.includes.length > 0 ? (

@@ -162,6 +162,33 @@ describe('LookupsPage', () => {
     expect(within(card).queryByText('www.example.com')).not.toBeInTheDocument()
   })
 
+  it('offers to block a name for the device that asked for it', async () => {
+    withDevices()
+    const user = userEvent.setup()
+    renderWithProviders(<LookupsPage />)
+
+    const card = await screen.findByRole('region', { name: 'What devices looked up' })
+    await user.click(
+      await within(card).findByRole('button', { name: 'Show names looked up by Mia phone' }),
+    )
+    await user.click(
+      await within(card).findByRole('button', { name: 'Block www.example.com for Mia phone' }),
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: 'Block websites?' })
+    expect(within(dialog).getByRole('textbox', { name: 'Website names' })).toHaveValue(
+      'www.example.com',
+    )
+    expect(within(dialog).getByRole('radio', { name: 'Only Mia phone' })).toBeChecked()
+    await user.click(within(dialog).getByRole('button', { name: 'Block them' }))
+
+    expect(await within(dialog).findByText(/blocked for Mia phone/)).toBeInTheDocument()
+    expect(fake.rules.rules[0]?.subject).toMatchObject({
+      kind: 'websites',
+      names: ['www.example.com'],
+    })
+  })
+
   it('asks for another time and never for a range of minutes', async () => {
     withDevices()
     const user = userEvent.setup()

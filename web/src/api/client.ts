@@ -227,6 +227,15 @@ export function getProgramPreview(program: string): Promise<RulePreview> {
   return request(`/api/v1/rules/preview?program=${encodeURIComponent(program)}`)
 }
 
+/**
+ * What website names would have touched in the last week, if they were blocked. With `deviceId`
+ * only that device counts.
+ */
+export function getWebsitesPreview(names: string[], deviceId: number | null): Promise<RulePreview> {
+  const device = deviceId === null ? '' : `&deviceId=${deviceId}`
+  return request(`/api/v1/rules/preview?names=${encodeURIComponent(names.join(','))}${device}`)
+}
+
 /** The last changes to rules and to the pause, newest first. */
 export async function getChanges(): Promise<ChangeList['items']> {
   return (await request<ChangeList>('/api/v1/changes')).items

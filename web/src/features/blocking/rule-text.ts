@@ -1,6 +1,7 @@
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { Rule } from '@/api/generated/Rule'
 import type { RuleTiming } from '@/api/generated/RuleTiming'
+import { plural } from '@/lib/format'
 
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
 
@@ -82,8 +83,29 @@ export function ruleStateText(
   if (!rule.enabled) return 'Switched off'
   if (status?.state === 'paused') return 'Paused'
   if (!rule.inEffect) return 'Waiting for its time'
+  if (rule.action === 'allow') return 'Letting it through'
   if (rule.mode === 'watchOnly') return 'Only watching'
   return 'Blocking now'
+}
+
+/** The websites of a rule, and for whom: "ads.example.com, for every device at home". */
+export function websitesText(rule: Rule, deviceName: string | null): string {
+  if (rule.subject.kind !== 'websites') return ''
+  const who = rule.subject.deviceId === null ? 'every device at home' : (deviceName ?? 'one device')
+  return `${rule.subject.names.join(', ')}, for ${who}`
+}
+
+/** What a rule about websites did so far. Empty when there is nothing to say. */
+export function hitsText(rule: Rule): string {
+  if (rule.subject.kind !== 'websites' || rule.action === 'allow') return ''
+  if (rule.mode === 'watchOnly') {
+    return rule.wouldBlockLookups === 0
+      ? 'Nothing it would block has been asked for yet.'
+      : `It would have blocked ${plural(rule.wouldBlockLookups, 'lookup')} so far.`
+  }
+  return rule.blockedLookups === 0
+    ? 'It has not blocked anything yet.'
+    : `It has blocked ${plural(rule.blockedLookups, 'lookup')} so far.`
 }
 
 /** The name a rule shows: the program, or the first website and how many more. */

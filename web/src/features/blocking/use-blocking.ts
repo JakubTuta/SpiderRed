@@ -6,6 +6,7 @@ import {
   getBlocking,
   getChanges,
   getProgramPreview,
+  getWebsitesPreview,
   getRules,
   undoChange,
   updateBlocking,
@@ -38,6 +39,17 @@ export function useProgramPreview(program: string, enabled: boolean) {
     queryFn: () => getProgramPreview(program),
     enabled,
     // A refusal ("protected") is an answer, not something to try again.
+    retry: false,
+  })
+}
+
+/** What website names did in the last week. Only asks while `enabled`. */
+export function useWebsitesPreview(names: string[], deviceId: number | null, enabled: boolean) {
+  return useQuery({
+    queryKey: blockingKeys.websitesPreview(names, deviceId),
+    queryFn: () => getWebsitesPreview(names, deviceId),
+    enabled,
+    // A refusal ("never blocked", "not a name") is an answer, not something to try again.
     retry: false,
   })
 }

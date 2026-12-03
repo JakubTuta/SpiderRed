@@ -186,6 +186,48 @@ describe('BlockingPage', () => {
     expect(
       within(list).getByRole('heading', { name: 'example.com and 1 more' }),
     ).toBeInTheDocument()
+    expect(within(list).getByText('example.com, ads.test, for every device at home')).toBeVisible()
+  })
+
+  it('says what a website rule is for, and what it did so far', async () => {
+    fake.rules.rules = [
+      aRule({
+        id: 2,
+        subject: { kind: 'websites', names: ['ads.example.com'], deviceId: null },
+        blockedLookups: 1234,
+      }),
+      aRule({
+        id: 3,
+        subject: { kind: 'websites', names: ['video.test'], deviceId: 7 },
+        mode: 'watchOnly',
+        wouldBlockLookups: 1,
+      }),
+      aRule({
+        id: 4,
+        subject: { kind: 'websites', names: ['shop.test'], deviceId: null },
+        action: 'allow',
+      }),
+    ]
+    renderWithProviders(<BlockingPage />)
+
+    const list = await screen.findByRole('list', { name: 'Websites that have a rule' })
+    expect(within(list).getByText('ads.example.com, for every device at home')).toBeInTheDocument()
+    expect(within(list).getByText('It has blocked 1234 lookups so far.')).toBeInTheDocument()
+    expect(within(list).getByText('It would have blocked 1 lookup so far.')).toBeInTheDocument()
+    expect(within(list).getByText('Only watching')).toBeInTheDocument()
+    expect(within(list).getByText('Letting it through')).toBeInTheDocument()
+    // Watching makes no sense for a rule that lets names through.
+    expect(within(list).queryByRole('button', { name: 'Only watch shop.test' })).toBeNull()
+    expect(within(list).getByRole('button', { name: 'Start blocking video.test' })).toBeVisible()
+  })
+
+  it('offers to block websites, with a note when there are none yet', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<BlockingPage />)
+
+    expect(await screen.findByText(/No website is blocked\./)).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Block websites' }))
+    expect(await screen.findByRole('dialog', { name: 'Block websites?' })).toBeInTheDocument()
   })
 
   it('shows an error with a retry when blocking cannot be read', async () => {

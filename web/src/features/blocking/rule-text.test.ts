@@ -6,11 +6,13 @@ import {
   clockToMinutes,
   daysText,
   endOfDayMinute,
+  hitsText,
   minutesToClock,
   pauseText,
   ruleStateText,
   ruleTitle,
   timingText,
+  websitesText,
 } from './rule-text'
 
 const UTC = { locale: 'en-GB', timeZone: 'UTC' }
@@ -92,6 +94,54 @@ describe('ruleStateText', () => {
   it('says paused for every rule that is switched on while blocking is paused', () => {
     expect(ruleStateText(aRule(), { state: 'paused' })).toBe('Paused')
     expect(ruleStateText(aRule({ enabled: false }), { state: 'paused' })).toBe('Switched off')
+  })
+  it('says an allow rule lets the names through', () => {
+    const allow = aRule({
+      action: 'allow',
+      subject: { kind: 'websites', names: ['shop.test'], deviceId: null },
+    })
+    expect(ruleStateText(allow, on)).toBe('Letting it through')
+    expect(ruleStateText({ ...allow, enabled: false, inEffect: false }, on)).toBe('Switched off')
+  })
+})
+
+describe('websitesText', () => {
+  const websites = (deviceId: number | null) =>
+    aRule({ subject: { kind: 'websites', names: ['a.test', 'b.test'], deviceId } })
+
+  it('lists the names and says for whom', () => {
+    expect(websitesText(websites(null), null)).toBe('a.test, b.test, for every device at home')
+    expect(websitesText(websites(7), 'Maja phone')).toBe('a.test, b.test, for Maja phone')
+    expect(websitesText(websites(7), null)).toBe('a.test, b.test, for one device')
+  })
+
+  it('says nothing about a program', () => {
+    expect(websitesText(aRule(), null)).toBe('')
+  })
+})
+
+describe('hitsText', () => {
+  const websites = (change: Partial<Rule>) =>
+    aRule({ subject: { kind: 'websites', names: ['a.test'], deviceId: null }, ...change })
+
+  it('says what a blocking rule did so far', () => {
+    expect(hitsText(websites({}))).toBe('It has not blocked anything yet.')
+    expect(hitsText(websites({ blockedLookups: 1 }))).toBe('It has blocked 1 lookup so far.')
+    expect(hitsText(websites({ blockedLookups: 12 }))).toBe('It has blocked 12 lookups so far.')
+  })
+
+  it('says what a rule that only watches would have done', () => {
+    expect(hitsText(websites({ mode: 'watchOnly' }))).toBe(
+      'Nothing it would block has been asked for yet.',
+    )
+    expect(hitsText(websites({ mode: 'watchOnly', wouldBlockLookups: 3 }))).toBe(
+      'It would have blocked 3 lookups so far.',
+    )
+  })
+
+  it('says nothing for a program or for a rule that lets names through', () => {
+    expect(hitsText(aRule())).toBe('')
+    expect(hitsText(websites({ action: 'allow' }))).toBe('')
   })
 })
 

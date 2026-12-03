@@ -391,6 +391,14 @@ export function problem(status: number, detail: string, type = 'about:blank'): R
 /** Programs the fake service refuses to block, like the real one. */
 const protectedPrograms = ['svchost', 'lsass', 'msmpeng']
 
+/** Website names the fake service never blocks, like the real one. */
+const neverBlockedNames = ['github.com', 'windowsupdate.com']
+
+/** Whether the name, or a name above it, is one that is never blocked. */
+function isNeverBlocked(name: string): boolean {
+  return neverBlockedNames.some((known) => name === known || name.endsWith(`.${known}`))
+}
+
 /** The answer for a change that this caller may not make, or nothing when it is allowed. */
 function refuseControl(): Response | null {
   if (fake.blocking.state === 'needsService') {
@@ -524,7 +532,17 @@ export const handlers = [
     return HttpResponse.json(fake.blocking)
   }),
   http.get(api('/api/v1/rules'), () => HttpResponse.json({ items: fake.rules.rules })),
-  http.get(api('/api/v1/rules/preview'), () => HttpResponse.json(fake.rules.preview)),
+  http.get(api('/api/v1/rules/preview'), ({ request }) => {
+    const names = new URL(request.url).searchParams.get('names')
+    if (names?.split(',').some((name) => isNeverBlocked(name.trim().toLowerCase()))) {
+      return problem(
+        422,
+        'SpiderRed never blocks this name, because Windows or SpiderRed needs it to work.',
+        'urn:spiderred:problem:protected',
+      )
+    }
+    return HttpResponse.json(fake.rules.preview)
+  }),
   http.post(api('/api/v1/rules'), async ({ request }) => {
     const refused = refuseControl()
     if (refused) return refused
@@ -551,6 +569,23 @@ export const handlers = [
         )
       }
       body.subject = { kind: 'program', program }
+    } else {
+      const names = body.subject.names.map((name) => name.trim().toLowerCase().replace(/^\*\./, ''))
+      if (names.some((name) => !name.includes('.'))) {
+        return problem(
+          422,
+          'That is not a website name. Use a name like example.com.',
+          'urn:spiderred:problem:invalid-rule',
+        )
+      }
+      if (body.action === 'block' && names.some(isNeverBlocked)) {
+        return problem(
+          422,
+          'SpiderRed never blocks this name, because Windows or SpiderRed needs it to work.',
+          'urn:spiderred:problem:protected',
+        )
+      }
+      body.subject = { kind: 'websites', names, deviceId: body.subject.deviceId }
     }
     const rule: Rule = {
       id: fake.rules.nextRuleId++,

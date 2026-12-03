@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { Change } from '@/api/generated/Change'
 import type { PauseChoice } from '@/api/generated/PauseChoice'
@@ -7,10 +9,19 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
+import { useDevices } from '@/features/devices/use-devices'
 import { plural, timeAgo } from '@/lib/format'
 
+import { BlockWebsitesDialog } from './block-websites-dialog'
 import { ReadOnlyNote } from './read-only-note'
-import { pauseText, ruleStateText, ruleTitle, timingText } from './rule-text'
+import {
+  hitsText,
+  pauseText,
+  ruleStateText,
+  ruleTitle,
+  timingText,
+  websitesText,
+} from './rule-text'
 import {
   useBlocking,
   useChanges,
@@ -21,7 +32,8 @@ import {
   useUpdateRule,
 } from './use-blocking'
 
-/** Everything about stopping programs: how it is going, the rules, and what changed (ADR-030). */
+/** Everything about stopping programs and websites: how it is going, the rules, and what changed
+ * (ADR-030, ADR-032). */
 export function BlockingPage() {
   const status = useBlocking()
   const rules = useRules()
@@ -33,8 +45,9 @@ export function BlockingPage() {
           Blocking
         </h2>
         <p className="text-sm text-muted-foreground">
-          Stop a program on this PC from using the network. Every rule can be watched first, paused
-          and undone. SpiderRed will not block programs that Windows needs to work.
+          Stop a program on this PC from using the network, or stop devices at home from opening a
+          website. Every rule can be watched first, paused and undone. SpiderRed will not block what
+          Windows and SpiderRed need to work.
         </p>
       </div>
 
@@ -51,14 +64,15 @@ export function BlockingPage() {
                     status={current}
                     empty="No program is blocked. To block one, press Block… next to it on the Activity page."
                   />
-                  {all.some((rule) => rule.subject.kind === 'websites') ? (
-                    <RulesCard
-                      title="Websites"
-                      rules={all.filter((rule) => rule.subject.kind === 'websites')}
-                      status={current}
-                      empty=""
-                    />
-                  ) : null}
+                  <RulesCard
+                    title="Websites"
+                    rules={all.filter((rule) => rule.subject.kind === 'websites')}
+                    status={current}
+                    empty="No website is blocked. Press Block websites… to add one, or press Block… next to a name on the Name lookups page."
+                    actions={
+                      <BlockWebsitesDialog label="Block websites…" ariaLabel="Block websites" />
+                    }
+                  />
                 </>
               )}
             </Query>
@@ -148,16 +162,19 @@ function RulesCard({
   rules,
   status,
   empty,
+  actions = null,
 }: {
   title: string
   rules: Rule[]
   status: BlockingStatus
   empty: string
+  actions?: ReactNode
 }) {
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
         <CardTitle>{title}</CardTitle>
+        {actions}
       </CardHeader>
       <CardContent>
         {rules.length === 0 ? (
@@ -179,8 +196,12 @@ function RulesCard({
 function RuleRow({ rule, status }: { rule: Rule; status: BlockingStatus }) {
   const update = useUpdateRule()
   const remove = useDeleteRule()
+  const devices = useDevices()
   const canChange = status.canChange && status.state !== 'needsService'
   const name = ruleTitle(rule)
+  const deviceId = rule.subject.kind === 'websites' ? rule.subject.deviceId : null
+  const deviceName = devices.data?.find((device) => device.id === deviceId)?.name ?? null
+  const hits = hitsText(rule)
   const busy = update.isPending || remove.isPending
   const error = update.error ?? remove.error
 
@@ -189,7 +210,13 @@ function RuleRow({ rule, status }: { rule: Rule; status: BlockingStatus }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <h3 className="font-medium break-all">{name}</h3>
+          {rule.subject.kind === 'websites' ? (
+            <p className="text-sm break-all text-muted-foreground">
+              {websitesText(rule, deviceName)}
+            </p>
+          ) : null}
           <p className="text-sm text-muted-foreground">{timingText(rule.timing)}</p>
+          {hits === '' ? null : <p className="text-sm text-muted-foreground">{hits}</p>}
         </div>
         <Badge variant={rule.enabled && rule.mode === 'enforce' ? 'default' : 'secondary'}>
           {ruleStateText(rule, status)}
@@ -207,19 +234,21 @@ function RuleRow({ rule, status }: { rule: Rule; status: BlockingStatus }) {
           />
           <span className="text-sm">{rule.enabled ? 'On' : 'Off'}</span>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!canChange || busy}
-          onClick={() => {
-            update.mutate({
-              id: rule.id,
-              change: { mode: rule.mode === 'enforce' ? 'watchOnly' : 'enforce' },
-            })
-          }}
-        >
-          {rule.mode === 'enforce' ? `Only watch ${name}` : `Start blocking ${name}`}
-        </Button>
+        {rule.action === 'allow' ? null : (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!canChange || busy}
+            onClick={() => {
+              update.mutate({
+                id: rule.id,
+                change: { mode: rule.mode === 'enforce' ? 'watchOnly' : 'enforce' },
+              })
+            }}
+          >
+            {rule.mode === 'enforce' ? `Only watch ${name}` : `Start blocking ${name}`}
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="sm"
