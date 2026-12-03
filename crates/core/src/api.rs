@@ -582,6 +582,67 @@ pub struct DevicePresenceList {
     pub items: Vec<DevicePresence>,
 }
 
+/// How often one device asked for names, over a range.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DeviceLookups {
+    /// The device's id, as in [`Device::id`].
+    pub device_id: i64,
+    /// Name to show.
+    pub name: String,
+    /// What the device probably is.
+    pub kind: DeviceKind,
+    /// How many lookups it made.
+    pub lookups: u64,
+}
+
+/// Answer of `GET /api/v1/history/lookup-devices` (ADR-027).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DeviceLookupList {
+    /// The range that was asked for.
+    pub range: HistoryRange,
+    /// The devices that asked most, most first. The router and this PC are left out.
+    pub items: Vec<DeviceLookups>,
+    /// How many lookups all devices made, also the ones that cannot be told by device.
+    pub total_lookups: u64,
+    /// How many seconds of the range the name server was on. Less than the range means the
+    /// rest was not measured.
+    pub measured_seconds: u64,
+}
+
+/// A name that a device asked for, and how often.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NamedLookup {
+    /// Website name, or the service that a group of names belongs to.
+    pub name: String,
+    /// How many lookups.
+    pub lookups: u64,
+    /// Plain words for the name. For a group this is the service the names belong to.
+    pub about: Option<About>,
+    /// The names counted in a group, most asked first. Empty when `name` is not a group.
+    pub includes: Vec<String>,
+}
+
+/// Answer of `GET /api/v1/history/lookups` (ADR-027).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NamedLookupList {
+    /// The range that was asked for.
+    pub range: HistoryRange,
+    /// The device the names are for.
+    pub device_id: i64,
+    /// The names that were asked for most, most first.
+    pub items: Vec<NamedLookup>,
+    /// Lookups of everything that is not listed.
+    pub other_lookups: u64,
+}
+
 /// What kind of program or website something is. A guess from the directory, see
 /// [`crate::directory`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -892,6 +953,41 @@ pub struct DnsSensorChecks {
     pub ipv6_name_server: Option<bool>,
 }
 
+/// A device in a short list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DeviceRef {
+    /// The device's id, as in [`Device::id`].
+    pub id: i64,
+    /// Name to show.
+    pub name: String,
+    /// What the device probably is.
+    pub kind: DeviceKind,
+}
+
+/// Which devices ask through the DNS sensor, over the last 24 hours (ADR-027).
+///
+/// The router and this PC are not counted.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DnsCoverage {
+    /// How many devices are online now.
+    pub devices_online: u32,
+    /// Online devices that asked.
+    pub using: Vec<DeviceRef>,
+    /// Online devices that did not ask. They may use another name server, or have not
+    /// reconnected since the router was changed.
+    pub not_using: Vec<DeviceRef>,
+    /// Devices that asked for the name of an encrypted-name-lookup service. They probably ask
+    /// it, and not this PC, for most of what they look up.
+    pub encrypted_dns: Vec<DeviceRef>,
+    /// How many seconds of the last 24 hours the name server was on. Less than a day means a
+    /// device may simply not have asked yet.
+    pub measured_seconds: u64,
+}
+
 /// Answer of `GET /api/v1/lookups`: how the DNS sensor is doing (ADR-027).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -917,6 +1013,8 @@ pub struct DnsSensorStatus {
     pub last_lookup_at: Option<Timestamp>,
     /// Warnings.
     pub checks: DnsSensorChecks,
+    /// Which devices ask. Filled in by the route, from the history.
+    pub coverage: DnsCoverage,
 }
 
 impl Default for DnsSensorStatus {
@@ -932,6 +1030,7 @@ impl Default for DnsSensorStatus {
             lookups_last_hour: 0,
             last_lookup_at: None,
             checks: DnsSensorChecks::default(),
+            coverage: DnsCoverage::default(),
         }
     }
 }

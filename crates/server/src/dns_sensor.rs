@@ -13,7 +13,8 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use spiderred_core::api::{
-    BackendMode, DnsSensorChecks, DnsSensorProblem, DnsSensorState, DnsSensorStatus, Settings,
+    BackendMode, DnsCoverage, DnsSensorChecks, DnsSensorProblem, DnsSensorState, DnsSensorStatus,
+    Settings,
 };
 use spiderred_core::dns_sensor::{
     InFlight, LookupTally, SELF_TEST_NAME, backup_address, checks, listen_address, may_ask,
@@ -56,6 +57,10 @@ const HOUR: Duration = Duration::from_hours(1);
 
 /// How often a sample of the lookup count is taken for that.
 const SAMPLE_EVERY: Duration = Duration::from_secs(30);
+
+/// The longest stretch that counts as listened between two looks at the status. A longer gap
+/// means the PC was asleep, and the sensor heard nothing.
+const MAX_LISTEN_STEP: Duration = Duration::from_secs(10);
 
 /// After this many self-tests in a row without an answer the ports are opened again.
 const SELF_TESTS_BEFORE_RESTART: u32 = 2;
@@ -129,6 +134,8 @@ pub(crate) struct DnsSensor {
     /// What the last check found, for the status.
     last_check: Check,
     last_problem: Option<DnsSensorProblem>,
+    /// When the status was refreshed last, to measure how long the sensor listened.
+    last_refresh: Instant,
 }
 
 /// Whether the firewall rules of the sensor may be there.
@@ -152,6 +159,23 @@ struct Check {
 }
 
 impl DnsSensor {
+    /// Counts a lookup as if `client` had sent it. For tests: the real sensor counts what
+    /// arrives on its ports.
+    pub(crate) fn count_lookup(&self, client: IpAddr, name: &str) {
+        self.shared
+            .tally
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .record(client, name, self.clock.now());
+        self.shared.lookups.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// What the relay counted since the monitor took it last. The monitor saves it with the
+    /// history.
+    pub(crate) fn tally(&self) -> Arc<Mutex<LookupTally>> {
+        Arc::clone(&self.shared.tally)
+    }
+
     pub(crate) fn new(
         source: Arc<dyn NetSource>,
         settings: watch::Receiver<Settings>,
@@ -199,6 +223,7 @@ impl DnsSensor {
             last_lookup_at: None,
             last_check: Check::default(),
             last_problem: None,
+            last_refresh: Instant::now(),
         };
         (sensor, status_rx)
     }
@@ -415,15 +440,26 @@ impl DnsSensor {
         let now = self.clock.now();
         self.take_sample(now);
         let policy = Arc::clone(&self.shared.policy.borrow());
-        self.last_lookup_at = self
-            .shared
-            .tally
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .recent_clients()
-            .into_iter()
-            .find(|(client, _)| !is_this_pc(*client, &policy.net))
-            .map(|(_, at)| at);
+        let moment = Instant::now();
+        let listened = moment
+            .duration_since(self.last_refresh)
+            .min(MAX_LISTEN_STEP);
+        self.last_refresh = moment;
+        {
+            let mut tally = self
+                .shared
+                .tally
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if self.running.is_some() {
+                tally.add_measured(listened);
+            }
+            self.last_lookup_at = tally
+                .recent_clients()
+                .into_iter()
+                .find(|(client, _)| !is_this_pc(*client, &policy.net))
+                .map(|(_, at)| at);
+        }
 
         let wanted = self.settings.borrow().dns_sensor;
         let state = if self.mode != BackendMode::Service {
@@ -500,6 +536,8 @@ impl DnsSensor {
             lookups_last_hour: self.lookups_last_hour(),
             last_lookup_at: self.last_lookup_at,
             checks: self.last_check.checks,
+            // The route fills it in from the history.
+            coverage: DnsCoverage::default(),
         };
         let changed = self.status.send_if_modified(|current| {
             if *current == new {

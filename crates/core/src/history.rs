@@ -35,6 +35,10 @@ pub const MAX_PROGRAMS_PER_MINUTE: usize = 100;
 /// The most websites kept per minute. Anything beyond it only counts in the totals.
 pub const MAX_WEBSITES_PER_MINUTE: usize = 200;
 
+/// The most pairs of device and name kept per minute. Anything beyond it only counts in the
+/// sensor's total.
+pub const MAX_LOOKUP_PAIRS_PER_MINUTE: usize = 500;
+
 /// Minute rows are kept this long.
 pub const KEEP_MINUTES_FOR: Duration = Duration::from_hours(48);
 
@@ -173,6 +177,36 @@ pub struct PresenceRow {
     pub online_ms: u64,
 }
 
+/// One row of `lookup_history`: how often a device asked for a name in one bucket (ADR-027).
+/// There are hour and day rows only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LookupRow {
+    /// How long the bucket is.
+    pub resolution: HistoryResolution,
+    /// When the bucket starts, in Unix milliseconds.
+    pub bucket_ms: i64,
+    /// The device that asked.
+    pub device_id: DeviceId,
+    /// The name it asked for.
+    pub name: String,
+    /// How many times.
+    pub lookups: u64,
+}
+
+/// One row of `sensor_history`: how long the DNS sensor listened in one bucket, and how many
+/// lookups it saw from all devices together, also the ones that are not listed by device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SensorRow {
+    /// How long the bucket is.
+    pub resolution: HistoryResolution,
+    /// When the bucket starts, in Unix milliseconds.
+    pub bucket_ms: i64,
+    /// How long the sensor listened, in milliseconds.
+    pub measured_ms: u64,
+    /// How many lookups it saw.
+    pub lookups: u64,
+}
+
 /// Everything one flush writes. The rows are to be added to what the database holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HistoryBatch {
@@ -182,6 +216,10 @@ pub struct HistoryBatch {
     pub names: Vec<NameRow>,
     /// Time online per device.
     pub presence: Vec<PresenceRow>,
+    /// Name lookups per device and name.
+    pub lookups: Vec<LookupRow>,
+    /// How long the DNS sensor listened, and how many lookups it saw.
+    pub sensor: Vec<SensorRow>,
     /// What the files of the programs in `names` say about themselves (ADR-025). The server
     /// fills this in after the batch is drained.
     pub program_files: Vec<ProgramFileRow>,
@@ -193,6 +231,8 @@ impl HistoryBatch {
         self.usage.is_empty()
             && self.names.is_empty()
             && self.presence.is_empty()
+            && self.lookups.is_empty()
+            && self.sensor.is_empty()
             && self.program_files.is_empty()
     }
 }
@@ -212,12 +252,26 @@ pub struct PcUse<'a> {
     pub sent: u64,
 }
 
+/// How often one device asked for one name, as the DNS sensor counted it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceLookup<'a> {
+    /// The device that asked.
+    pub device: DeviceId,
+    /// The name it asked for.
+    pub name: &'a str,
+    /// How many times.
+    pub count: u32,
+}
+
 #[derive(Default)]
 struct Minute {
     totals: [Totals; 4],
     programs: HashMap<String, (u64, u64)>,
     websites: HashMap<String, (u64, u64)>,
     online_ms: HashMap<DeviceId, u64>,
+    lookups: HashMap<(DeviceId, String), u64>,
+    sensor_ms: u64,
+    sensor_lookups: u64,
 }
 
 /// What was measured since the last flush, kept per minute. Memory only.
@@ -292,6 +346,33 @@ impl HistoryBuffer {
         self.trim();
     }
 
+    /// The DNS sensor listened for `listened` up to `at` and saw `total` lookups, `named` of
+    /// them by device and name. Nothing is added when it did neither.
+    pub fn add_lookups(
+        &mut self,
+        at: Timestamp,
+        listened: Duration,
+        total: u64,
+        named: &[DeviceLookup<'_>],
+    ) {
+        let ms = millis(listened);
+        if ms == 0 && total == 0 {
+            return;
+        }
+        let minute = self.minute(at);
+        minute.sensor_ms = minute.sensor_ms.saturating_add(ms);
+        minute.sensor_lookups = minute.sensor_lookups.saturating_add(total);
+        for lookup in named {
+            let key = (lookup.device, lookup.name.to_owned());
+            if let Some(count) = minute.lookups.get_mut(&key) {
+                *count = count.saturating_add(u64::from(lookup.count));
+            } else if minute.lookups.len() < MAX_LOOKUP_PAIRS_PER_MINUTE {
+                minute.lookups.insert(key, u64::from(lookup.count));
+            }
+        }
+        self.trim();
+    }
+
     /// The router's counters moved by these bytes over `elapsed` up to `at`.
     pub fn add_home(&mut self, at: Timestamp, elapsed: Duration, received: u64, sent: u64) {
         let minute = self.minute(at);
@@ -305,94 +386,16 @@ impl HistoryBuffer {
 
     /// Takes everything out, as rows for each resolution. The buffer is empty afterwards.
     pub fn drain(&mut self, zone: &TimeZone) -> HistoryBatch {
-        const RESOLUTIONS: [HistoryResolution; 3] = [
-            HistoryResolution::Minute,
-            HistoryResolution::Hour,
-            HistoryResolution::Day,
-        ];
         let minutes = std::mem::take(&mut self.minutes);
-
-        let mut usage: HashMap<(usize, i64, Scope), Totals> = HashMap::new();
-        let mut names: HashMap<(usize, i64, NameKind, String), (u64, u64)> = HashMap::new();
-        let mut presence: HashMap<(usize, i64, DeviceId), u64> = HashMap::new();
-
+        let mut sums = Sums::default();
         for (minute_ms, minute) in minutes {
             let at = from_ms(minute_ms);
             for (rank, resolution) in RESOLUTIONS.into_iter().enumerate() {
                 let bucket = bucket_start(resolution, at, zone).as_millisecond();
-                for scope in Scope::ALL {
-                    let totals = minute.totals[scope.index()];
-                    if !totals.is_empty() {
-                        usage.entry((rank, bucket, scope)).or_default().add(totals);
-                    }
-                }
-                for (kind, map) in [
-                    (NameKind::Program, &minute.programs),
-                    (NameKind::Website, &minute.websites),
-                ] {
-                    for (name, (received, sent)) in map {
-                        let entry = names.entry((rank, bucket, kind, name.clone())).or_default();
-                        entry.0 = entry.0.saturating_add(*received);
-                        entry.1 = entry.1.saturating_add(*sent);
-                    }
-                }
-                for (device, online_ms) in &minute.online_ms {
-                    let entry = presence.entry((rank, bucket, *device)).or_default();
-                    *entry = entry.saturating_add(*online_ms);
-                }
+                sums.add(rank, bucket, &minute);
             }
         }
-
-        let mut batch = HistoryBatch {
-            usage: usage
-                .into_iter()
-                .map(|((rank, bucket_ms, scope), totals)| UsageRow {
-                    resolution: RESOLUTIONS[rank],
-                    bucket_ms,
-                    scope,
-                    totals,
-                })
-                .collect(),
-            names: names
-                .into_iter()
-                .map(
-                    |((rank, bucket_ms, kind, name), (received, sent))| NameRow {
-                        resolution: RESOLUTIONS[rank],
-                        bucket_ms,
-                        kind,
-                        name,
-                        received,
-                        sent,
-                    },
-                )
-                .collect(),
-            presence: presence
-                .into_iter()
-                .map(|((rank, bucket_ms, device_id), online_ms)| PresenceRow {
-                    resolution: RESOLUTIONS[rank],
-                    bucket_ms,
-                    device_id,
-                    online_ms,
-                })
-                .collect(),
-            program_files: Vec::new(),
-        };
-        // A fixed order keeps tests and database writes predictable.
-        batch
-            .usage
-            .sort_by_key(|row| (rank_of(row.resolution), row.bucket_ms, row.scope));
-        batch.names.sort_by(|a, b| {
-            (rank_of(a.resolution), a.bucket_ms, a.kind, &a.name).cmp(&(
-                rank_of(b.resolution),
-                b.bucket_ms,
-                b.kind,
-                &b.name,
-            ))
-        });
-        batch
-            .presence
-            .sort_by_key(|row| (rank_of(row.resolution), row.bucket_ms, row.device_id));
-        batch
+        sums.into_batch()
     }
 
     fn minute(&mut self, at: Timestamp) -> &mut Minute {
@@ -407,6 +410,165 @@ impl HistoryBuffer {
         while self.minutes.len() > MAX_BUFFERED_MINUTES {
             self.minutes.pop_first();
         }
+    }
+}
+
+/// The resolutions rows are written at, in the order of their `rank`.
+const RESOLUTIONS: [HistoryResolution; 3] = [
+    HistoryResolution::Minute,
+    HistoryResolution::Hour,
+    HistoryResolution::Day,
+];
+
+/// The minutes of a drain, added up into buckets. The first number of a key is the rank of the
+/// resolution in [`RESOLUTIONS`], the second the start of the bucket.
+#[derive(Default)]
+struct Sums {
+    usage: HashMap<(usize, i64, Scope), Totals>,
+    names: HashMap<(usize, i64, NameKind, String), (u64, u64)>,
+    presence: HashMap<(usize, i64, DeviceId), u64>,
+    lookups: HashMap<(usize, i64, DeviceId, String), u64>,
+    sensor: HashMap<(usize, i64), (u64, u64)>,
+}
+
+impl Sums {
+    /// Adds one minute to the bucket of resolution `rank` that starts at `bucket`.
+    fn add(&mut self, rank: usize, bucket: i64, minute: &Minute) {
+        for scope in Scope::ALL {
+            let totals = minute.totals[scope.index()];
+            if !totals.is_empty() {
+                self.usage
+                    .entry((rank, bucket, scope))
+                    .or_default()
+                    .add(totals);
+            }
+        }
+        for (kind, map) in [
+            (NameKind::Program, &minute.programs),
+            (NameKind::Website, &minute.websites),
+        ] {
+            for (name, (received, sent)) in map {
+                let entry = self
+                    .names
+                    .entry((rank, bucket, kind, name.clone()))
+                    .or_default();
+                entry.0 = entry.0.saturating_add(*received);
+                entry.1 = entry.1.saturating_add(*sent);
+            }
+        }
+        for (device, online_ms) in &minute.online_ms {
+            let entry = self.presence.entry((rank, bucket, *device)).or_default();
+            *entry = entry.saturating_add(*online_ms);
+        }
+        if minute.sensor_ms > 0 || minute.sensor_lookups > 0 {
+            let entry = self.sensor.entry((rank, bucket)).or_default();
+            entry.0 = entry.0.saturating_add(minute.sensor_ms);
+            entry.1 = entry.1.saturating_add(minute.sensor_lookups);
+        }
+        // Names per device are kept by the hour and the day only.
+        if RESOLUTIONS.get(rank) != Some(&HistoryResolution::Minute) {
+            for ((device, name), count) in &minute.lookups {
+                let entry = self
+                    .lookups
+                    .entry((rank, bucket, *device, name.clone()))
+                    .or_default();
+                *entry = entry.saturating_add(*count);
+            }
+        }
+    }
+
+    /// The rows, in a fixed order that keeps tests and database writes predictable.
+    fn into_batch(self) -> HistoryBatch {
+        let resolution = |rank: usize| {
+            RESOLUTIONS
+                .get(rank)
+                .copied()
+                .unwrap_or(HistoryResolution::Day)
+        };
+        let mut batch = HistoryBatch {
+            usage: self
+                .usage
+                .into_iter()
+                .map(|((rank, bucket_ms, scope), totals)| UsageRow {
+                    resolution: resolution(rank),
+                    bucket_ms,
+                    scope,
+                    totals,
+                })
+                .collect(),
+            names: self
+                .names
+                .into_iter()
+                .map(
+                    |((rank, bucket_ms, kind, name), (received, sent))| NameRow {
+                        resolution: resolution(rank),
+                        bucket_ms,
+                        kind,
+                        name,
+                        received,
+                        sent,
+                    },
+                )
+                .collect(),
+            presence: self
+                .presence
+                .into_iter()
+                .map(|((rank, bucket_ms, device_id), online_ms)| PresenceRow {
+                    resolution: resolution(rank),
+                    bucket_ms,
+                    device_id,
+                    online_ms,
+                })
+                .collect(),
+            lookups: self
+                .lookups
+                .into_iter()
+                .map(|((rank, bucket_ms, device_id, name), count)| LookupRow {
+                    resolution: resolution(rank),
+                    bucket_ms,
+                    device_id,
+                    name,
+                    lookups: count,
+                })
+                .collect(),
+            sensor: self
+                .sensor
+                .into_iter()
+                .map(|((rank, bucket_ms), (measured_ms, lookups))| SensorRow {
+                    resolution: resolution(rank),
+                    bucket_ms,
+                    measured_ms,
+                    lookups,
+                })
+                .collect(),
+            program_files: Vec::new(),
+        };
+        batch
+            .usage
+            .sort_by_key(|row| (rank_of(row.resolution), row.bucket_ms, row.scope));
+        batch.names.sort_by(|a, b| {
+            (rank_of(a.resolution), a.bucket_ms, a.kind, &a.name).cmp(&(
+                rank_of(b.resolution),
+                b.bucket_ms,
+                b.kind,
+                &b.name,
+            ))
+        });
+        batch
+            .presence
+            .sort_by_key(|row| (rank_of(row.resolution), row.bucket_ms, row.device_id));
+        batch.lookups.sort_by(|a, b| {
+            (rank_of(a.resolution), a.bucket_ms, a.device_id, &a.name).cmp(&(
+                rank_of(b.resolution),
+                b.bucket_ms,
+                b.device_id,
+                &b.name,
+            ))
+        });
+        batch
+            .sensor
+            .sort_by_key(|row| (rank_of(row.resolution), row.bucket_ms));
+        batch
     }
 }
 
@@ -830,6 +992,122 @@ mod tests {
             .unwrap();
         assert_eq!((home.totals.received, home.totals.sent), (4_000, 400));
         assert_eq!(home.totals.measured_ms, 10_000);
+    }
+
+    #[test]
+    fn adds_lookups_per_device_by_the_hour_and_the_day_only() {
+        let mut buffer = HistoryBuffer::new();
+        let (phone, tv) = (DeviceId(2), DeviceId(3));
+        let named = |device, name, count| DeviceLookup {
+            device,
+            name,
+            count,
+        };
+        buffer.add_lookups(
+            at("2026-12-02T10:05:30Z"),
+            Duration::from_mins(1),
+            5,
+            &[named(phone, "example.com", 3), named(tv, "example.com", 1)],
+        );
+        buffer.add_lookups(
+            at("2026-12-02T10:06:30Z"),
+            Duration::from_mins(1),
+            2,
+            &[named(phone, "example.com", 2)],
+        );
+        let batch = buffer.drain(&utc());
+
+        assert!(
+            batch
+                .lookups
+                .iter()
+                .all(|row| row.resolution != HistoryResolution::Minute),
+            "names are not kept by the minute"
+        );
+        let hour = |device| {
+            batch
+                .lookups
+                .iter()
+                .find(|row| row.resolution == HistoryResolution::Hour && row.device_id == device)
+                .map(|row| (row.name.as_str(), row.lookups))
+        };
+        assert_eq!(hour(phone), Some(("example.com", 5)));
+        assert_eq!(hour(tv), Some(("example.com", 1)));
+        assert_eq!(
+            batch
+                .lookups
+                .iter()
+                .filter(|row| row.resolution == HistoryResolution::Day)
+                .count(),
+            2
+        );
+
+        let minutes: Vec<_> = batch
+            .sensor
+            .iter()
+            .filter(|row| row.resolution == HistoryResolution::Minute)
+            .map(|row| (row.measured_ms, row.lookups))
+            .collect();
+        assert_eq!(minutes, vec![(60_000, 5), (60_000, 2)]);
+        let hour_row = batch
+            .sensor
+            .iter()
+            .find(|row| row.resolution == HistoryResolution::Hour)
+            .unwrap();
+        assert_eq!((hour_row.measured_ms, hour_row.lookups), (120_000, 7));
+    }
+
+    #[test]
+    fn records_listening_time_when_nobody_asked() {
+        let mut buffer = HistoryBuffer::new();
+        buffer.add_lookups(at("2026-12-02T10:05:30Z"), Duration::from_mins(1), 0, &[]);
+        let batch = buffer.drain(&utc());
+        assert!(batch.lookups.is_empty());
+        assert_eq!(batch.sensor.len(), 3, "a row per resolution");
+        assert!(
+            batch
+                .sensor
+                .iter()
+                .all(|row| row.measured_ms == 60_000 && row.lookups == 0)
+        );
+    }
+
+    #[test]
+    fn adds_nothing_when_the_sensor_neither_listened_nor_saw_a_lookup() {
+        let mut buffer = HistoryBuffer::new();
+        buffer.add_lookups(at("2026-12-02T10:05:30Z"), Duration::ZERO, 0, &[]);
+        assert!(buffer.is_empty());
+        assert!(buffer.drain(&utc()).is_empty());
+    }
+
+    #[test]
+    fn stops_naming_new_pairs_at_the_limit_but_keeps_the_total() {
+        let mut buffer = HistoryBuffer::new();
+        let names: Vec<String> = (0..MAX_LOOKUP_PAIRS_PER_MINUTE + 5)
+            .map(|n| format!("site{n}.example.com"))
+            .collect();
+        let lookups: Vec<_> = names
+            .iter()
+            .map(|name| DeviceLookup {
+                device: DeviceId(2),
+                name,
+                count: 1,
+            })
+            .collect();
+        buffer.add_lookups(at("2026-12-02T10:05:30Z"), Duration::ZERO, 1_000, &lookups);
+        let batch = buffer.drain(&utc());
+        let hour_names = batch
+            .lookups
+            .iter()
+            .filter(|row| row.resolution == HistoryResolution::Hour)
+            .count();
+        assert_eq!(hour_names, MAX_LOOKUP_PAIRS_PER_MINUTE);
+        let hour = batch
+            .sensor
+            .iter()
+            .find(|row| row.resolution == HistoryResolution::Hour)
+            .unwrap();
+        assert_eq!(hour.lookups, 1_000);
     }
 
     #[test]

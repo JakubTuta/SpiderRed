@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::net::IpAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
@@ -12,7 +12,8 @@ use spiderred_core::devices::{Sighting, StoredDevice, build_devices, sightings};
 use spiderred_core::directory::connection_about;
 use spiderred_core::discovery::{DeviceHint, DiscoveryStatus};
 use spiderred_core::dns_cache::DnsCache;
-use spiderred_core::history::{HistoryBatch, HistoryBuffer, NameKind, PcUse};
+use spiderred_core::dns_sensor::{LookupTally, clients_by_address};
+use spiderred_core::history::{DeviceLookup, HistoryBatch, HistoryBuffer, NameKind, PcUse};
 use spiderred_core::live::{LiveState, Resource, changed_resources};
 use spiderred_core::model::{DeviceId, IpScope, MacAddress, ip_scope};
 use spiderred_core::net_source::{
@@ -43,6 +44,8 @@ pub(crate) struct Monitor {
     refresh: Arc<Notify>,
     /// Wakes the monitor to forget history that was not written yet (after "Delete history").
     history_reset: Arc<Notify>,
+    /// What the DNS sensor counted since the last flush (ADR-027). Saved with the history.
+    lookup_tally: Arc<Mutex<LookupTally>>,
     config: ServerConfig,
     discovery_updates: mpsc::Receiver<DiscoveryUpdate>,
     announcer: Announcer,
@@ -90,6 +93,7 @@ impl Monitor {
         events: broadcast::Sender<Resource>,
         refresh: Arc<Notify>,
         history_reset: Arc<Notify>,
+        lookup_tally: Arc<Mutex<LookupTally>>,
         discovery_updates: mpsc::Receiver<DiscoveryUpdate>,
         announcer: Announcer,
         config: ServerConfig,
@@ -101,6 +105,7 @@ impl Monitor {
             events,
             refresh,
             history_reset,
+            lookup_tally,
             config,
             discovery_updates,
             announcer,
@@ -177,6 +182,7 @@ impl Monitor {
     /// Writes what was measured since the last write to the history. A batch that cannot be
     /// written is kept, up to an hour of them, and tried again with the next one.
     pub(crate) async fn flush_history(&mut self) {
+        self.collect_lookups();
         if !self.history.is_empty() {
             let mut batch = self.history.drain(&self.config.time_zone);
             if !batch.is_empty() {
@@ -231,11 +237,47 @@ impl Monitor {
         }
     }
 
+    /// Moves what the DNS sensor counted into the history buffer, by device. A lookup from an
+    /// address that belongs to no known device only counts in the total.
+    fn collect_lookups(&mut self) {
+        let batch = self
+            .lookup_tally
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drain();
+        if batch.is_empty() {
+            return;
+        }
+        let devices = Arc::clone(&self.live.borrow());
+        let by_address = clients_by_address(&devices.devices);
+        let named: Vec<DeviceLookup<'_>> = batch
+            .counts
+            .iter()
+            .filter_map(|pair| {
+                Some(DeviceLookup {
+                    device: *by_address.get(&pair.client)?,
+                    name: &pair.name,
+                    count: pair.count,
+                })
+            })
+            .collect();
+        self.history.add_lookups(
+            self.config.clock.now(),
+            Duration::from_millis(batch.measured_ms),
+            batch.total,
+            &named,
+        );
+    }
+
     /// Forgets the history that was not written yet. After the user deleted all history, so the
     /// last minute does not come back.
     fn forget_unsaved_history(&mut self) {
         self.history = HistoryBuffer::new();
         self.history_pending.clear();
+        self.lookup_tally
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drain();
     }
 
     /// Does what the run loop does when "Delete history" asked for a reset, without waiting.

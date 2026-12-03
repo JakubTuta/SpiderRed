@@ -1,5 +1,6 @@
 //! HTTP handlers for `/api/v1/history` (ADR-022).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::extract::{RawQuery, State};
@@ -8,11 +9,14 @@ use axum::routing::{delete, get};
 use axum::{Json, Router};
 use jiff::Timestamp;
 use spiderred_core::api::{
-    DevicePresence, DevicePresenceList, HistoryRange, NamedUsage, NamedUsageList, UsageHistory,
+    DeviceLookupList, DeviceLookups, DevicePresence, DevicePresenceList, DnsCoverage, HistoryRange,
+    HistoryResolution, NamedLookup, NamedLookupList, NamedUsage, NamedUsageList, UsageHistory,
 };
 use spiderred_core::directory::group_websites;
+use spiderred_core::dns_sensor::{coverage, is_encrypted_dns_name};
 use spiderred_core::history::{self, NameKind, Scope};
 use spiderred_core::live::Resource;
+use spiderred_core::model::DeviceId;
 use spiderred_core::program_files::ProgramFiles;
 use spiderred_store::StoreError;
 
@@ -29,6 +33,9 @@ const WEBSITE_CANDIDATES: usize = 500;
 /// How many devices the presence view lists.
 const MOST_DEVICES: usize = 50;
 
+/// Coverage looks at this much time (ADR-027).
+const COVERAGE_MS: i64 = 24 * 60 * 60 * 1000;
+
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/history", delete(delete_history))
@@ -36,30 +43,48 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/history/programs", get(programs))
         .route("/api/v1/history/websites", get(websites))
         .route("/api/v1/history/devices", get(devices))
+        .route("/api/v1/history/lookup-devices", get(lookup_devices))
+        .route("/api/v1/history/lookups", get(lookups))
 }
 
-/// Reads `range=<name>` from a query string. Missing means a day. Anything else is a bad
-/// request.
-fn parse_range(query: Option<&str>) -> Result<HistoryRange, ApiError> {
-    let Some(query) = query.filter(|query| !query.is_empty()) else {
-        return Ok(HistoryRange::Day);
+/// What a query string asks for: a range, and for one view also a device.
+struct Asked {
+    range: HistoryRange,
+    device: Option<i64>,
+}
+
+/// Reads `range=<name>` and, if `device_allowed`, `device=<id>` from a query string. A missing
+/// range means a day. Anything else is a bad request.
+fn parse_query(query: Option<&str>, device_allowed: bool) -> Result<Asked, ApiError> {
+    let mut asked = Asked {
+        range: HistoryRange::Day,
+        device: None,
     };
-    let mut range = HistoryRange::Day;
+    let Some(query) = query.filter(|query| !query.is_empty()) else {
+        return Ok(asked);
+    };
     for pair in query.split('&') {
         match pair.split_once('=') {
             Some(("range", value)) => {
-                range = HistoryRange::parse(value).ok_or_else(|| {
+                asked.range = HistoryRange::parse(value).ok_or_else(|| {
                     ApiError::bad_request("\"range\" must be hour, day, week, month or year.")
                 })?;
             }
+            Some(("device", value)) if device_allowed => {
+                asked.device = Some(value.parse().map_err(|_| {
+                    ApiError::bad_request("\"device\" must be the id of a device.")
+                })?);
+            }
             _ => {
-                return Err(ApiError::bad_request(
-                    "Only \"range\" can be asked for here.",
-                ));
+                return Err(ApiError::bad_request(if device_allowed {
+                    "Only \"range\" and \"device\" can be asked for here."
+                } else {
+                    "Only \"range\" can be asked for here."
+                }));
             }
         }
     }
-    Ok(range)
+    Ok(asked)
 }
 
 /// The buckets of a range and the first and last start, for the database to look between.
@@ -71,7 +96,10 @@ struct Window {
 }
 
 fn window(state: &AppState, query: Option<&str>) -> Result<Window, ApiError> {
-    let range = parse_range(query)?;
+    window_of(state, parse_query(query, false)?.range)
+}
+
+fn window_of(state: &AppState, range: HistoryRange) -> Result<Window, ApiError> {
     let starts = history::window(range, state.clock.now(), &state.time_zone);
     let (Some(first), Some(last)) = (starts.first(), starts.last()) else {
         return Err(ApiError::internal());
@@ -252,6 +280,171 @@ async fn devices(
         watched_seconds,
         items,
     }))
+}
+
+/// Name lookups are kept by the hour and the day, so a range of minutes cannot be answered.
+fn lookup_window(state: &AppState, asked: &Asked) -> Result<Window, ApiError> {
+    if asked.range == HistoryRange::Hour {
+        return Err(ApiError::bad_request(
+            "Name lookups are kept by the hour and the day. Use day, week, month or year.",
+        ));
+    }
+    window_of(state, asked.range)
+}
+
+/// How often each device asked for names, and how long the name server was on (ADR-027). The
+/// router and this PC are left out.
+async fn lookup_devices(
+    State(state): State<AppState>,
+    RawQuery(query): RawQuery,
+) -> Result<Json<DeviceLookupList>, ApiError> {
+    let asked = parse_query(query.as_deref(), false)?;
+    let window = lookup_window(&state, &asked)?;
+    let resolution = window.range.resolution();
+    let (from, to) = (window.from_ms, window.to_ms);
+    let (by_device, sensor) = read(&state, move |store| {
+        Ok((
+            store.lookups_by_device(resolution, from, to)?,
+            store.sensor_rows(resolution, from, to)?,
+        ))
+    })
+    .await?;
+
+    let live = state.live.borrow().clone();
+    let mut items: Vec<DeviceLookups> = by_device
+        .into_iter()
+        .filter_map(|(device_id, lookups)| {
+            let device = live
+                .devices
+                .iter()
+                .find(|device| device.id == device_id.0)?;
+            if device.is_router || device.is_this_pc {
+                return None;
+            }
+            Some(DeviceLookups {
+                device_id: device.id,
+                name: device.name.clone(),
+                kind: device.kind,
+                lookups,
+            })
+        })
+        .collect();
+    items.truncate(MOST_DEVICES);
+    Ok(Json(DeviceLookupList {
+        range: window.range,
+        items,
+        total_lookups: sensor
+            .iter()
+            .fold(0_u64, |sum, row| sum.saturating_add(row.lookups)),
+        measured_seconds: measured_seconds(&sensor),
+    }))
+}
+
+/// The names one device asked for most. Names of one service are put together, as for websites.
+async fn lookups(
+    State(state): State<AppState>,
+    RawQuery(query): RawQuery,
+) -> Result<Json<NamedLookupList>, ApiError> {
+    let asked = parse_query(query.as_deref(), true)?;
+    let Some(device_id) = asked.device else {
+        return Err(ApiError::bad_request("Say which device with \"device\"."));
+    };
+    if !state
+        .live
+        .borrow()
+        .devices
+        .iter()
+        .any(|device| device.id == device_id)
+    {
+        return Err(ApiError::not_found("There is no device with that id."));
+    }
+    let window = lookup_window(&state, &asked)?;
+    let resolution = window.range.resolution();
+    let (from, to) = (window.from_ms, window.to_ms);
+    let (names, total) = read(&state, move |store| {
+        let names = store.lookups_of_device(
+            DeviceId(device_id),
+            resolution,
+            from,
+            to,
+            WEBSITE_CANDIDATES,
+        )?;
+        let total = store
+            .lookups_by_device(resolution, from, to)?
+            .into_iter()
+            .find(|(device, _)| device.0 == device_id)
+            .map_or(0, |(_, lookups)| lookups);
+        Ok((names, total))
+    })
+    .await?;
+
+    // Grouping works on bytes. A count goes in as "received" and comes out as a count.
+    let counted = names
+        .into_iter()
+        .map(|(name, lookups)| NamedUsage {
+            name,
+            received_bytes: lookups,
+            sent_bytes: 0,
+            about: None,
+            includes: Vec::new(),
+        })
+        .collect();
+    let items: Vec<NamedLookup> = group_websites(counted, TOP_NAMES)
+        .into_iter()
+        .map(|group| NamedLookup {
+            name: group.name,
+            lookups: group.received_bytes,
+            about: group.about,
+            includes: group.includes,
+        })
+        .collect();
+    let listed = items
+        .iter()
+        .fold(0_u64, |sum, item| sum.saturating_add(item.lookups));
+    Ok(Json(NamedLookupList {
+        range: window.range,
+        device_id,
+        items,
+        other_lookups: total.saturating_sub(listed),
+    }))
+}
+
+/// Which devices asked through the sensor in the last 24 hours (ADR-027).
+pub(crate) async fn lookup_coverage(state: &AppState) -> Result<DnsCoverage, ApiError> {
+    let now = state.clock.now().as_millisecond();
+    let from = history::bucket_start(
+        HistoryResolution::Hour,
+        jiff::Timestamp::from_millisecond(now.saturating_sub(COVERAGE_MS))
+            .unwrap_or(jiff::Timestamp::UNIX_EPOCH),
+        &state.time_zone,
+    )
+    .as_millisecond();
+    let (pairs, sensor) = read(state, move |store| {
+        Ok((
+            store.lookup_pairs_since(from)?,
+            store.sensor_rows(HistoryResolution::Hour, from, now)?,
+        ))
+    })
+    .await?;
+    let asked: BTreeSet<DeviceId> = pairs.iter().map(|(device, _)| *device).collect();
+    let encrypted: BTreeSet<DeviceId> = pairs
+        .iter()
+        .filter(|(_, name)| is_encrypted_dns_name(name))
+        .map(|(device, _)| *device)
+        .collect();
+    let live = state.live.borrow().clone();
+    Ok(coverage(
+        &live.devices,
+        &asked,
+        &encrypted,
+        measured_seconds(&sensor),
+    ))
+}
+
+fn measured_seconds(rows: &[spiderred_core::history::SensorRow]) -> u64 {
+    rows.iter()
+        .fold(0_u64, |sum, row| sum.saturating_add(row.measured_ms))
+        / 1000
 }
 
 /// Deletes all history. Devices and settings stay.

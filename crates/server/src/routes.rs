@@ -10,7 +10,7 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use futures_util::{Stream, StreamExt};
 use spiderred_core::api::{
-    AlertList, BackendMode, ConnectionList, Device, DeviceList, DnsSensorStatus,
+    AlertList, BackendMode, ConnectionList, Device, DeviceList, DnsSensorState, DnsSensorStatus,
     HISTORY_DAYS_CHOICES, Health, MergeDeviceRequest, NetworkSummary, Settings, TrafficList,
     UpdateDeviceRequest, UpdateSettingsRequest,
 };
@@ -134,9 +134,16 @@ async fn settings(State(state): State<AppState>) -> Json<Settings> {
 }
 
 /// How the DNS sensor is doing (ADR-027).
-async fn lookups(State(state): State<AppState>) -> Json<DnsSensorStatus> {
-    let status = state.dns_status.borrow().clone();
-    Json(status)
+async fn lookups(State(state): State<AppState>) -> Result<Json<DnsSensorStatus>, ApiError> {
+    let mut status = state.dns_status.borrow().clone();
+    // Who asks only means something while the sensor is on.
+    if !matches!(
+        status.state,
+        DnsSensorState::Off | DnsSensorState::NeedsService
+    ) {
+        status.coverage = history_routes::lookup_coverage(&state).await?;
+    }
+    Ok(Json(status))
 }
 
 /// Saves the settings that are present in the body. The sweeper notices the change right away.

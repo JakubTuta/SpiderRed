@@ -3,15 +3,16 @@
 //!
 //! Nothing here touches a socket. The server task moves bytes; this module decides.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use jiff::Timestamp;
 
-use crate::api::DnsSensorChecks;
+use crate::api::{Device, DeviceRef, DnsCoverage, DnsSensorChecks};
 use crate::discovery::in_own_subnet;
-use crate::model::{IpScope, ip_scope};
+use crate::model::{DeviceId, IpScope, ip_scope};
 use crate::net_source::{HostFacts, RawNetwork};
 
 /// A reserved name (RFC 6761) that never reaches a real website. SpiderRed asks its own listener
@@ -176,12 +177,15 @@ pub struct LookupBatch {
     pub total: u64,
     /// The pairs of device and name, sorted by device and name.
     pub counts: Vec<LookupCount>,
+    /// How long the sensor was listening, in milliseconds. A minute with no lookups still says
+    /// that nobody asked, which is not the same as "not measured".
+    pub measured_ms: u64,
 }
 
 impl LookupBatch {
-    /// Whether nothing was asked.
+    /// Whether nothing was asked and nothing was measured.
     pub fn is_empty(&self) -> bool {
-        self.total == 0
+        self.total == 0 && self.measured_ms == 0
     }
 }
 
@@ -192,6 +196,7 @@ impl LookupBatch {
 #[derive(Debug, Default)]
 pub struct LookupTally {
     total: u64,
+    measured_ms: u64,
     counts: HashMap<(IpAddr, String), u32>,
     recent: HashMap<IpAddr, Timestamp>,
 }
@@ -224,6 +229,12 @@ impl LookupTally {
         }
     }
 
+    /// The sensor was listening for `elapsed` more.
+    pub fn add_measured(&mut self, elapsed: Duration) {
+        let ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+        self.measured_ms = self.measured_ms.saturating_add(ms);
+    }
+
     /// Takes what was counted and starts again. Who asked lately is kept.
     pub fn drain(&mut self) -> LookupBatch {
         let mut counts: Vec<LookupCount> = self
@@ -239,20 +250,7 @@ impl LookupTally {
         LookupBatch {
             total: std::mem::take(&mut self.total),
             counts,
-        }
-    }
-
-    /// Puts a batch back, for example when writing it to the database failed. Pairs beyond the
-    /// limit only count in the total.
-    pub fn restore(&mut self, batch: LookupBatch) {
-        self.total = self.total.saturating_add(batch.total);
-        for pair in batch.counts {
-            let key = (pair.client, pair.name);
-            if let Some(count) = self.counts.get_mut(&key) {
-                *count = count.saturating_add(pair.count);
-            } else if self.counts.len() < MAX_PAIRS_PER_MINUTE {
-                self.counts.insert(key, pair.count);
-            }
+            measured_ms: std::mem::take(&mut self.measured_ms),
         }
     }
 
@@ -275,6 +273,80 @@ impl LookupTally {
             self.recent.remove(&oldest);
         }
         self.recent.insert(client, now);
+    }
+}
+
+/// Which device each address belongs to, to turn "who asked" into a device. An address of an
+/// online device wins over an old address of an offline one. This PC also owns the loopback
+/// addresses, because it can use its own name server.
+pub fn clients_by_address(devices: &[Device]) -> HashMap<IpAddr, DeviceId> {
+    let mut by_address = HashMap::new();
+    for device in devices
+        .iter()
+        .filter(|device| device.online)
+        .chain(devices.iter().filter(|device| !device.online))
+    {
+        for text in &device.ips {
+            if let Ok(address) = text.parse::<IpAddr>() {
+                by_address
+                    .entry(address.to_canonical())
+                    .or_insert(DeviceId(device.id));
+            }
+        }
+    }
+    // The loopback addresses are this PC's, unless a device really has one of them.
+    if let Some(pc) = devices.iter().find(|device| device.is_this_pc) {
+        for address in [
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            IpAddr::V6(std::net::Ipv6Addr::LOCALHOST),
+        ] {
+            by_address.entry(address).or_insert(DeviceId(pc.id));
+        }
+    }
+    by_address
+}
+
+/// Which devices ask through the sensor, from who asked in the last 24 hours.
+///
+/// `asked` holds the devices that asked for anything, `encrypted` those that asked for the name
+/// of an encrypted-name-lookup service ([`is_encrypted_dns_name`]). The router and this PC are
+/// left out: they do not tell whether the other devices use the sensor.
+pub fn coverage(
+    devices: &[Device],
+    asked: &BTreeSet<DeviceId>,
+    encrypted: &BTreeSet<DeviceId>,
+    measured_seconds: u64,
+) -> DnsCoverage {
+    let others: Vec<&Device> = devices
+        .iter()
+        .filter(|device| !device.is_router && !device.is_this_pc)
+        .collect();
+    let list = |wanted: &dyn Fn(&Device) -> bool| -> Vec<DeviceRef> {
+        let mut found: Vec<DeviceRef> = others
+            .iter()
+            .filter(|device| wanted(device))
+            .map(|device| DeviceRef {
+                id: device.id,
+                name: device.name.clone(),
+                kind: device.kind,
+            })
+            .collect();
+        found.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then(a.id.cmp(&b.id))
+        });
+        found
+    };
+    let using = list(&|device| device.online && asked.contains(&DeviceId(device.id)));
+    let not_using = list(&|device| device.online && !asked.contains(&DeviceId(device.id)));
+    DnsCoverage {
+        devices_online: u32::try_from(using.len() + not_using.len()).unwrap_or(u32::MAX),
+        using,
+        not_using,
+        encrypted_dns: list(&|device| encrypted.contains(&DeviceId(device.id))),
+        measured_seconds,
     }
 }
 
@@ -344,7 +416,7 @@ fn v4_only(addresses: &[IpAddr]) -> impl Iterator<Item = Ipv4Addr> + '_ {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::AdapterKind;
+    use crate::api::{AdapterKind, DeviceKind};
     use crate::model::MacAddress;
 
     fn ip(text: &str) -> IpAddr {
@@ -353,6 +425,27 @@ mod tests {
 
     fn at(seconds: i64) -> Timestamp {
         Timestamp::from_second(seconds).unwrap()
+    }
+
+    fn device(id: i64, name: &str, ips: &[&str], online: bool) -> Device {
+        Device {
+            id,
+            mac: format!("02:00:00:00:00:{id:02x}"),
+            other_macs: Vec::new(),
+            name: name.to_owned(),
+            user_name: None,
+            discovered_name: None,
+            model: None,
+            vendor: None,
+            kind: DeviceKind::Phone,
+            is_router: false,
+            is_this_pc: false,
+            uses_private_address: false,
+            online,
+            ips: ips.iter().map(|text| (*text).to_owned()).collect(),
+            first_seen: at(0),
+            last_seen: at(0),
+        }
     }
 
     fn net(dns: &[&str]) -> RawNetwork {
@@ -688,16 +781,15 @@ mod tests {
     }
 
     #[test]
-    fn puts_a_batch_back_when_it_could_not_be_written() {
+    fn keeps_the_time_it_listened_apart_from_the_lookups() {
         let mut tally = LookupTally::new();
-        let phone = ip("192.168.1.23");
-        tally.record(phone, "example.com", at(1));
+        tally.add_measured(Duration::from_secs(20));
+        tally.add_measured(Duration::from_secs(40));
         let batch = tally.drain();
-        tally.record(phone, "example.com", at(2));
-        tally.restore(batch);
-        let again = tally.drain();
-        assert_eq!(again.total, 2);
-        assert_eq!(again.counts.first().map(|pair| pair.count), Some(2));
+        assert_eq!(batch.total, 0);
+        assert_eq!(batch.measured_ms, 60_000);
+        assert!(!batch.is_empty(), "listening is worth a row");
+        assert!(tally.drain().is_empty(), "the time went with the batch");
     }
 
     #[test]
@@ -729,5 +821,62 @@ mod tests {
         waiting.finish(phone);
         waiting.finish(phone);
         assert!(waiting.is_empty());
+    }
+
+    #[test]
+    fn maps_an_address_to_the_online_device_that_has_it() {
+        let mut pc = device(1, "This PC", &["192.168.1.10"], true);
+        pc.is_this_pc = true;
+        let old = device(2, "Old phone", &["192.168.1.23"], false);
+        let phone = device(3, "Phone", &["192.168.1.23", "fe80::1%12"], true);
+        let map = clients_by_address(&[pc, old, phone]);
+        assert_eq!(map.get(&ip("192.168.1.23")), Some(&DeviceId(3)));
+        assert_eq!(map.get(&ip("192.168.1.10")), Some(&DeviceId(1)));
+        assert_eq!(
+            map.get(&ip("127.0.0.1")),
+            Some(&DeviceId(1)),
+            "this PC asks itself"
+        );
+        assert_eq!(map.get(&ip("192.168.1.99")), None);
+    }
+
+    #[test]
+    fn splits_online_devices_by_whether_they_asked_and_skips_the_router_and_this_pc() {
+        let mut router = device(1, "Your router", &["192.168.1.1"], true);
+        router.is_router = true;
+        let mut pc = device(2, "This PC", &["192.168.1.10"], true);
+        pc.is_this_pc = true;
+        let phone = device(3, "Phone", &["192.168.1.23"], true);
+        let tv = device(4, "tv", &["192.168.1.24"], true);
+        let gone = device(5, "Old laptop", &["192.168.1.25"], false);
+        let asked: BTreeSet<DeviceId> = [DeviceId(3), DeviceId(5)].into();
+        let encrypted: BTreeSet<DeviceId> = [DeviceId(3)].into();
+        let found = coverage(&[router, pc, phone, tv, gone], &asked, &encrypted, 3_600);
+        assert_eq!(found.devices_online, 2);
+        assert_eq!(
+            found.using.iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec![3]
+        );
+        assert_eq!(
+            found.not_using.iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec![4]
+        );
+        assert_eq!(
+            found.encrypted_dns.iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec![3]
+        );
+        assert_eq!(found.measured_seconds, 3_600);
+    }
+
+    #[test]
+    fn sorts_coverage_lists_by_name_without_regard_to_case() {
+        let devices = [
+            device(1, "tv", &[], true),
+            device(2, "Phone", &[], true),
+            device(3, "Camera", &[], true),
+        ];
+        let found = coverage(&devices, &BTreeSet::new(), &BTreeSet::new(), 0);
+        let names: Vec<_> = found.not_using.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, vec!["Camera", "Phone", "tv"]);
     }
 }

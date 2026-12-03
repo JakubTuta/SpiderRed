@@ -138,6 +138,7 @@ impl App {
             events,
             refresh,
             history_reset,
+            dns.tally(),
             discovery_rx,
             announcer,
             config,
@@ -212,6 +213,12 @@ impl App {
     /// match. For tests: the real server does this in the background.
     pub async fn dns_sensor_now(&mut self) {
         self.dns.reconcile(&self.shutdown).await;
+    }
+
+    /// Counts a lookup as if the device at `client` had sent it to the DNS sensor. For tests: the
+    /// real server counts what arrives on its ports, and a test only reaches them from this PC.
+    pub fn count_lookup_now(&self, client: std::net::IpAddr, name: &str) {
+        self.dns.count_lookup(client, name);
     }
 
     /// Serves until the shutdown token is cancelled, then stops the monitor and the sweeper.

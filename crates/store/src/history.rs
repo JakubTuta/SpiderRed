@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, params};
 use spiderred_core::api::{HistoryResolution, NamedUsage};
 use spiderred_core::history::{
-    Cutoffs, HistoryBatch, NameKind, PresenceRow, Scope, Totals, UsageRow,
+    Cutoffs, HistoryBatch, LookupRow, NameKind, PresenceRow, Scope, SensorRow, Totals, UsageRow,
 };
 use spiderred_core::model::DeviceId;
 use spiderred_core::program_files::ProgramFileRow;
@@ -19,6 +19,15 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// Trimming stops after this many steps, so a database that cannot get small enough does not
 /// keep the thread busy. 400 days is more than the longest history.
 const MAX_TRIM_STEPS: u32 = 400;
+
+/// Every table that holds history. They are pruned and trimmed together.
+const HISTORY_TABLES: [&str; 5] = [
+    "usage_history",
+    "name_history",
+    "presence_history",
+    "lookup_history",
+    "sensor_history",
+];
 
 /// The most time one device can be online in a bucket. A day is allowed 25 hours, because a day
 /// when the clocks go back is that long.
@@ -101,17 +110,7 @@ impl Store {
              online_ms = MIN(online_ms + excluded.online_ms, {CAP_ONLINE_MS})"
         );
         for row in &batch.presence {
-            let device = if let Some(device) = devices.get(&row.device_id) {
-                *device
-            } else {
-                let device: Option<i64> = transaction
-                    .prepare_cached("SELECT COALESCE(merged_into, id) FROM devices WHERE id = ?1")?
-                    .query_row([row.device_id.0], |r| r.get(0))
-                    .optional()?;
-                devices.insert(row.device_id, device);
-                device
-            };
-            let Some(device) = device else {
+            let Some(device) = resolve_device(&transaction, &mut devices, row.device_id)? else {
                 continue;
             };
             transaction
@@ -123,8 +122,99 @@ impl Store {
                     to_i64(row.online_ms),
                 ])?;
         }
+
+        save_lookups(&transaction, &batch.lookups, &mut name_ids, &mut devices)?;
+        save_sensor(&transaction, &batch.sensor)?;
         transaction.commit()?;
         Ok(())
+    }
+
+    /// How long the DNS sensor listened, and how many lookups it saw, per bucket from `from_ms`
+    /// to `to_ms`.
+    pub fn sensor_rows(
+        &self,
+        resolution: HistoryResolution,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<SensorRow>, StoreError> {
+        let connection = self.connection();
+        let mut statement = connection.prepare_cached(
+            "SELECT bucket_ms, measured_ms, lookups FROM sensor_history \
+             WHERE resolution = ?1 AND bucket_ms BETWEEN ?2 AND ?3 ORDER BY bucket_ms",
+        )?;
+        let rows = statement.query_map(params![resolution.as_str(), from_ms, to_ms], |row| {
+            Ok(SensorRow {
+                resolution,
+                bucket_ms: row.get(0)?,
+                measured_ms: to_u64(row.get(1)?),
+                lookups: to_u64(row.get(2)?),
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// How many lookups each device made from `from_ms` to `to_ms`, most first.
+    pub fn lookups_by_device(
+        &self,
+        resolution: HistoryResolution,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<(DeviceId, u64)>, StoreError> {
+        let connection = self.connection();
+        let mut statement = connection.prepare_cached(
+            "SELECT device_id, SUM(lookups) FROM lookup_history \
+             WHERE resolution = ?1 AND bucket_ms BETWEEN ?2 AND ?3 \
+             GROUP BY device_id ORDER BY SUM(lookups) DESC, device_id",
+        )?;
+        let rows = statement.query_map(params![resolution.as_str(), from_ms, to_ms], |row| {
+            Ok((DeviceId(row.get(0)?), to_u64(row.get(1)?)))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The names a device asked for most from `from_ms` to `to_ms`, most asked first, with how
+    /// often. At most `limit` names.
+    pub fn lookups_of_device(
+        &self,
+        device: DeviceId,
+        resolution: HistoryResolution,
+        from_ms: i64,
+        to_ms: i64,
+        limit: usize,
+    ) -> Result<Vec<(String, u64)>, StoreError> {
+        let connection = self.connection();
+        let mut statement = connection.prepare_cached(
+            "SELECT n.name, SUM(h.lookups) \
+             FROM lookup_history h JOIN history_names n ON n.id = h.name_id \
+             WHERE h.device_id = ?1 AND h.resolution = ?2 AND h.bucket_ms BETWEEN ?3 AND ?4 \
+             GROUP BY h.name_id ORDER BY SUM(h.lookups) DESC, n.name LIMIT ?5",
+        )?;
+        let rows = statement.query_map(
+            params![
+                device.0,
+                resolution.as_str(),
+                from_ms,
+                to_ms,
+                i64::try_from(limit).unwrap_or(i64::MAX)
+            ],
+            |row| Ok((row.get::<_, String>(0)?, to_u64(row.get(1)?))),
+        )?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Every pair of device and name that was asked for since `from_ms`, once each. For the
+    /// coverage check, which only wants to know who asked and for which services.
+    pub fn lookup_pairs_since(&self, from_ms: i64) -> Result<Vec<(DeviceId, String)>, StoreError> {
+        let connection = self.connection();
+        let mut statement = connection.prepare_cached(
+            "SELECT DISTINCT h.device_id, n.name \
+             FROM lookup_history h JOIN history_names n ON n.id = h.name_id \
+             WHERE h.resolution = 'hour' AND h.bucket_ms >= ?1",
+        )?;
+        let rows = statement.query_map([from_ms], |row| {
+            Ok((DeviceId(row.get(0)?), row.get::<_, String>(1)?))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// The numbers per scope of every bucket from `from_ms` to `to_ms`, both included.
@@ -259,7 +349,7 @@ impl Store {
             (HistoryResolution::Hour, cutoffs.hour_before_ms),
             (HistoryResolution::Day, cutoffs.day_before_ms),
         ] {
-            for table in ["usage_history", "name_history", "presence_history"] {
+            for table in HISTORY_TABLES {
                 deleted += transaction.execute(
                     &format!("DELETE FROM {table} WHERE resolution = ?1 AND bucket_ms < ?2"),
                     params![resolution.as_str(), before_ms],
@@ -283,7 +373,9 @@ impl Store {
                 "SELECT MIN(oldest) FROM (\
                  SELECT MIN(bucket_ms) AS oldest FROM usage_history \
                  UNION ALL SELECT MIN(bucket_ms) FROM name_history \
-                 UNION ALL SELECT MIN(bucket_ms) FROM presence_history)",
+                 UNION ALL SELECT MIN(bucket_ms) FROM presence_history \
+                 UNION ALL SELECT MIN(bucket_ms) FROM lookup_history \
+                 UNION ALL SELECT MIN(bucket_ms) FROM sensor_history)",
                 [],
                 |row| row.get(0),
             )?;
@@ -291,7 +383,7 @@ impl Store {
                 return Ok(());
             };
             let transaction = connection.transaction()?;
-            for table in ["usage_history", "name_history", "presence_history"] {
+            for table in HISTORY_TABLES {
                 transaction.execute(
                     &format!("DELETE FROM {table} WHERE bucket_ms < ?1"),
                     [oldest.saturating_add(DAY_MS)],
@@ -311,6 +403,8 @@ impl Store {
              DELETE FROM usage_history; \
              DELETE FROM name_history; \
              DELETE FROM presence_history; \
+             DELETE FROM lookup_history; \
+             DELETE FROM sensor_history; \
              DELETE FROM history_names; \
              DELETE FROM program_files; \
              COMMIT;",
@@ -350,6 +444,109 @@ pub(crate) fn move_presence(
     Ok(())
 }
 
+/// Adds lookups per device and name. A device that was merged into another is saved under the
+/// other; a device that is not known is skipped.
+fn save_lookups<'a>(
+    connection: &Connection,
+    rows: &'a [LookupRow],
+    name_ids: &mut HashMap<(NameKind, &'a str), i64>,
+    devices: &mut HashMap<DeviceId, Option<i64>>,
+) -> Result<(), rusqlite::Error> {
+    for row in rows {
+        let Some(device) = resolve_device(connection, devices, row.device_id)? else {
+            continue;
+        };
+        let key = (NameKind::Website, row.name.as_str());
+        let name_id = if let Some(id) = name_ids.get(&key) {
+            *id
+        } else {
+            let id: i64 = connection
+                .prepare_cached(
+                    "INSERT INTO history_names (kind, name) VALUES (?1, ?2) \
+                     ON CONFLICT (kind, name) DO UPDATE SET name = excluded.name \
+                     RETURNING id",
+                )?
+                .query_row(params![key.0.as_str(), row.name], |r| r.get(0))?;
+            name_ids.insert(key, id);
+            id
+        };
+        connection
+            .prepare_cached(
+                "INSERT INTO lookup_history \
+                 (resolution, bucket_ms, device_id, name_id, lookups) \
+                 VALUES (?1, ?2, ?3, ?4, ?5) \
+                 ON CONFLICT (resolution, bucket_ms, device_id, name_id) DO UPDATE SET \
+                 lookups = lookups + excluded.lookups",
+            )?
+            .execute(params![
+                row.resolution.as_str(),
+                row.bucket_ms,
+                device,
+                name_id,
+                to_i64(row.lookups),
+            ])?;
+    }
+
+    Ok(())
+}
+
+/// Adds how long the DNS sensor listened and how many lookups it saw.
+fn save_sensor(connection: &Connection, rows: &[SensorRow]) -> Result<(), rusqlite::Error> {
+    let upsert_sensor = format!(
+        "INSERT INTO sensor_history (resolution, bucket_ms, measured_ms, lookups) \
+         VALUES (?1, ?2, ?3, ?4) \
+         ON CONFLICT (resolution, bucket_ms) DO UPDATE SET \
+         measured_ms = MIN(measured_ms + excluded.measured_ms, {CAP_ONLINE_MS}), \
+         lookups = lookups + excluded.lookups"
+    );
+    for row in rows {
+        connection.prepare_cached(&upsert_sensor)?.execute(params![
+            row.resolution.as_str(),
+            row.bucket_ms,
+            to_i64(row.measured_ms),
+            to_i64(row.lookups),
+        ])?;
+    }
+    Ok(())
+}
+
+/// Moves a merged device's lookups to the device that stays.
+/// Called inside the merge transaction.
+pub(crate) fn move_lookups(
+    connection: &Connection,
+    keep: DeviceId,
+    other: DeviceId,
+) -> Result<(), rusqlite::Error> {
+    connection.execute(
+        "INSERT INTO lookup_history (resolution, bucket_ms, device_id, name_id, lookups) \
+         SELECT resolution, bucket_ms, ?1, name_id, lookups FROM lookup_history \
+         WHERE device_id = ?2 \
+         ON CONFLICT (resolution, bucket_ms, device_id, name_id) DO UPDATE SET \
+         lookups = lookups + excluded.lookups",
+        params![keep.0, other.0],
+    )?;
+    connection.execute("DELETE FROM lookup_history WHERE device_id = ?1", [other.0])?;
+    Ok(())
+}
+
+/// The device a row of history is saved under: the one a merged device was merged into. `None`
+/// for a device that is not known. Answers are remembered in `known`.
+fn resolve_device(
+    connection: &Connection,
+    known: &mut HashMap<DeviceId, Option<i64>>,
+    device: DeviceId,
+) -> Result<Option<i64>, rusqlite::Error> {
+    if let Some(found) = known.get(&device) {
+        return Ok(*found);
+    }
+    let found: Option<i64> = connection
+        .prepare_cached("SELECT COALESCE(merged_into, id) FROM devices WHERE id = ?1")?
+        .query_row([device.0], |r| r.get(0))
+        .optional()?;
+    known.insert(device, found);
+    Ok(found)
+}
+
 /// Saves what program files say about themselves. A newer row replaces an older one.
 fn save_program_files(
     connection: &Connection,
@@ -376,7 +573,8 @@ fn save_program_files(
 
 fn forget_unused_names(connection: &Connection) -> Result<(), rusqlite::Error> {
     connection.execute(
-        "DELETE FROM history_names WHERE id NOT IN (SELECT DISTINCT name_id FROM name_history)",
+        "DELETE FROM history_names WHERE id NOT IN (SELECT name_id FROM name_history) \
+         AND id NOT IN (SELECT name_id FROM lookup_history)",
         [],
     )?;
     // What a file said about a program is only kept while the program is in the history.
@@ -409,7 +607,7 @@ mod tests {
     use jiff::Timestamp;
     use jiff::tz::TimeZone;
     use spiderred_core::devices::Sighting;
-    use spiderred_core::history::{HistoryBuffer, PcUse, cutoffs};
+    use spiderred_core::history::{DeviceLookup, HistoryBuffer, PcUse, cutoffs};
     use spiderred_core::model::MacAddress;
     use std::time::Duration;
 
@@ -918,5 +1116,250 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    fn lookups_batch(minute: &str, total: u64, named: &[(DeviceId, &str, u32)]) -> HistoryBatch {
+        let mut buffer = HistoryBuffer::new();
+        let named: Vec<_> = named
+            .iter()
+            .map(|(device, name, count)| DeviceLookup {
+                device: *device,
+                name,
+                count: *count,
+            })
+            .collect();
+        buffer.add_lookups(at(minute), Duration::from_secs(60), total, &named);
+        buffer.drain(&TimeZone::UTC)
+    }
+
+    fn hour_start() -> i64 {
+        at("2026-12-02T10:00:00Z").as_millisecond()
+    }
+
+    #[test]
+    fn adds_lookups_to_the_ones_already_saved_and_lists_them() {
+        let store = store_with_two_phones();
+        let (phone, tv) = (DeviceId(1), DeviceId(2));
+        store
+            .record_history(&lookups_batch(
+                "2026-12-02T10:05:10Z",
+                7,
+                &[
+                    (phone, "example.com", 3),
+                    (phone, "other.example", 1),
+                    (tv, "example.com", 2),
+                ],
+            ))
+            .unwrap();
+        store
+            .record_history(&lookups_batch(
+                "2026-12-02T10:40:10Z",
+                4,
+                &[(phone, "example.com", 4)],
+            ))
+            .unwrap();
+
+        let by_device = store
+            .lookups_by_device(HistoryResolution::Hour, hour_start(), hour_start())
+            .unwrap();
+        assert_eq!(by_device, vec![(phone, 8), (tv, 2)]);
+        let by_day = store
+            .lookups_by_device(HistoryResolution::Day, day_start(), day_start())
+            .unwrap();
+        assert_eq!(by_day, by_device, "the day holds the same lookups");
+
+        let names = store
+            .lookups_of_device(
+                phone,
+                HistoryResolution::Hour,
+                hour_start(),
+                hour_start(),
+                10,
+            )
+            .unwrap();
+        assert_eq!(
+            names,
+            vec![
+                ("example.com".to_owned(), 7),
+                ("other.example".to_owned(), 1)
+            ]
+        );
+        let one = store
+            .lookups_of_device(
+                phone,
+                HistoryResolution::Hour,
+                hour_start(),
+                hour_start(),
+                1,
+            )
+            .unwrap();
+        assert_eq!(one.len(), 1, "the list is cut at the limit");
+
+        let sensor = store
+            .sensor_rows(HistoryResolution::Hour, hour_start(), hour_start())
+            .unwrap();
+        assert_eq!((sensor[0].measured_ms, sensor[0].lookups), (120_000, 11));
+        let minutes = store
+            .sensor_rows(
+                HistoryResolution::Minute,
+                hour_start(),
+                hour_start() + 3_599_000,
+            )
+            .unwrap();
+        assert_eq!(minutes.len(), 2, "sensor time is kept by the minute");
+        assert!(
+            store
+                .lookups_by_device(HistoryResolution::Minute, 0, i64::MAX)
+                .unwrap()
+                .is_empty(),
+            "names are not kept by the minute"
+        );
+    }
+
+    #[test]
+    fn saves_lookups_under_the_device_it_was_merged_into_and_skips_unknown_devices() {
+        let store = store_with_two_phones();
+        let (phone, same_phone) = (DeviceId(1), DeviceId(2));
+        store
+            .record_history(&lookups_batch(
+                "2026-12-02T10:05:10Z",
+                9,
+                &[
+                    (phone, "example.com", 2),
+                    (same_phone, "example.com", 3),
+                    (DeviceId(99), "example.com", 4),
+                ],
+            ))
+            .unwrap();
+        store.merge_devices(phone, same_phone).unwrap();
+        store
+            .record_history(&lookups_batch(
+                "2026-12-02T10:06:10Z",
+                1,
+                &[(same_phone, "example.com", 1)],
+            ))
+            .unwrap();
+
+        let by_device = store
+            .lookups_by_device(HistoryResolution::Day, day_start(), day_start())
+            .unwrap();
+        assert_eq!(
+            by_device,
+            vec![(phone, 6)],
+            "2 + 3 moved by the merge + 1 later"
+        );
+        let sensor = store
+            .sensor_rows(HistoryResolution::Day, day_start(), day_start())
+            .unwrap();
+        assert_eq!(sensor[0].lookups, 10, "the total counts every lookup");
+    }
+
+    #[test]
+    fn lists_who_asked_for_which_names_since_a_time() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&lookups_batch(
+                "2026-12-01T10:05:10Z",
+                1,
+                &[(DeviceId(1), "old.example", 1)],
+            ))
+            .unwrap();
+        store
+            .record_history(&lookups_batch(
+                "2026-12-02T10:05:10Z",
+                2,
+                &[
+                    (DeviceId(2), "dns.google", 1),
+                    (DeviceId(2), "example.com", 1),
+                ],
+            ))
+            .unwrap();
+        let mut pairs = store.lookup_pairs_since(hour_start()).unwrap();
+        pairs.sort();
+        assert_eq!(
+            pairs,
+            vec![
+                (DeviceId(2), "dns.google".to_owned()),
+                (DeviceId(2), "example.com".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn prunes_lookups_and_forgets_names_nothing_uses_any_more() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&lookups_batch(
+                "2026-10-01T10:05:10Z",
+                1,
+                &[(DeviceId(1), "old.example", 1)],
+            ))
+            .unwrap();
+        store
+            .record_history(&lookups_batch(
+                "2026-12-02T10:05:10Z",
+                1,
+                &[(DeviceId(1), "new.example", 1)],
+            ))
+            .unwrap();
+        store
+            .prune_history(&cutoffs(at("2026-12-02T12:00:00Z"), 7, &TimeZone::UTC))
+            .unwrap();
+
+        let rows = store.lookup_pairs_since(0).unwrap();
+        assert_eq!(rows, vec![(DeviceId(1), "new.example".to_owned())]);
+        let sensor = store
+            .sensor_rows(HistoryResolution::Day, 0, i64::MAX)
+            .unwrap();
+        assert_eq!(sensor.len(), 1, "old sensor rows went too");
+        let names: i64 = store
+            .connection()
+            .query_row("SELECT COUNT(*) FROM history_names", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            names, 1,
+            "the old name is not kept without a row that uses it"
+        );
+    }
+
+    #[test]
+    fn trims_and_deletes_lookups_with_the_rest_of_the_history() {
+        let store = store_with_two_phones();
+        store
+            .record_history(&lookups_batch(
+                "2026-12-02T10:05:10Z",
+                1,
+                &[(DeviceId(1), "example.com", 1)],
+            ))
+            .unwrap();
+        store.trim_history(0).unwrap();
+        assert!(store.lookup_pairs_since(0).unwrap().is_empty());
+        assert!(
+            store
+                .sensor_rows(HistoryResolution::Day, 0, i64::MAX)
+                .unwrap()
+                .is_empty()
+        );
+
+        store
+            .record_history(&lookups_batch(
+                "2026-12-02T10:05:10Z",
+                1,
+                &[(DeviceId(1), "example.com", 1)],
+            ))
+            .unwrap();
+        store.delete_history().unwrap();
+        assert!(store.lookup_pairs_since(0).unwrap().is_empty());
+        assert!(
+            store
+                .sensor_rows(HistoryResolution::Day, 0, i64::MAX)
+                .unwrap()
+                .is_empty()
+        );
+        let names: i64 = store
+            .connection()
+            .query_row("SELECT COUNT(*) FROM history_names", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(names, 0);
     }
 }
