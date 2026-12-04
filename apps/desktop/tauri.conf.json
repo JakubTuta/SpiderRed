@@ -34,9 +34,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": [
-      "nsis"
-    ],
+    "targets": ["nsis"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -54,16 +52,14 @@
         "installMode": "perMachine",
         "installerHooks": "windows/hooks.nsh",
         "displayLanguageSelector": false,
-        "languages": [
-          "English"
-        ]
+        "languages": ["English"]
       }
     },
     "publisher": "SpiderRed"
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_THE_UPDATER_PUBLIC_KEY",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJCN0RCN0EzMjRENDM1NkUKUldSdU5kUWtvN2Q5dTJmL1ZXem9hbTA0OXJldllyVWdxV0J3L0RCd3UrTXF3WUZGMSsyb2h2WGwK",
       "endpoints": [
         "https://github.com/JakubTuta/SpiderRed/releases/latest/download/latest.json"
       ],
