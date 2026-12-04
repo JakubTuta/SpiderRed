@@ -83,6 +83,7 @@ function device(overrides: Partial<Device> & Pick<Device, 'id' | 'mac' | 'name'>
     ips: [],
     firstSeen: '2026-12-01T10:00:00Z',
     lastSeen: '2026-12-01T10:00:00Z',
+    link: null,
     ...overrides,
   }
 }

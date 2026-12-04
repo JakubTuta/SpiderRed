@@ -302,6 +302,43 @@ pub struct Device {
     pub first_seen: Timestamp,
     /// When it was last confirmed on the network (updated about once a minute).
     pub last_seen: Timestamp,
+    /// How the device is connected to the router, as the router says. `None` when no router
+    /// connector reads it (ADR-035).
+    pub link: Option<DeviceLink>,
+}
+
+/// The Wi-Fi band a device is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum WifiBand {
+    /// 2.4 GHz: slower, reaches further.
+    Ghz24,
+    /// 5 GHz: faster, reaches less far.
+    Ghz5,
+}
+
+/// How a device is connected to the router (ADR-035).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export)]
+pub enum DeviceLink {
+    /// By a cable.
+    Wired {
+        /// The number of the router's port, when the router says.
+        port: Option<u8>,
+    },
+    /// Over Wi-Fi.
+    Wifi {
+        /// The band.
+        band: WifiBand,
+        /// The signal in dBm (for example -60), when the router says. Closer to 0 is stronger.
+        signal_dbm: Option<i16>,
+    },
 }
 
 /// Answer of `GET /api/v1/devices`.
@@ -1461,6 +1498,86 @@ pub struct BlockListRefresh {
     pub problems: Vec<BlockListProblem>,
 }
 
+/// Which kind of router SpiderRed can read the list of devices from (ADR-035).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ConnectorKind {
+    /// Halny routers and ONTs (REST API v2), such as the HL-4BX3V-F.
+    Halny,
+}
+
+/// How the router connector is doing (ADR-035).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RouterState {
+    /// Nobody connected one.
+    NotConnected,
+    /// SpiderRed read the router's list of devices lately.
+    Working,
+    /// The router did not answer.
+    Unreachable,
+    /// The router refused the user name or the password. SpiderRed does not try again until
+    /// somebody connects again, so the router does not lock the account.
+    WrongPassword,
+    /// The router at this network is not the one that was connected. Nothing is sent to it.
+    OtherRouter,
+    /// The router answered with something SpiderRed cannot read.
+    NotWorking,
+    /// Connecting a router needs the background helper.
+    NeedsService,
+}
+
+/// Answer of `GET /api/v1/router` (ADR-035). It never holds the password.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RouterStatus {
+    /// Who made the router, from its hardware address. `None` when SpiderRed cannot tell.
+    pub maker: Option<String>,
+    /// The kind of connector that probably fits this router.
+    pub suggested: Option<ConnectorKind>,
+    /// The connector that is connected.
+    pub connector: Option<ConnectorKind>,
+    /// How it is doing.
+    pub state: RouterState,
+    /// When the router's list was last read.
+    pub last_read_at: Option<Timestamp>,
+    /// How many devices the router listed the last time.
+    pub device_count: u32,
+    /// The usual user name of the suggested connector, to fill in.
+    pub user_hint: Option<String>,
+    /// The password that this make of router usually has, worked out from its hardware address,
+    /// to fill in. It is a guess from the maker's public documents, not a secret.
+    pub password_hint: Option<String>,
+    /// The sender may connect and forget a router. Only a Windows administrator may.
+    pub can_change: bool,
+}
+
+/// Body of `POST /api/v1/router/connect`. The password is written once and never read back.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct ConnectRouterRequest {
+    /// The kind of router.
+    pub connector: ConnectorKind,
+    /// The user name of the router's API.
+    pub user: String,
+    /// The password of the router's API.
+    pub password: String,
+}
+
+impl std::fmt::Debug for ConnectRouterRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectRouterRequest")
+            .field("connector", &self.connector)
+            .field("user", &self.user)
+            .field("password", &"…")
+            .finish()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1617,6 +1734,7 @@ mod tests {
             ips: vec!["192.168.1.1".into()],
             first_seen: Timestamp::from_millisecond(0).expect("valid"),
             last_seen: Timestamp::from_millisecond(1_000).expect("valid"),
+            link: None,
         };
         let json = serde_json::to_value(&device).expect("serializable");
         assert_eq!(json["isRouter"], true);

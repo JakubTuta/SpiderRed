@@ -202,6 +202,7 @@ pub fn build_devices(
                 ips: ips.iter().map(ToString::to_string).collect(),
                 first_seen: device.first_seen,
                 last_seen: device.last_seen,
+                link: None,
             }
         })
         .collect();
@@ -232,10 +233,12 @@ pub fn display_name(
 }
 
 /// Sources in the order their names are trusted: a UPnP description names the product, mDNS
-/// names the device the way its owner sees it, NetBIOS and DNS give the host name.
-const SOURCE_RANK: [HintSource; 4] = [
+/// names the device the way its owner sees it, the router's own list gives the name the device
+/// sent when it asked for an address, NetBIOS and DNS give the host name.
+const SOURCE_RANK: [HintSource; 5] = [
     HintSource::Ssdp,
     HintSource::Mdns,
+    HintSource::Router,
     HintSource::Netbios,
     HintSource::Dns,
 ];

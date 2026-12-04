@@ -124,6 +124,7 @@ mod tests {
             ips: vec![address.into()],
             first_seen: Timestamp::MIN,
             last_seen: Timestamp::MIN,
+            link: None,
         }
     }
 

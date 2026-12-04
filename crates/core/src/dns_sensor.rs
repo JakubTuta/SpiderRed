@@ -445,6 +445,7 @@ mod tests {
             ips: ips.iter().map(|text| (*text).to_owned()).collect(),
             first_seen: at(0),
             last_seen: at(0),
+            link: None,
         }
     }
 

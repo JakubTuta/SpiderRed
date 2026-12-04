@@ -660,3 +660,32 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - It works with any router, as long as the device asks this PC for names. Setting that up by hand on a device is explained in the setup of the Name lookups page.
 - A schedule such as "every night from 22:00 to 06:00" covers the bedtime case.
 - Not tried by the author on a real phone or tablet, only on this PC with a fake name server and a fake network.
+
+---
+
+## ADR-035: A router connector reads the list of devices, and only reads
+
+**Status:** Accepted (2026-12-04). Amends ADR-017 (a TCP exchange to the router with a password, with a larger limit), ADR-020 (the service keeps one secret) and CLAUDE.md section 6 (a field that is written and never returned). Ground rule 2 is unchanged: a connector never writes to the router.
+
+**Context.** The neighbor table of the PC lists the devices this PC has talked to. A router knows more: every device that asked for an address, even a phone this PC never reached, with its name, whether it is on a cable or on Wi-Fi, and the signal. Each make of router has its own interface for it. Many routers have none that a PC may use. The router of the author (a Halny HL-4BX3V-F managed by the internet provider) answers only name lookups from the home network, so for that home a connector can do nothing. A connector therefore has to be an extra that makes the Devices page better where it works, and never something the rest depends on. Blocking a device does not use it (ADR-034).
+
+**Decision.**
+
+- **Read-only, `GET` only.** A connector asks one page for the list of devices. It never changes a setting of the router, never reboots it, never reads another page. Blocking at the router stays in the parking lot of the roadmap: it would survive a crash of SpiderRed and needs its own ADR about ground rule 2.
+- **One connector in this version: Halny REST API v2.** `GET http://<router>:48626/api/v2/lan_hosts_info` with HTTP Basic, user `apiuser` by default. It was written from the public documents of the maker. **It was not tried on a real Halny.** The reader is tested with a list that has the shape of the documented example, and the page says "not tried" in the docs. Adding a kind of router means one variant of `ConnectorKind`, one module in `spiderred-core::router`, one fixture and a line in each function of `router.rs`.
+- **Only the service, only the router, only when it is that router.** A request goes out only from the Windows Service (the in-process backend answers 422 `needs-service`), only to the current default gateway, and only while the hardware address of that gateway in the neighbor table equals the hardware address that was saved when the router was connected. If the network changed, or somebody answers as the router, the state is "another router" and nothing is sent, so the password never goes to another network's router. The address is checked by `discovery::allowed_tcp_target` like every TCP exchange (ADR-017).
+- **Careful with the password of the router.**
+  - One try per press of **Connect**. A `401` or `403` stops the reading until somebody connects again, so the router does not lock the account.
+  - Three other failures in a row park the reading for ten minutes.
+  - One read a minute, 5 seconds at most, 256 KB at most.
+  - **No answer body is ever logged.** Other pages of a router's API carry the Wi-Fi password and the internet password, and a bad answer must not put them in a file.
+- **The password is a write-only secret.** `POST /api/v1/router/connect` takes it, tries it once against the router, and saves it only when the router accepted it. No endpoint returns it, no log has it, and `Debug` of the request hides it. It is stored encrypted with the Windows data protection (DPAPI) as the service account, without the machine flag, so only that account can decrypt it, inside the data folder that only the system and administrators can read (ADR-029). A copy of the database or of the folder is not enough. This needs the `windows` crate feature `Win32_Security_Cryptography` and no new crate.
+- **Said plainly.** Basic authentication over plain `http` can be read by other devices on the home network. The page and SECURITY.md say so. A connector that offers `https` would pin the certificate it saw when it was connected (the `native-tls` crate that is in the lockfile is approved for that).
+- **What the list is used for.** Each entry is a sighting (a hardware address with its address, so a device this PC never reached still appears), a hint with the source `router` (its name, ranked after mDNS), and a live `link` on the device: by a cable or Wi-Fi, the band and the signal. None of it is kept as history.
+- **Who may.** Reading the state is open. Connecting and forgetting need a Windows administrator (ADR-030).
+
+**Consequences.**
+
+- Most homes will not use it: many routers have no API on the home network, and the one that exists is Halny's. It is the frame for the next connectors (FRITZ!Box, MikroTik, OpenWrt, TP-Link, Orange Funbox, Netgear, ASUS in the parking lot of the roadmap), each with its own fixture.
+- A wrong guess of the usual password costs one refused try, and the page says what happened.
+- The author could not try it. A person with a Halny that answers on the API port is asked to report what happens.

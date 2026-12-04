@@ -556,6 +556,7 @@ mod tests {
             ips: vec![],
             first_seen: at(first_seen),
             last_seen: at(first_seen),
+            link: None,
         }
     }
 

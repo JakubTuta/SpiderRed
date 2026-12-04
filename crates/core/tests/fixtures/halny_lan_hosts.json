@@ -1,0 +1,85 @@
+{
+  "1": {
+    "active": "Yes",
+    "mac_address": "74:56:3C:E5:CB:BE",
+    "port": "lan2",
+    "hostname": "DESKTOP-4F2K9",
+    "ip_address": "192.168.33.110",
+    "address_origin": "DHCP",
+    "link_rate": "1000",
+    "duplex": "Full",
+    "power_level": "N/A",
+    "lease_time": "86400",
+    "online_time": "13520",
+    "last_active_date": "N/A",
+    "last_inactive_date": "N/A"
+  },
+  "2": {
+    "active": "Yes",
+    "mac_address": "DA:A1:19:00:00:01",
+    "port": "wlan5_ssid1",
+    "hostname": "Galaxy-S23.lan",
+    "ip_address": "192.168.33.105",
+    "address_origin": "DHCP",
+    "link_rate": "866",
+    "duplex": "N/A",
+    "power_level": "-76",
+    "lease_time": "86400",
+    "online_time": "920",
+    "last_active_date": "N/A",
+    "last_inactive_date": "N/A"
+  },
+  "3": {
+    "active": "Yes",
+    "mac_address": "3C:28:6D:11:22:33",
+    "port": "wlan24_ssid1",
+    "hostname": "N/A",
+    "ip_address": "192.168.33.120",
+    "address_origin": "DHCP",
+    "link_rate": "72",
+    "duplex": "N/A",
+    "power_level": "-58",
+    "lease_time": "86400",
+    "online_time": "40000",
+    "last_active_date": "N/A",
+    "last_inactive_date": "N/A"
+  },
+  "4": {
+    "active": "No",
+    "mac_address": "B8:27:EB:44:55:66",
+    "port": "lan3",
+    "hostname": "printer",
+    "ip_address": "192.168.33.130",
+    "address_origin": "Static",
+    "link_rate": "N/A",
+    "duplex": "N/A",
+    "power_level": "N/A",
+    "lease_time": "N/A",
+    "online_time": "N/A",
+    "last_active_date": "2026-11-30 21:04:11",
+    "last_inactive_date": "2026-12-01 07:30:00"
+  },
+  "5": {
+    "active": "Yes",
+    "mac_address": "N/A",
+    "port": "lan1",
+    "hostname": "no-mac",
+    "ip_address": "192.168.33.140"
+  },
+  "6": {
+    "active": "Yes",
+    "mac_address": "AA:BB:CC:00:00:06",
+    "port": "lan1",
+    "hostname": "no-address",
+    "ip_address": "0.0.0.0"
+  },
+  "7": {
+    "active": "Yes",
+    "mac_address": "AA:BB:CC:00:00:07",
+    "port": "wlan5_ssid2",
+    "hostname": "192.168.33.150",
+    "ip_address": "192.168.33.150",
+    "power_level": "N/A"
+  },
+  "8": "not an object"
+}

@@ -56,6 +56,9 @@ pub enum HintSource {
     Netbios,
     /// A reverse DNS lookup on the router or another LAN DNS server.
     Dns,
+    /// The list of devices a router connector reads from the router (ADR-035): the name the
+    /// router has for the device, from its address handout.
+    Router,
 }
 
 impl HintSource {
@@ -66,14 +69,21 @@ impl HintSource {
             Self::Ssdp => "ssdp",
             Self::Netbios => "netbios",
             Self::Dns => "dns",
+            Self::Router => "router",
         }
     }
 
     /// The source for a saved text, if it is one of ours.
     pub fn parse(text: &str) -> Option<Self> {
-        [Self::Mdns, Self::Ssdp, Self::Netbios, Self::Dns]
-            .into_iter()
-            .find(|source| source.as_str() == text)
+        [
+            Self::Mdns,
+            Self::Ssdp,
+            Self::Netbios,
+            Self::Dns,
+            Self::Router,
+        ]
+        .into_iter()
+        .find(|source| source.as_str() == text)
     }
 }
 

@@ -7,6 +7,8 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 
 /// The most body bytes read from an answer.
 pub const MAX_BODY: usize = 64 * 1024;
+/// The most body bytes read from the answer of a router (ADR-035): a list of every device.
+pub const MAX_ROUTER_BODY: usize = 256 * 1024;
 const MAX_URL_BYTES: usize = 512;
 
 /// A web address that SpiderRed may open: `http://<IPv4 address>[:port]/path`.
@@ -112,6 +114,50 @@ pub fn get_request(url: &HttpUrl) -> Vec<u8> {
         port = url.port,
     )
     .into_bytes()
+}
+
+/// A `GET` request with `Authorization: Basic …`, for the read-only API of a router (ADR-035).
+/// Control characters are dropped from the user name and the password, so neither can add a
+/// header, and a `:` in the user name is dropped because it would end the user name early.
+pub fn basic_get_request(url: &HttpUrl, user: &str, password: &str) -> Vec<u8> {
+    let user: String = user
+        .chars()
+        .filter(|c| !c.is_control() && *c != ':')
+        .collect();
+    let password: String = password.chars().filter(|c| !c.is_control()).collect();
+    let credentials = base64(format!("{user}:{password}").as_bytes());
+    format!(
+        "GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUser-Agent: SpiderRed\r\n\
+         Authorization: Basic {credentials}\r\nAccept: application/json\r\n\
+         Connection: close\r\n\r\n",
+        path = url.path,
+        host = url.host,
+        port = url.port,
+    )
+    .into_bytes()
+}
+
+/// Base64 (RFC 4648, with padding).
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let [a, b, c] = [
+            chunk.first().copied().unwrap_or(0),
+            chunk.get(1).copied().unwrap_or(0),
+            chunk.get(2).copied().unwrap_or(0),
+        ];
+        let group = (u32::from(a) << 16) | (u32::from(b) << 8) | u32::from(c);
+        let sextet = |shift: u32| {
+            let index = usize::try_from((group >> shift) & 0x3f).unwrap_or(0);
+            char::from(ALPHABET.get(index).copied().unwrap_or(b'A'))
+        };
+        text.push(sextet(18));
+        text.push(sextet(12));
+        text.push(if chunk.len() > 1 { sextet(6) } else { '=' });
+        text.push(if chunk.len() > 2 { sextet(0) } else { '=' });
+    }
+    text
 }
 
 /// A `GET` request with `Authorization: Bearer <token>`, for the backend's own API on this PC
@@ -227,6 +273,11 @@ impl Response {
 ///
 /// `None` when it is not HTTP, when the chunks are broken, or when the body is over the limit.
 pub fn parse_response(bytes: &[u8]) -> Option<Response> {
+    parse_response_limited(bytes, MAX_BODY)
+}
+
+/// Like [`parse_response`], with a body of at most `max_body` bytes.
+pub fn parse_response_limited(bytes: &[u8], max_body: usize) -> Option<Response> {
     let head_end = find(bytes, b"\r\n\r\n")?;
     let head = String::from_utf8_lossy(bytes.get(..head_end)?);
     let body = bytes.get(head_end + 4..)?;
@@ -254,15 +305,15 @@ pub fn parse_response(bytes: &[u8]) -> Option<Response> {
     }
 
     let body = if chunked {
-        decode_chunks(body)?
+        decode_chunks(body, max_body)?
     } else {
         let taken = length.map_or(body.len(), |length| length.min(body.len()));
         body.get(..taken)?.to_vec()
     };
-    (body.len() <= MAX_BODY).then_some(Response { status, body })
+    (body.len() <= max_body).then_some(Response { status, body })
 }
 
-fn decode_chunks(mut rest: &[u8]) -> Option<Vec<u8>> {
+fn decode_chunks(mut rest: &[u8], max_body: usize) -> Option<Vec<u8>> {
     let mut body = Vec::new();
     loop {
         let line_end = find(rest, b"\r\n")?;
@@ -273,7 +324,7 @@ fn decode_chunks(mut rest: &[u8]) -> Option<Vec<u8>> {
         if size == 0 {
             return Some(body);
         }
-        if body.len().checked_add(size)? > MAX_BODY {
+        if body.len().checked_add(size)? > max_body {
             return None;
         }
         body.extend_from_slice(rest.get(..size)?);
@@ -293,6 +344,76 @@ mod tests {
 
     fn url(text: &str) -> HttpUrl {
         parse_http_url(text).unwrap()
+    }
+
+    #[test]
+    fn writes_base64_the_way_rfc_4648_does() {
+        for (text, encoded) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(text.as_bytes()), encoded, "{text:?}");
+        }
+        assert_eq!(
+            base64(b"Aladdin:open sesame"),
+            "QWxhZGRpbjpvcGVuIHNlc2FtZQ=="
+        );
+    }
+
+    #[test]
+    fn asks_a_router_with_basic_credentials_and_cannot_be_made_to_add_headers() {
+        let target = url("http://192.168.33.1:48626/api/v2/lan_hosts_info");
+        let text = String::from_utf8(basic_get_request(&target, "apiuser", "1A2BAPIpass")).unwrap();
+        assert!(
+            text.starts_with("GET /api/v2/lan_hosts_info HTTP/1.1\r\n"),
+            "{text}"
+        );
+        assert!(text.contains("\r\nHost: 192.168.33.1:48626\r\n"), "{text}");
+        assert!(
+            text.contains(&format!(
+                "\r\nAuthorization: Basic {}\r\n",
+                base64(b"apiuser:1A2BAPIpass")
+            )),
+            "{text}"
+        );
+        assert!(text.ends_with("\r\n\r\n"), "{text}");
+
+        let sneaky = basic_get_request(&target, "api:user\r\nX-Evil: 1", "pass\r\nX-Evil: 2");
+        let text = String::from_utf8(sneaky).unwrap();
+        assert_eq!(text.matches("\r\n").count(), 7, "{text}");
+        assert!(
+            !text.contains("X-Evil"),
+            "the header is base64 only: {text}"
+        );
+        let header = text
+            .lines()
+            .find(|line| line.starts_with("Authorization: Basic "))
+            .unwrap();
+        assert_eq!(
+            header,
+            format!(
+                "Authorization: Basic {}",
+                base64(b"apiuserX-Evil 1:passX-Evil: 2")
+            )
+        );
+    }
+
+    #[test]
+    fn reads_a_bigger_answer_only_when_the_limit_allows_it() {
+        let body = "x".repeat(MAX_BODY + 10);
+        let answer = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        assert!(parse_response(answer.as_bytes()).is_none());
+        let read = parse_response_limited(answer.as_bytes(), MAX_ROUTER_BODY).unwrap();
+        assert_eq!(read.body.len(), body.len());
+        assert!(parse_response_limited(answer.as_bytes(), 10).is_none());
     }
 
     #[test]
