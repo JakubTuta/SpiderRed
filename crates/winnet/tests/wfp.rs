@@ -174,3 +174,53 @@ fn reports_protected_and_missing_files_without_blocking_them() {
     assert_eq!(report.applied(), 0);
     source.set_program_blocks(&[]).unwrap();
 }
+
+#[test]
+#[ignore = "needs an elevated shell and the internet"]
+fn cuts_a_connection_that_was_open_before_the_block_came() {
+    // A slow download that is still running when the block arrives. Windows is meant to check
+    // such a flow again and refuse it (ADR-031). If it did not, the block would only stop
+    // connections made after it.
+    let curl = Copy::of(&system_file("curl.exe"), "spiderred-test-curl-open.exe");
+    let mut child = Command::new(&curl.file)
+        .args([
+            "--silent",
+            "--output",
+            "NUL",
+            "--limit-rate",
+            "100k",
+            "--max-time",
+            "40",
+            "https://speed.cloudflare.com/__down?bytes=20000000",
+        ])
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(4));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "the download must be running before the block (this test needs the internet)"
+    );
+
+    let source = WinNetSource::new();
+    let report = source.set_program_blocks(&[curl.path()]).unwrap();
+    assert_eq!(report.applied(), 1, "{report:?}");
+
+    // The open connection must end soon after, long before its own 40 seconds are up.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut ended = false;
+    while Instant::now() < deadline {
+        if child.try_wait().unwrap().is_some() {
+            ended = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    source.set_program_blocks(&[]).unwrap();
+    assert!(
+        ended,
+        "a connection that was open before the block kept running"
+    );
+}

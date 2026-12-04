@@ -12,13 +12,23 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use spiderred_core::net_source::{NetSource, TrafficReading};
 use spiderred_winnet::WinNetSource;
 
+/// The trace session has one fixed name, and a source that finds one by that name stops it.
+/// Tests that run side by side would stop each other's session, so each takes this first.
+static ONE_SESSION: Mutex<()> = Mutex::new(());
+
+fn one_session() -> MutexGuard<'static, ()> {
+    ONE_SESSION.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 #[test]
 fn answers_even_when_it_may_not_trace() {
+    let _only = one_session();
     let source = WinNetSource::new();
     // Either it traces, or it says it cannot. It never fails.
     let first = source.program_traffic().unwrap();
@@ -33,22 +43,27 @@ fn answers_even_when_it_may_not_trace() {
 #[test]
 #[ignore = "needs an elevated shell and internet access"]
 fn counts_the_bytes_this_test_moves() {
+    let _only = one_session();
     let source = WinNetSource::new();
     let TrafficReading::Counters(_) = source.program_traffic().unwrap() else {
         panic!("the trace session did not start: run this from an elevated shell");
     };
 
     // About 1 KB goes out and a little more comes back.
-    let mut stream = TcpStream::connect(("example.com", 80)).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    stream
-        .write_all(b"GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n")
-        .unwrap();
-    let mut answer = Vec::new();
-    let _ = stream.read_to_end(&mut answer);
-    assert!(!answer.is_empty());
+    // The web server now and then answers nothing at all, so a try that comes back empty is
+    // repeated (the bytes of every try are counted, which the checks below allow for).
+    let (stream, answer) = (0..3)
+        .find_map(|_| {
+            let mut stream = TcpStream::connect(("example.com", 80)).ok()?;
+            stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+            stream
+                .write_all(b"GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n")
+                .ok()?;
+            let mut answer = Vec::new();
+            let _ = stream.read_to_end(&mut answer);
+            (!answer.is_empty()).then_some((stream, answer))
+        })
+        .expect("example.com answered in three tries");
 
     // Events reach the reader about a second after they happen.
     std::thread::sleep(Duration::from_secs(3));
@@ -86,6 +101,7 @@ fn counts_the_bytes_this_test_moves() {
 #[test]
 #[ignore = "needs internet access"]
 fn sees_the_name_lookups_this_test_makes() {
+    let _only = one_session();
     let source = WinNetSource::new();
     // The first call starts the session. Lookups need no administrator rights.
     let _ = source.dns_answers().unwrap();

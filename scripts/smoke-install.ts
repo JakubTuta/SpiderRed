@@ -156,7 +156,8 @@ if (existsSync(dataDir)) {
     'ordinary users have no access to the folder',
     'the data folder is open to users, Everyone or authenticated users',
   )
-  check(acl.startsWith('D:P'), 'the folder does not inherit permissions', 'the folder inherits permissions')
+  // The text is owner, group, then the DACL ("O:BAG:SYD:P(...)"). `D:P` marks a protected DACL.
+  check(acl.includes('D:P'), 'the folder does not inherit permissions', 'the folder inherits permissions')
 } else {
   check(false, '', `${dataDir} does not exist`)
 }
