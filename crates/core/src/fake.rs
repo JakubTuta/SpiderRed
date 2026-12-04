@@ -350,6 +350,23 @@ impl NetSource for FakeNetSource {
         Ok(state.caller_rights.unwrap_or(CallerRights::Administrator))
     }
 
+    fn protect_secret(&self, plain: &[u8]) -> Result<Vec<u8>, NetSourceError> {
+        Self::check(&self.state())?;
+        // Not secure, and not meant to be: it only has to be reversible and not look like the
+        // secret, so a test can tell sealed from plain.
+        let mut sealed = b"sealed:".to_vec();
+        sealed.extend(plain.iter().rev());
+        Ok(sealed)
+    }
+
+    fn unprotect_secret(&self, sealed: &[u8]) -> Result<Vec<u8>, NetSourceError> {
+        Self::check(&self.state())?;
+        let body = sealed
+            .strip_prefix(b"sealed:")
+            .ok_or_else(|| NetSourceError::Other("not a sealed secret".to_owned()))?;
+        Ok(body.iter().rev().copied().collect())
+    }
+
     fn program_paths(&self) -> Result<Vec<ProgramPath>, NetSourceError> {
         let mut state = self.state();
         Self::check(&state)?;
@@ -476,6 +493,17 @@ mod tests {
                 .is_err()
         );
         assert!(source.program_block_calls().is_empty());
+    }
+
+    #[test]
+    fn opens_a_sealed_secret_and_hides_it_in_the_seal() {
+        let source = FakeNetSource::new();
+        let sealed = source.protect_secret(b"secret").unwrap();
+        assert_ne!(sealed, b"secret");
+        assert_eq!(source.unprotect_secret(&sealed).unwrap(), b"secret");
+        assert!(source.unprotect_secret(b"secret").is_err());
+        source.set_failing(true);
+        assert!(source.protect_secret(b"secret").is_err());
     }
 
     #[test]

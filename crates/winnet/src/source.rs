@@ -15,7 +15,9 @@ use spiderred_core::net_source::{
 
 use crate::blocks::{Blocks, Folders};
 use crate::ffi::etw::Session;
-use crate::ffi::{adapters, arp, firewall, neighbors, power, process, socket, tcp, token, wfp};
+use crate::ffi::{
+    adapters, arp, dpapi, firewall, neighbors, power, process, socket, tcp, token, wfp,
+};
 use crate::program_info::{FileCache, PathCache};
 use crate::{lan, primary};
 
@@ -230,6 +232,14 @@ impl NetSource for WinNetSource {
         server: SocketAddr,
     ) -> Result<CallerRights, NetSourceError> {
         token::caller_rights(client, server)
+    }
+
+    fn protect_secret(&self, plain: &[u8]) -> Result<Vec<u8>, NetSourceError> {
+        dpapi::protect(plain)
+    }
+
+    fn unprotect_secret(&self, sealed: &[u8]) -> Result<Vec<u8>, NetSourceError> {
+        dpapi::unprotect(sealed)
     }
 
     fn program_paths(&self) -> Result<Vec<ProgramPath>, NetSourceError> {

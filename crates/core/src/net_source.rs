@@ -143,6 +143,24 @@ pub trait NetSource: Send + Sync {
         Ok(CallerRights::Unknown)
     }
 
+    /// Seals a small secret, such as a router's password, so only the account the service runs
+    /// as can open it again (ADR-035). The answer is stored; the secret itself never is.
+    ///
+    /// The default is an error: a source that cannot seal a secret never stores one.
+    fn protect_secret(&self, _plain: &[u8]) -> Result<Vec<u8>, NetSourceError> {
+        Err(NetSourceError::Other(
+            "this source cannot protect a secret".to_owned(),
+        ))
+    }
+
+    /// Opens what [`NetSource::protect_secret`] sealed. Fails for anything else, and for a
+    /// secret sealed by another account or another PC.
+    fn unprotect_secret(&self, _sealed: &[u8]) -> Result<Vec<u8>, NetSourceError> {
+        Err(NetSourceError::Other(
+            "this source cannot protect a secret".to_owned(),
+        ))
+    }
+
     /// The program files that were seen since the previous call, with the name each is known
     /// by. A file is reported once. A rule on a program name covers every file seen with that
     /// name (ADR-030). Never blocks for long.
