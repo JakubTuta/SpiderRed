@@ -42,7 +42,7 @@ On a normal switched home network a PC sees its own traffic, plus broadcasts and
 | UPnP IGD on the router | Whole-home WAN byte counters | Many routers disable UPnP | M1 |
 | ETW (Kernel-Network, DNS-Client) | Bytes and domains per program on this PC | Own PC only; needs admin (hence a service) | M2 |
 | DNS sensor (this PC is the network's DNS server) | Every domain lookup from every device that uses it | No byte counts; bypassed by hardcoded or encrypted DNS; PC must stay on; many ISP routers lock DHCP DNS | M5 (opt-in) |
-| Router integrations (vendor APIs, SNMP, TR-064) | Client lists, per-device counters, blocking | Per-router work | M8 |
+| Router integrations (vendor APIs, SNMP, TR-064) | Client lists with names, cable or Wi-Fi, signal. Read-only | Per-router work; many routers and most provider routers keep the interface closed. Only Halny so far | M8 |
 | Packet capture (pktmon / Npcap) | SNI, DHCP fingerprints, ARP-spoof detection | Npcap free license: 5 installs, no redistribution; SNI value shrinks with ECH | Parking lot |
 | ARP-based interception | Everything, without router access | Fragile, flagged by antivirus, can break networks, ethically sensitive | **Never in the main build** |
 
@@ -127,15 +127,20 @@ Seen on a real PC on 2026-12-04, from an elevated shell, with the installed serv
 
 Not yet seen: the administrator check from the app's real window (WebView2) rather than a plain program with the same token, the app's own list download on the real internet, a real router with a phone that asks this PC, how a third-party firewall interacts with the blocks, and the blocks under a second signed-in user. The rest is tested against fakes.
 
-### M8: Router connectors (one router first)
+### M8: Devices and routers (built, not tried on a real router or phone)
 
-- [ ] Choose one router family and read its client list and per-device counters
-- [ ] Block a device at the router, as a rule that can be watched first, paused and undone like the others
-- [ ] An ADR for the router API, the credentials and where they are kept
+- [x] Block the whole internet of one device through the home name server, as a rule that can be watched first, timed, paused and undone like the others. It works with any router (ADR-034)
+- [x] Set a device's name server by hand, with steps for Windows, Android, iPhone and iPad, Mac, and TVs and consoles, for routers that do not let the name server be changed
+- [x] An ADR for the router connector, its credentials and where they are kept (ADR-035)
+- [x] A read-only connector framework with one connector, Halny (REST API v2): client list with names, cable or Wi-Fi, band and signal. The password is sealed with Windows data protection
+- [ ] **Try the Halny connector on a real Halny that answers on port 48626.** The author's router is managed by the internet provider and answers only name lookups, so only the failure path was seen
+- [ ] Try a device rule on a real phone that uses this PC for names
+
+Dropped from the first plan: per-device counters from the router (the Halny interface has none for a device). Blocking at the router moved to the parking lot.
 
 ### Parking lot
 
-Split a merged device again (undo for **Same device as…**) · Suggest merges automatically · Group website names by site for sites that are not in the directory (needs the public suffix list) · Name the services that run inside `svchost` · Check that a program named like a Windows program runs from the Windows folder before trusting its name · A "this week so far" card (today is left out of Your week) · Pause monitoring · Per-device data use (needs the router or packet capture) · Packet capture (pktmon / Npcap) for SNI, DHCP fingerprints and ARP-spoof detection · Linux/macOS · MCP server · OTLP export · ARP interception (never in the main build). From M7: rules by directory service ("block all games") · Blocked counts for programs from WFP net events · Who changed what, for a PC that several people run · Redo after an undo · Change the timing of a rule that exists · Custom list addresses and lists of your own (needs its own ADR) · A canary that tells devices to stop using encrypted name servers · **Block…** from the History page.
+Split a merged device again (undo for **Same device as…**) · Suggest merges automatically · Group website names by site for sites that are not in the directory (needs the public suffix list) · Name the services that run inside `svchost` · Check that a program named like a Windows program runs from the Windows folder before trusting its name · A "this week so far" card (today is left out of Your week) · Pause monitoring · Per-device data use (needs the router or packet capture) · Packet capture (pktmon / Npcap) for SNI, DHCP fingerprints and ARP-spoof detection · Linux/macOS · MCP server · OTLP export · ARP interception (never in the main build). From M7: rules by directory service ("block all games") · Blocked counts for programs from WFP net events · Who changed what, for a PC that several people run · Redo after an undo · Change the timing of a rule that exists · Custom list addresses and lists of your own (needs its own ADR) · A canary that tells devices to stop using encrypted name servers · **Block…** from the History page. From M8: more router connectors, each with its own fixture and the rules of ADR-035 (FRITZ!Box TR-064 · MikroTik REST · OpenWrt ubus · TP-Link · Orange Funbox · Netgear · ASUS) · A connector that offers `https` and pins the certificate it saw · Block a device at the router (survives a crash of SpiderRed, so it needs its own ADR about ground rule 2, "fail open").
 
 ---
 
@@ -187,6 +192,6 @@ Split a merged device again (undo for **Same device as…**) · Suggest merges a
 | M3 | Rollups, SQLite WAL, retention | Replay a day of data, measure |
 | M5 | Recursive vs forwarding DNS, TTL, DHCP option 6, IPv6 RA | Run the sensor and watch a phone |
 | M7 | Firewall APIs (WFP), DNS filtering | Watch a rule first, pause it, undo it |
-| M8 | Router APIs | Dry-run before enforcement |
+| M8 | Router APIs, DNS-based device blocks | Try it with `curl` first, then watch before enforcing |
 
 **Reading:** *Computer Networking: A Top-Down Approach* (Kurose and Ross), Julia Evans' networking and DNS zines, RFCs only when a step needs them: 826 (ARP), 1035 (DNS), 2131 (DHCP), 6762 (mDNS), 9293 (TCP).

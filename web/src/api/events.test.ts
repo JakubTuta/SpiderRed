@@ -55,6 +55,17 @@ describe('connectEvents', () => {
     expect(isStale(queryKeys.insights)).toBe(false)
   })
 
+  it('asks for the router again when it changes, and for nothing else', async () => {
+    const { isStale } = await setup()
+
+    emitEvent('router.changed')
+    await waitFor(() => {
+      expect(isStale(queryKeys.router)).toBe(true)
+    })
+    expect(isStale(queryKeys.devices)).toBe(false)
+    expect(isStale(queryKeys.blocking)).toBe(false)
+  })
+
   it('asks for rules, changes and the pause again when blocking changes', async () => {
     const { isStale } = await setup()
 

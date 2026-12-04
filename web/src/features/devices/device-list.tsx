@@ -10,6 +10,7 @@ import { useRules } from '@/features/blocking/use-blocking'
 import { timeAgo } from '@/lib/format'
 
 import { kindIcons, kindLabels } from './device-kind'
+import { linkSentence } from './link-text'
 import { MergeDeviceDialog } from './merge-device-dialog'
 import { RenameDeviceDialog } from './rename-device-dialog'
 import { useDevices } from './use-devices'
@@ -96,6 +97,11 @@ function DeviceCard({ device, rule }: { device: Device; rule: Rule | null }) {
             <GlossaryTip term="online" />
           </p>
           <KindLine device={device} />
+          {device.link === null ? null : (
+            <p className="text-sm">
+              {linkSentence(device.link)} <GlossaryTip term="wifi-band" />
+            </p>
+          )}
           {device.model !== null ? (
             <p className="text-sm text-muted-foreground">Model: {device.model}</p>
           ) : null}

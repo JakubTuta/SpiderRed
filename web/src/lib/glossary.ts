@@ -116,6 +116,21 @@ const ENTRIES = {
       'Wi-Fi connects devices to your router without a cable. Phones, laptops and TVs often use it.',
     aliases: ['wireless', 'wlan', 'wifi'],
   },
+  'wifi-band': {
+    term: 'Wi-Fi band (GHz)',
+    question: 'What is a Wi-Fi band?',
+    short: 'Wi-Fi comes in two bands. 2.4 GHz reaches further, and 5 GHz is faster.',
+    more: 'A device near the router is often on 5 GHz. A device far away may use 2.4 GHz. The signal says how well the device hears the router: the stronger, the better.',
+    aliases: ['2.4 ghz', '5 ghz', 'ghz', 'signal', 'band', 'signal strength'],
+  },
+  'router-reading': {
+    term: 'Reading your router',
+    question: 'What does reading my router do?',
+    short:
+      'SpiderRed can ask your router which devices are connected, and how. It only reads and never changes your router.',
+    more: 'Few routers allow this, and some internet providers lock it. SpiderRed keeps the router password locked, so only its background helper can open it. You can forget the router at any time.',
+    aliases: ['router login', 'router password', 'router connector', 'router api'],
+  },
   cable: {
     term: 'Cable (Ethernet)',
     question: 'What is a cable connection?',

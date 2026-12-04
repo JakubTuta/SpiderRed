@@ -3,6 +3,7 @@ import type { BlockList } from './generated/BlockList'
 import type { BlockListList } from './generated/BlockListList'
 import type { ChangeList } from './generated/ChangeList'
 import type { ConnectionList } from './generated/ConnectionList'
+import type { ConnectRouterRequest } from './generated/ConnectRouterRequest'
 import type { CreateRuleRequest } from './generated/CreateRuleRequest'
 import type { Device } from './generated/Device'
 import type { DeviceList } from './generated/DeviceList'
@@ -19,6 +20,7 @@ import type { Problem } from './generated/Problem'
 import type { Rule } from './generated/Rule'
 import type { RuleList } from './generated/RuleList'
 import type { RulePreview } from './generated/RulePreview'
+import type { RouterStatus } from './generated/RouterStatus'
 import type { Settings } from './generated/Settings'
 import type { TrafficList } from './generated/TrafficList'
 import type { UpdateBlockingRequest } from './generated/UpdateBlockingRequest'
@@ -49,6 +51,8 @@ export const PROBLEM = {
   protected: 'urn:spiderred:problem:protected',
   needsAdmin: 'urn:spiderred:problem:needs-admin',
   needsService: 'urn:spiderred:problem:needs-service',
+  routerRefused: 'urn:spiderred:problem:router-refused',
+  routerUnreachable: 'urn:spiderred:problem:router-unreachable',
   cannotUndo: 'urn:spiderred:problem:cannot-undo',
 } as const
 
@@ -195,6 +199,25 @@ export function updateBlocking(change: UpdateBlockingRequest): Promise<BlockingS
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(change),
   })
+}
+
+/** How the router connector is doing. Never holds the password (ADR-035). */
+export function getRouter(): Promise<RouterStatus> {
+  return request('/api/v1/router')
+}
+
+/** Tries a user name and password once and keeps them only if the router accepts them. */
+export function connectRouter(connection: ConnectRouterRequest): Promise<RouterStatus> {
+  return request('/api/v1/router/connect', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(connection),
+  })
+}
+
+/** Forgets the router: its password and the names it gave. */
+export async function forgetRouter(): Promise<void> {
+  await send('/api/v1/router', { method: 'DELETE' })
 }
 
 /** Every rule, newest first. */

@@ -20,6 +20,7 @@ const EVENT_KEYS = {
   'history.changed': [queryKeys.history, queryKeys.insights, queryKeys.lookups],
   'lookups.changed': [queryKeys.lookups],
   'blocking.changed': [queryKeys.blocking],
+  'router.changed': [queryKeys.router],
 } as const
 
 /** How long to wait before asking for the stream again, doubling up to the longest. */

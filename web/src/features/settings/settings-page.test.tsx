@@ -284,7 +284,8 @@ describe('SettingsPage', () => {
     renderWithProviders(<SettingsPage />)
 
     expect(await screen.findByText('Home name server')).toBeInTheDocument()
-    expect(screen.getByText('Advanced')).toBeInTheDocument()
+    // Two advanced cards: this one and "Read my router".
+    expect(screen.getAllByText('Advanced')).toHaveLength(2)
     expect(screen.getByText('Off. Devices ask their own name server.')).toBeInTheDocument()
     expect(screen.queryByRole('switch', { name: /Home name server/ })).not.toBeInTheDocument()
   })

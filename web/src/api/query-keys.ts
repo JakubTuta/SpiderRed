@@ -12,6 +12,7 @@ export const queryKeys = {
   lookups: ['lookups'] as const,
   updates: ['updates'] as const,
   blocking: ['blocking'] as const,
+  router: ['router'] as const,
   blockListRefresh: ['block-list-refresh'] as const,
 }
 

@@ -45,6 +45,12 @@ A rule can stop a program on this PC (ADR-030, ADR-031). Only a program that run
 
 The same goes for websites (ADR-032) and for the block lists (ADR-033), which three fixed lists of names can fill. They work inside the home name server: a blocked lookup is answered with an address that leads nowhere, and a lookup the filter cannot judge is passed on, so it fails open. Names that Windows, SpiderRed and its lists need are never blocked, and a rule that always allows a name wins over a list. A device that uses another name server, encrypted name lookups or a fixed address is not stopped. This is a convenience for a home, not a way to keep a determined person away from a website.
 
+**Blocking one device only uses the home name server.**
+A rule that blocks the internet of one device (ADR-034) works like a rule for websites: the home name server answers that nothing is there. It never blocks at the router, so a crash of SpiderRed cannot leave a device cut off. It will not block the router or this PC. A device with its own name server, encrypted name lookups, a fixed address or a new private hardware address is not stopped.
+
+**A connected router is only read, and its password is locked.**
+SpiderRed can read the list of devices from a router that you connected (ADR-035). It only asks for that one list, never sets anything on the router, and never logs what the router answers, because other pages of a router's interface hold the Wi-Fi password. It sends a request only from the Windows Service, only to the current default gateway, and only while that gateway's hardware address is the one saved when you connected, so the password never goes to another network's router or to a device that pretends to be it. One try per press of **Connect**: a refusal stops all further asking, even after a restart, until you connect again, so the router does not lock the account. The password is write-only: no endpoint returns it and no log has it. It is saved sealed with Windows data protection as the service account, without the machine flag, inside the data folder that only the system and administrators can read, so a copy of the database or the folder is not enough to read it. Only a Windows administrator can connect or forget a router.
+
 **It keeps metadata, not content.**
 SpiderRed stores who talked to whom, when and how much. It never stores what was said, and it keeps lookup counts without the time of each one.
 
@@ -78,6 +84,7 @@ A new version is installed only when you press Install, and only when its signat
 - **A lost update key.** If the private update key were stolen, an attacker who also controls the download could offer a false update. If it were lost, installed copies could not update and a new version would have to be installed by hand (ADR-028).
 - **An unsigned installer.** Until a code-signing certificate exists, Windows SmartScreen warns about a first install. Download only from <https://github.com/JakubTuta/SpiderRed/releases>. The update signature is separate from this.
 - **Block lists belong to their makers.** SpiderRed downloads them and cannot check what a list contains beyond reading its names. A list can block a website you want. You can watch a list first, always allow a name, or switch the list off. HTTPS protects the road to the host of a list, not the host: if that host served wrong names, the worst that could happen is that websites are blocked, because a list can never block the names SpiderRed and Windows need. Two of the three lists are under the GPL. They are data that your PC downloads, not part of SpiderRed, which does not include or pass on any list.
+- **The router login travels in the open.** The router is asked over plain `http` on the home network, with the user name and password in a header that is only encoded, not locked. Another device at home that listens to the network can read it. Connect a router only when you trust everything at home. A connector for a router that offers `https` would pin the certificate it saw when it was connected.
 - **A busy local API.** The API has no request time limit and no limit on connections. It listens on `127.0.0.1` only and needs the token, so only a program on this PC that already has the token could use it that way.
 
 ## What has not been tried on real hardware
@@ -88,6 +95,8 @@ The author tried the service, the blocking, the block lists and the installer on
 - The administrator check from the app's real window. It was tried with a plain program that has the same kind of sign-in as the window, not with the window.
 - Blocks together with a third-party firewall, and under a second signed-in user.
 - Block lists with a real phone that asks this PC for names, and the app's own download of the lists. The three list files were fetched by hand and handed to the service.
+- The router connector (ADR-035) with a real Halny router. It was written from the maker's public papers and tested with a list that has the shape of the documented example. The author's router is managed by an internet provider and answers only name lookups, so the real failure path (the router does not answer) was seen, and the real success path was not. The usual password that the Connect form fills in comes from those papers, and it is not known whether capital letters matter.
+- A rule that blocks one device (ADR-034) with a real phone that uses this PC for names. It was tested with a fake network and a loopback name server.
 - The installer on a clean PC and the first update from one release to the next. A script (`bun run smoke:install`) and the release workflow do the first part. The update path waits for the first two releases.
 
 ## The M6 review

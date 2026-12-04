@@ -13,6 +13,7 @@ import { timeAgo } from '@/lib/format'
 import { DigestSetting } from './digest-setting'
 import { DnsSensorSetting } from './dns-sensor-setting'
 import { DeleteHistorySetting, KeepHistorySetting } from './history-settings'
+import { RouterSetting } from './router-setting'
 import { useSettings, useUpdateSettings } from './use-settings'
 
 /** Choices that change how SpiderRed works. */
@@ -34,6 +35,7 @@ export function SettingsPage() {
       {settings.isSuccess ? <DigestSetting settings={settings.data} /> : null}
       {settings.isSuccess ? <UpdateSetting settings={settings.data} /> : null}
       {settings.isSuccess ? <DnsSensorSetting settings={settings.data} /> : null}
+      {settings.isSuccess ? <RouterSetting /> : null}
       {settings.isSuccess ? <KeepHistorySetting settings={settings.data} /> : null}
       {settings.isSuccess ? <DeleteHistorySetting /> : null}
     </section>

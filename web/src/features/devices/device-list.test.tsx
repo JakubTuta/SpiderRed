@@ -39,6 +39,20 @@ describe('DeviceList', () => {
     expect(within(unnamed).getByText(/last seen/)).toBeInTheDocument()
   })
 
+  it('says how the router has a device connected, and nothing when it does not say', async () => {
+    fake.devices = fake.devices.map((d) =>
+      d.id === 3 ? { ...d, link: { kind: 'wifi', band: 'ghz5', signalDbm: -48 } } : d,
+    )
+    renderWithProviders(<DeviceList />)
+
+    const phone = (await screen.findByRole('heading', { name: 'Unnamed device' })).closest(
+      'li',
+    ) as HTMLElement
+    expect(within(phone).getByText(/Wi-Fi 5 GHz, strong signal/)).toBeInTheDocument()
+    const router = screen.getByRole('heading', { name: 'Your router' }).closest('li') as HTMLElement
+    expect(within(router).queryByText(/Wi-Fi|By cable/)).not.toBeInTheDocument()
+  })
+
   it('shows the name and model a device gave itself', async () => {
     fake.devices = fake.devices.map((d) =>
       d.id === 3

@@ -5,6 +5,7 @@ import type { BlockList } from '@/api/generated/BlockList'
 import type { Change } from '@/api/generated/Change'
 import type { Connection } from '@/api/generated/Connection'
 import type { ConnectionAbout } from '@/api/generated/ConnectionAbout'
+import type { ConnectRouterRequest } from '@/api/generated/ConnectRouterRequest'
 import type { CreateRuleRequest } from '@/api/generated/CreateRuleRequest'
 import type { Device } from '@/api/generated/Device'
 import type { DeviceLookupList } from '@/api/generated/DeviceLookupList'
@@ -20,6 +21,7 @@ import type { NetworkSummary } from '@/api/generated/NetworkSummary'
 import type { Problem } from '@/api/generated/Problem'
 import type { Rule } from '@/api/generated/Rule'
 import type { RulePreview } from '@/api/generated/RulePreview'
+import type { RouterStatus } from '@/api/generated/RouterStatus'
 import type { Settings } from '@/api/generated/Settings'
 import type { TrafficList } from '@/api/generated/TrafficList'
 import type { UpdateBlockingRequest } from '@/api/generated/UpdateBlockingRequest'
@@ -304,6 +306,21 @@ export function initialBlocking(): BlockingStatus {
   }
 }
 
+/** The router connector as the service reports it to an administrator before anything is connected. */
+export function initialRouter(): RouterStatus {
+  return {
+    maker: 'Fibrain',
+    suggested: 'halny',
+    connector: null,
+    state: 'notConnected',
+    lastReadAt: null,
+    deviceCount: 0,
+    userHint: 'apiuser',
+    passwordHint: '15A0APIpass',
+    canChange: true,
+  }
+}
+
 /** What the fake service keeps about rules: the rules, the changes, and the next ids. */
 export interface FakeRules {
   rules: Rule[]
@@ -373,6 +390,9 @@ export const fake = {
   blocking: initialBlocking(),
   rules: initialRules(),
   lists: initialBlockLists(),
+  router: initialRouter(),
+  /** Every body sent to `POST /api/v1/router/connect`, oldest first. */
+  routerRequests: [] as ConnectRouterRequest[],
 }
 
 /** The fake server-sent event stream: lets a test push events and see what the app sent. */
@@ -412,6 +432,8 @@ export function resetFake(): void {
   fake.blocking = initialBlocking()
   fake.rules = initialRules()
   fake.lists = initialBlockLists()
+  fake.router = initialRouter()
+  fake.routerRequests = []
   endEventStreams()
   eventStream.authorizations = []
 }
@@ -778,6 +800,61 @@ export const handlers = [
     }
     fake.lists = fake.lists.map((list) => (list.id === updated.id ? updated : list))
     return HttpResponse.json(updated)
+  }),
+  http.get(api('/api/v1/router'), () => HttpResponse.json(fake.router)),
+  // The password "wrong" is refused by the fake router, and "silent" gets no answer.
+  http.post(api('/api/v1/router/connect'), async ({ request }) => {
+    if (fake.router.state === 'needsService') {
+      return problem(
+        422,
+        'Reading your router only works while the SpiderRed background helper runs.',
+        'urn:spiderred:problem:needs-service',
+      )
+    }
+    if (!fake.router.canChange) {
+      return problem(
+        403,
+        'Only a Windows administrator can change what SpiderRed blocks.',
+        'urn:spiderred:problem:needs-admin',
+      )
+    }
+    const body = (await request.json()) as ConnectRouterRequest
+    fake.routerRequests.push(body)
+    if (body.password === 'wrong') {
+      return problem(
+        422,
+        'The router did not accept that user name and password. Nothing was saved.',
+        'urn:spiderred:problem:router-refused',
+      )
+    }
+    if (body.password === 'silent') {
+      return problem(
+        422,
+        'SpiderRed could not reach the router. Many routers keep this closed, and some internet providers lock it.',
+        'urn:spiderred:problem:router-unreachable',
+      )
+    }
+    fake.router = {
+      ...fake.router,
+      connector: body.connector,
+      state: 'working',
+      lastReadAt: new Date().toISOString(),
+      deviceCount: 3,
+      userHint: null,
+      passwordHint: null,
+    }
+    return HttpResponse.json(fake.router)
+  }),
+  http.delete(api('/api/v1/router'), () => {
+    if (!fake.router.canChange) {
+      return problem(
+        403,
+        'Only a Windows administrator can change what SpiderRed blocks.',
+        'urn:spiderred:problem:needs-admin',
+      )
+    }
+    fake.router = { ...initialRouter(), canChange: fake.router.canChange }
+    return new HttpResponse(null, { status: 204 })
   }),
   http.get(api('/api/v1/settings'), () => HttpResponse.json(fake.settings)),
   http.patch(api('/api/v1/settings'), async ({ request }) => {

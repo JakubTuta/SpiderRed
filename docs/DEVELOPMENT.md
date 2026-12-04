@@ -232,6 +232,39 @@ To try it for real, with the service and the home name server on (see **DNS sens
 
 The lists need the desktop app. With `bun run dev:server` and `bun run dev:web` in a browser, the page says that the app downloads the lists, and nothing is downloaded.
 
+## Router connectors
+
+ADR-035. A connector reads the list of devices from a router and never writes to it. The pure parts are in `crates/core/src/router.rs` and one module for each kind of router (`router/halny.rs`): the request bytes, the reader of the answer, the usual login, and the fixture `crates/core/tests/fixtures/halny_lan_hosts.json`. The poller (`crates/server/src/router.rs`) sends the request with `NetSource::tcp_exchange`, only to the default gateway, only while its hardware address is the saved one, once a minute. The routes are in `crates/server/src/router_routes.rs`. The password is sealed by `NetSource::protect_secret` (Windows data protection in `crates/winnet/src/ffi/dpapi.rs`) and saved in `router_connection` (migration `0016_router.sql`).
+
+Tests need no router and no rights:
+
+```powershell
+cargo test -p spiderred-core router
+cargo test -p spiderred-store router
+cargo test -p spiderred-server --test router
+cargo test -p spiderred-winnet --test dpapi
+```
+
+The server test puts a fake Halny on the address and port of a real one (`set_tcp_responder`) and checks what the PC may and may not send.
+
+### Adding a router connector
+
+1. Add a variant to `ConnectorKind` in `crates/core/src/api.rs` and run `bun run gen:types`.
+2. Add a module under `crates/core/src/router/` with the request, the reader (`parse_hosts`), the usual login if the maker documents one, and a fixture file in `crates/core/tests/fixtures/` that has the shape of the maker's documented example. **No secrets in a fixture.**
+3. Add one line for the new kind in each function of `router.rs` (`port`, `default_user`, `request`, `target`, `read_answer`, `suggest`, `password_hint`, and `ConnectorKind::as_str` and `parse`). The compiler lists them.
+4. Keep the rules of the ADR: `GET` only, one page, plain `http` or a pinned certificate, a refusal stops all asking, and never log an answer.
+5. Add the kind to the Connect form (`web/src/features/settings/router-setting.tsx`) and to the roadmap.
+
+### Trying a Halny by hand
+
+The router has to answer on port 48626 from the home network. Many do not, and the ISP-managed ones are locked. From a PC on the same network, with `<router>` its address (the default gateway):
+
+```powershell
+curl.exe -u apiuser:<LAST4OFMAC>APIpass http://<router>:48626/api/v2/lan_hosts_info
+```
+
+`<LAST4OFMAC>` is the last four characters of the router's hardware address, as the maker's documents say. If curl answers with a list, **Connect…** in Settings can read it. If it times out, the router keeps the API closed and no program on this PC can change that. This is the only way the connector can be checked without a Halny: the author's router answers only name lookups.
+
 ## Building the installer
 
 ```powershell
