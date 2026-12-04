@@ -77,8 +77,8 @@ Repo, CI, standards, and the thinnest end-to-end slice: Tauri window → React U
 Order is forced by ADR-010: the token comes before anything runs elevated, the service before ETW.
 
 - [x] Local API token (ADR-019): every request carries `Authorization: Bearer`, fetch-based live updates
-- [ ] Backend as a Windows Service (ADR-020): LocalSystem, per-machine installer, desktop connects to it and falls back to an in-process backend. Built; the installer is not yet tried end to end (`bun run smoke:install` and the release workflow do that, M6)
-- [ ] ETW Kernel-Network (ADR-021): bytes per program. `ferrisetw` evaluated and rejected, raw `windows` crate. Built and tested; not yet run elevated against real traffic
+- [x] Backend as a Windows Service (ADR-020): LocalSystem, per-machine installer, desktop connects to it and falls back to an in-process backend. `bun run smoke:install` passed on a real PC on 2026-12-04 (install, service running and answering, data folder closed to users, uninstall). The release workflow repeats it on a clean runner (M6)
+- [x] ETW Kernel-Network (ADR-021): bytes per program. `ferrisetw` evaluated and rejected, raw `windows` crate. The elevated test passed against real traffic on 2026-12-04, remote address direction included (ADR-023)
 - [x] ETW DNS-Client: domains per program
 - [x] DNS → IP correlation so connections show names, not addresses
 
@@ -86,7 +86,7 @@ Order is forced by ADR-010: the token comes before anything runs elevated, the s
 
 - [x] Rollups (1 minute / 1 hour / 1 day), retention settings, database size cap
 - [x] Timelines and top-N views
-- [ ] Soak tests; budgets: under ~2% CPU and ~150 MB RAM on a typical home network. Not elevated: 0.14% of one core and 17.6 MB over 30 minutes, a simulated busy year uses 58 MB of the 105 MB cap. Still open: `bun run soak` from an **elevated** shell, where per-program traffic (ETW) runs, and the elevated ETW test (`docs/DEVELOPMENT.md`)
+- [x] Soak tests; budgets: under ~2% CPU and ~150 MB RAM on a typical home network. 30 minutes not elevated: 0.14% of one core and 17.6 MB. 30 minutes elevated, with ETW: 0.17% of one core and 24.0 MB. A simulated busy year uses 58 MB of the 105 MB cap
 
 ### M4: Translate polish (done)
 
@@ -105,7 +105,7 @@ Not yet seen on a real PC: the Monday notification with the desktop app in the t
 - [x] Safety rails: fail open, backup name server, a warning when the PC sleeps (no keep-awake, ADR-027), health page
 - [x] Coverage indicator: devices that asked and did not ask, devices that look up an encrypted-lookup service, and an IPv6 name server on this PC
 
-Not yet seen on a real network: the firewall rules (the elevated test `cargo test -p spiderred-winnet --test dns_sensor -- --ignored` has not been run), a router that hands out this PC, and a phone that asks through it. The relay, the limits and the counting are tested against a fake name server.
+Seen on a real PC on 2026-12-04: the firewall rules (the elevated test passes, and the installed service added and removed both rules and the listener on port 53 with the switch), and `nslookup` against this PC. Not yet seen on a real network: a router that hands out this PC, and a phone that asks through it. The relay, the limits and the counting are tested against a fake name server.
 
 ### M6: Ship (3–5 weeks)
 
@@ -116,14 +116,16 @@ Not yet seen on a real network: the firewall rules (the elevated test `cargo tes
 - [ ] First public release: repository public, private vulnerability reporting on, dry run of the release workflow green (it runs `bun run smoke:install` on a clean runner), draft published
 - [x] Hardening review, `SECURITY.md` (ADR-029): the service no longer needs the Visual C++ runtime, the data folder and the service are checked before they are trusted, updates keep autostart, actions are pinned, `bun audit` is part of the check
 
-### M7: Manage (built, not yet run elevated or on a real network)
+### M7: Manage (built, tried on one real PC, not yet on a real network)
 
 - [x] Safety rails first: watch-only rules, a preview from history, pause (15 minutes, an hour, until switched on; also in the tray), undo of the newest change, programs and names that are never blocked, a crash-loop guard, limits on the number of rules, and administrators only (ADR-030)
 - [x] Per-program blocking with the Windows Filtering Platform in a dynamic session, so a crash, a kill or an uninstall drops every block (ADR-031). A rule is by program name and covers every copy. Timers and weekly schedules
 - [x] DNS filtering in the home name server: a rule for every device or one device, always-allow rules, watch-only counts (ADR-032)
 - [x] Block lists: a fixed catalog of three, downloaded by the desktop app and handed to the service, license shown, watch first (ADR-033)
 
-Not yet seen on a real PC or network, because it needs an elevated shell or real hardware: the elevated test `cargo test -p spiderred-winnet --test wfp -- --ignored`, whether a connection that was open before a rule is cut, the administrator check from a real window (WebView2), the crash-loop guard with a real crash, the blocks under the service account, a real router with a phone that asks this PC, and the three list addresses beyond the one manual fetch on the day they were written. The rules, the timing, the filter, the lists and the API are tested against fakes.
+Seen on a real PC on 2026-12-04, from an elevated shell, with the installed service (details in `docs/DEVELOPMENT.md`): the elevated test `cargo test -p spiderred-winnet --test wfp -- --ignored` passes, a connection that was open before a rule is cut within about a second, a program rule blocks under the service account and lifts at once when the service is killed, the crash-loop guard starts blocking paused after real crashes, pause, resume and undo work, an account that is not an administrator is read-only, an administrator account that is not elevated is accepted, the three real lists pass the strict reader and filter real `nslookup` questions (`0.0.0.0` and `::`), and a website rule blocks and is undone.
+
+Not yet seen: the administrator check from the app's real window (WebView2) rather than a plain program with the same token, the app's own list download on the real internet, a real router with a phone that asks this PC, how a third-party firewall interacts with the blocks, and the blocks under a second signed-in user. The rest is tested against fakes.
 
 ### M8: Router connectors (one router first)
 

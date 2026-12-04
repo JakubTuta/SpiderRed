@@ -82,11 +82,12 @@ A new version is installed only when you press Install, and only when its signat
 
 ## What has not been tried on real hardware
 
-These parts have unit and loopback tests but have not been run end to end on a real home network by the author. Reports from people who try them are welcome:
+The author tried the service, the blocking, the block lists and the installer on one Windows 11 PC on 2026-12-04, from an administrator shell: program blocks under the service account (also after a connection was already open, and after the service was killed), the crash-loop guard, a standard account being read-only, the three real lists, the name server and its firewall rules, and `bun run smoke:install`. These parts have unit and loopback tests but have not been run end to end on a real home network or on a second PC. Reports from people who try them are welcome:
 
-- The home name server with a real router and real devices, and its Windows Firewall rules.
-- Blocking from an elevated shell and on a real PC: the test `cargo test -p spiderred-winnet --test wfp -- --ignored`, whether a connection that was open before a rule is cut, the administrator check from the app's real window, the crash-loop guard after a real crash, and the blocks under the service account.
-- Block lists with a real phone that asks this PC for names. The three addresses were fetched once by hand when the lists were added.
+- The home name server with a real router and real devices. Only `nslookup` from the PC itself was tried.
+- The administrator check from the app's real window. It was tried with a plain program that has the same kind of sign-in as the window, not with the window.
+- Blocks together with a third-party firewall, and under a second signed-in user.
+- Block lists with a real phone that asks this PC for names, and the app's own download of the lists. The three list files were fetched by hand and handed to the service.
 - The installer on a clean PC and the first update from one release to the next. A script (`bun run smoke:install`) and the release workflow do the first part. The update path waits for the first two releases.
 
 ## The M6 review

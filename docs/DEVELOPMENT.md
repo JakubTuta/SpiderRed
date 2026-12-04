@@ -121,14 +121,14 @@ The budget is about **2% of one CPU core and 150 MB of memory** for the backend 
 | `cargo test --release -p spiderred-store --test soak -- --ignored --nocapture` | A year of a busy home (30 programs, 3 000 websites, 20 devices). Prints the database size and how long each History view takes to read. Takes about 8 minutes |
 | `bun run soak` (`--minutes N`, default 30) | Builds and runs `spiderred-service` in the console with a scratch database, samples CPU and memory every 10 seconds, reads back the history it recorded, and exits 1 when a budget is broken |
 
-Measured on 2026-12-02 (16-core PC, **not elevated**, so no per-program traffic):
+Measured on a 16-core PC:
 
 | Run | Result | Budget |
 |---|---|---|
-| `bun run soak` (30 minutes) | 0.14% of one core, 17.6 MB peak working set, 1 795 s of history recorded in 1 800 s | 2% and 150 MB |
+| `bun run soak` (30 minutes), 2026-12-02, **not elevated**, so no per-program traffic | 0.14% of one core, 17.6 MB peak working set, 1 795 s of history recorded in 1 800 s | 2% and 150 MB |
+| `bun run soak` (30 minutes), 2026-12-04, **elevated**, so ETW runs | 0.17% of one core, 24.0 MB peak working set (9.4 MB private), 1 795 s of history recorded, database 1.84 MB | 2% and 150 MB |
 | Year simulation (busy home) | 57.9 MB in use, every History view read in 124 ms or less | 105 MB cap |
-
-The elevated run has **not** been done yet. Until it is, the budgets are proven only for the case without ETW.
+| Installed service with the three block lists on (about 360 000 names), 2026-12-04 | 29.7 MB working set (18.7 MB private) after the lists were loaded and some lookups were answered. A short look, not a soak | 150 MB |
 
 CPU is counted after a one-minute warm-up and is a percent of **one core** (the stricter way to count). Run `bun run soak` from a normal shell and from an **elevated** one: per-program traffic (ETW) only runs when elevated, and that is the expensive part. The script says which one it was.
 
@@ -153,7 +153,7 @@ Two tests need the real Windows event system and are skipped by default. Run the
 cargo test -p spiderred-winnet --test etw -- --ignored
 ```
 
-`counts_the_bytes_this_test_moves` needs elevation; `sees_the_name_lookups_this_test_makes` works without it. The release workflow runs these and the firewall test below on a hosted runner, which is an administrator (see **Releasing**).
+`counts_the_bytes_this_test_moves` needs elevation; `sees_the_name_lookups_this_test_makes` works without it. Both start the trace session `SpiderRed`, which has one fixed name, and a source that finds a session by that name stops it. The tests therefore take a lock and run one after the other, so no `--test-threads=1` is needed. The first test asks `example.com` up to three times, because that server now and then answers nothing. Both passed on a real PC on 2026-12-04, including the check that the remote address of a flow is the server for sent and received bytes alike (ADR-023). The release workflow runs these and the firewall test below on a hosted runner, which is an administrator (see **Releasing**).
 
 ## The home name server (DNS sensor)
 
@@ -167,7 +167,9 @@ cargo test -p spiderred-winnet --test dns_sensor -- --ignored
 
 It adds the two rules, checks that `INetFwRules` lists them, and removes them again.
 
-To try it by hand (**not yet done on a real router**, see the roadmap):
+The elevated test passed on 2026-12-04. With the installed service, switching the name server on opened `192.168.18.110:53` and added the two rules, `nslookup` against that address answered, and switching it off removed the rules and the listener. Not yet done with a real router that hands out this PC, or with a phone.
+
+To try it by hand:
 
 1. Build and install the service from an elevated shell (`cargo build --release -p spiderred-service`, then `spiderred-service.exe install`), and start the app.
 2. In Settings, press **Set up…** and turn the home name server on. `Get-NetFirewallRule -DisplayName "SpiderRed*"` shows two rules. `netstat -ano -p udp | findstr :53` shows the PC's address.
@@ -196,7 +198,13 @@ netsh wfp show filters file=filters.xml     # look for the provider "SpiderRed"
 
 To check that nothing stays blocked when the service dies: make a rule, see the program refused, then `taskkill /F /IM spiderred-service.exe`. The program works again at once, because Windows removes everything a dynamic session added. The service restarts (ADR-020) and, after two such stops within ten minutes, starts with blocking **paused** (the crash-loop guard).
 
-Not yet tried on a real PC: whether a connection that was open before the rule is cut (Windows is meant to re-check it), and the whole path from the window to a block. The roadmap says so.
+Tried on a real PC on 2026-12-04:
+
+- The elevated test above passes. Its last test, `cuts_a_connection_that_was_open_before_the_block_came`, starts a slow download with a copy of `curl.exe`, blocks that file, and the download ends about a second later. Without the block it keeps going. So Windows does re-check a connection that was open.
+- With the installed service (which runs as the system, not as the person), a rule on a program name blocked a copy of `curl.exe` (exit 7) and not the real one. `taskkill /F` on the service lifted the block at once. After two such stops the service came back **paused** with the reason `crashes`, and the change list said so. A pause of 15 minutes, **Resume** and **Undo** all took effect within the 4 seconds the check waited.
+- An account that is not an administrator reads everything and gets 403 `needs-admin` on every change. An administrator account that is **not elevated** (its groups show as "deny only", which is what the app's window has) is accepted. That check used a plain PowerShell started that way, not the window itself.
+
+Not yet tried: the same from the app's real window (WebView2), a program started by another user, and how a third-party firewall interacts with the blocks.
 
 ## Block lists
 
@@ -212,6 +220,8 @@ cargo test -p spiderred-desktop block_lists
 ```
 
 The last one starts a small web server on this PC and checks the size limit, the refusal of redirects and of plain HTTP, and a whole look against a real service backend.
+
+Tried on 2026-12-04 with the installed service: the three catalog addresses were fetched by hand (2.5 MB, 1.8 MB and 4.8 MB) and handed to the service through the upload endpoint, as the app does. The strict reader accepted all three (80 608, 80 883 and 198 484 names). With the lists on, `nslookup` of a listed name answered `0.0.0.0` for A and `::` for AAAA, a name that is not listed answered as before, **Only watch** let the listed name through, and the card counted it. The app's own download and its schedule were not seen on the real internet, only against the local test server.
 
 To try it for real, with the service and the home name server on (see **DNS sensor** above):
 
@@ -246,7 +256,7 @@ bun run smoke:install                       # uses target/release/bundle/nsis
 bun run smoke:install --installer <path>
 ```
 
-It installs the installer quietly, waits for the service, asks `/api/v1/health` with the token from `endpoint.json` (expects mode `service`, and 401 without the token), checks that the data folder is closed to ordinary users, checks that neither program needs `VCRUNTIME140.dll`, then uninstalls and checks that the service is gone. It **changes this PC** and needs an **elevated** shell. It refuses to run when SpiderRed is already installed, unless you pass `--force` (then it replaces that install and removes it at the end, data included). The release workflow runs it on a clean GitHub runner.
+It installs the installer quietly, waits for the service, asks `/api/v1/health` with the token from `endpoint.json` (expects mode `service`, and 401 without the token), checks that the data folder is closed to ordinary users, checks that neither program needs `VCRUNTIME140.dll`, then uninstalls and checks that the service is gone. It **changes this PC** and needs an **elevated** shell. It refuses to run when SpiderRed is already installed, unless you pass `--force` (then it replaces that install and removes it at the end, data included). The release workflow runs it on a clean GitHub runner. It passed on the author's PC on 2026-12-04. The uninstaller keeps the data folder unless its box is ticked, and a quiet uninstall does not tick it, so the script removes the folder itself at the end.
 
 ## Releasing
 
