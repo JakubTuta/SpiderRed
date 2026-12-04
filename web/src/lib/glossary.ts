@@ -194,6 +194,14 @@ const ENTRIES = {
     more: 'It never changes an answer. It is off until you set it up in Settings.',
     aliases: ['dns sensor', 'name lookups of other devices', 'dns forwarder', 'dns relay'],
   },
+  'device-name-server': {
+    term: 'Name server setting on a device',
+    question: 'How do I make one device use this PC for names?',
+    short:
+      'Every phone, tablet and PC lets you type which name server it uses, in the settings of its Wi-Fi network.',
+    more: 'When your router does not let you change it, the home name server setup lists the steps for Windows, Android, iPhone, Mac and TVs.',
+    aliases: ['manual dns', 'static dns', 'change dns', 'private dns'],
+  },
   'backup-name-server': {
     term: 'Backup name server',
     question: 'What is a backup name server?',

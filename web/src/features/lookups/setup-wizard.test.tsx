@@ -103,6 +103,45 @@ describe('the setup steps', () => {
     expect(within(dialog).getByText(/Many routers from internet providers/)).toBeVisible()
   })
 
+  it('shows what to do on each device when the router does not let you change it', async () => {
+    fake.settings = { ...fake.settings, dnsSensor: true }
+    fake.lookups.status = {
+      ...fake.lookups.status,
+      state: 'running',
+      address: '192.168.18.110',
+      backup: '192.168.18.1',
+      answering: true,
+    }
+    const user = userEvent.setup()
+    open()
+    await user.click(
+      within(await findStep('Before you start')).getByRole('button', { name: 'Next' }),
+    )
+    await user.click(within(await findStep('Turn it on')).getByRole('button', { name: 'Next' }))
+    const dialog = await findStep('Tell your router')
+    await user.click(
+      within(dialog).getByRole('button', { name: 'My router does not let me do this' }),
+    )
+
+    // Windows first, with both addresses in the steps.
+    const windows = within(dialog).getByRole('list', { name: 'Steps for Windows PC' })
+    expect(within(windows).getByText('192.168.18.110')).toBeVisible()
+    expect(within(windows).getByText('192.168.18.1')).toBeVisible()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Android phone or tablet' }))
+    const android = within(dialog).getByRole('list', { name: 'Steps for Android phone or tablet' })
+    expect(within(android).getByText(/set Private DNS to Off/)).toBeVisible()
+    expect(within(dialog).getByRole('button', { name: 'Android phone or tablet' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    await user.click(within(dialog).getByRole('button', { name: 'iPhone or iPad' }))
+    expect(within(dialog).getByText(/Configure DNS/)).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: 'TV, game console or other' }))
+    expect(within(dialog).getByText(/Many TVs and consoles have no DNS setting/)).toBeVisible()
+  })
+
   it('checks that a device asked, and finishes', async () => {
     fake.settings = { ...fake.settings, dnsSensor: true }
     fake.lookups.status = {

@@ -3,6 +3,7 @@ import { useId, useState, type SyntheticEvent } from 'react'
 import type { Device } from '@/api/generated/Device'
 import type { DnsSensorStatus } from '@/api/generated/DnsSensorStatus'
 import type { RulePreview } from '@/api/generated/RulePreview'
+import { GlossaryTip } from '@/components/layout/glossary-tip'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -166,7 +167,8 @@ function DeviceForm({ device, onClose }: { device: Device; onClose: () => void }
       {notAsking ? (
         <p role="note" className="text-sm font-medium">
           {device.name} does not ask this PC for names right now, so this block does nothing yet.
-          Set the device to use this PC for names first. The steps are in the Name lookups setup.
+          Set the device to use this PC for names first. The steps are in the Name lookups setup.{' '}
+          <GlossaryTip term="device-name-server" />
         </p>
       ) : null}
 

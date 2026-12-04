@@ -16,6 +16,7 @@ import {
 import { useSettings, useUpdateSettings } from '@/features/settings/use-settings'
 import { timeAgo } from '@/lib/format'
 
+import { ByHandGuide } from './by-hand-guide'
 import { statusSentence, tipsFor } from './sensor-text'
 import { useLookupSensor } from './use-lookups'
 
@@ -248,13 +249,7 @@ function TellRouter({ status }: { status: DnsSensorStatus }) {
       >
         My router does not let me do this
       </Button>
-      {stuck ? (
-        <p className="text-muted-foreground">
-          Many routers from internet providers do not allow it. You can still set the name server by
-          hand on one device, in its network settings. Or turn the home name server off again in
-          Settings.
-        </p>
-      ) : null}
+      {stuck ? <ByHandGuide address={address} backup={backup} /> : null}
     </>
   )
 }
