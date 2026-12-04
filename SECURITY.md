@@ -43,11 +43,13 @@ With no rule, nothing blocks or changes network traffic. The one feature that si
 **Blocking is opt-in, reversible and fails open.**
 A rule can stop a program on this PC (ADR-030, ADR-031). Only a program that runs as a Windows administrator may make, change or undo a rule, or pause blocking: the service finds the sender from the connection itself and reads the groups of its token, and refuses when it cannot tell. The blocks are held by a Windows session that ends with the service, so a crash, a kill or an uninstall never leaves anything blocked. Programs that Windows and SpiderRed need are never blocked. Every rule can be watched first, paused and undone, and two unclean stops in ten minutes make blocking start paused. Matching is by program name, so it is a convenience and not a security boundary: a program renamed to something else escapes a rule. A third-party firewall can override a block.
 
+The same goes for websites (ADR-032) and for the block lists (ADR-033), which three fixed lists of names can fill. They work inside the home name server: a blocked lookup is answered with an address that leads nowhere, and a lookup the filter cannot judge is passed on, so it fails open. Names that Windows, SpiderRed and its lists need are never blocked, and a rule that always allows a name wins over a list. A device that uses another name server, encrypted name lookups or a fixed address is not stopped. This is a convenience for a home, not a way to keep a determined person away from a website.
+
 **It keeps metadata, not content.**
 SpiderRed stores who talked to whom, when and how much. It never stores what was said, and it keeps lookup counts without the time of each one.
 
 **It stays on your PC.**
-The local API listens on `127.0.0.1` only. There is no account, no cloud and no tracking. The one call SpiderRed makes by itself is the daily look for a new version, a plain HTTPS request to this project's GitHub releases that carries no version, no id and nothing about your network (ADR-028). You can turn it off in Settings. Only the app does this, never the background service.
+The local API listens on `127.0.0.1` only. There is no account, no cloud and no tracking. SpiderRed makes two kinds of call by itself, and only the app makes them, never the background service. The first is the daily look for a new version, a plain HTTPS request to this project's GitHub releases that carries no version, no id and nothing about your network (ADR-028). You can turn it off in Settings. The second is the download of a block list that you switched on: a plain HTTPS request to one of three fixed addresses that are part of the program, with no redirects, a time limit and a limit of 16 MB, that carries nothing about you or your network (ADR-033). A list you did not switch on is never downloaded, and no other address can be entered. The app hands the list to the service over the local API. The service reads it strictly, refuses what is not a list, and keeps the last good copy.
 
 **Only the app can talk to its helper.**
 Every request needs a random 256-bit token that is new at each start (ADR-019). Web pages are turned away by checks on the `Host` and `Origin` headers. The token is never logged and never put in a web address.
@@ -75,6 +77,7 @@ A new version is installed only when you press Install, and only when its signat
 - **Other people who sign in to the PC.** `endpoint.json` is readable by every signed-in account, so on a shared PC they can use SpiderRed's local API. On a home PC this is the same household. The data folder itself stays closed to them (ADR-020).
 - **A lost update key.** If the private update key were stolen, an attacker who also controls the download could offer a false update. If it were lost, installed copies could not update and a new version would have to be installed by hand (ADR-028).
 - **An unsigned installer.** Until a code-signing certificate exists, Windows SmartScreen warns about a first install. Download only from <https://github.com/JakubTuta/SpiderRed/releases>. The update signature is separate from this.
+- **Block lists belong to their makers.** SpiderRed downloads them and cannot check what a list contains beyond reading its names. A list can block a website you want. You can watch a list first, always allow a name, or switch the list off. HTTPS protects the road to the host of a list, not the host: if that host served wrong names, the worst that could happen is that websites are blocked, because a list can never block the names SpiderRed and Windows need. Two of the three lists are under the GPL. They are data that your PC downloads, not part of SpiderRed, which does not include or pass on any list.
 - **A busy local API.** The API has no request time limit and no limit on connections. It listens on `127.0.0.1` only and needs the token, so only a program on this PC that already has the token could use it that way.
 
 ## What has not been tried on real hardware
@@ -82,6 +85,8 @@ A new version is installed only when you press Install, and only when its signat
 These parts have unit and loopback tests but have not been run end to end on a real home network by the author. Reports from people who try them are welcome:
 
 - The home name server with a real router and real devices, and its Windows Firewall rules.
+- Blocking from an elevated shell and on a real PC: the test `cargo test -p spiderred-winnet --test wfp -- --ignored`, whether a connection that was open before a rule is cut, the administrator check from the app's real window, the crash-loop guard after a real crash, and the blocks under the service account.
+- Block lists with a real phone that asks this PC for names. The three addresses were fetched once by hand when the lists were added.
 - The installer on a clean PC and the first update from one release to the next. A script (`bun run smoke:install`) and the release workflow do the first part. The update path waits for the first two releases.
 
 ## The M6 review

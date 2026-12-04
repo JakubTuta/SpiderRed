@@ -198,6 +198,30 @@ To check that nothing stays blocked when the service dies: make a rule, see the 
 
 Not yet tried on a real PC: whether a connection that was open before the rule is cut (Windows is meant to re-check it), and the whole path from the window to a block. The roadmap says so.
 
+## Block lists
+
+ADR-033. The catalog and the reader are pure code in `crates/core/src/blocklists.rs`. The service keeps a copy as `blocklists/<id>.txt` beside its database (`C:\ProgramData\SpiderRed\blocklists` for the installed service) and a row in `block_lists`. The `Blocker` reads the copies of the lists that are on into the name filter, again only when a new copy arrives. The desktop app downloads (`apps/desktop/src/block_lists.rs`): five minutes after it starts, then every six hours, and when the window asks (`refresh_block_lists`). It uses only the addresses of the catalog.
+
+Tests need no network and no rights:
+
+```powershell
+cargo test -p spiderred-core blocklists
+cargo test -p spiderred-store lists
+cargo test -p spiderred-server --test block_lists
+cargo test -p spiderred-desktop block_lists
+```
+
+The last one starts a small web server on this PC and checks the size limit, the refusal of redirects and of plain HTTP, and a whole look against a real service backend.
+
+To try it for real, with the service and the home name server on (see **DNS sensor** above):
+
+1. In the app, open **Blocking**, and switch a list on. The copy arrives within a minute or two: its card shows how many websites it has.
+2. Open `C:\ProgramData\SpiderRed\blocklists\<id>.txt` (from an elevated shell), and take any name from it.
+3. `nslookup <that name> <this PC's address>` must answer `0.0.0.0`. A name that is not on the list must answer as before.
+4. Press **Only watch** on the card: the same question must answer as before, and the card counts it a minute later.
+
+The lists need the desktop app. With `bun run dev:server` and `bun run dev:web` in a browser, the page says that the app downloads the lists, and nothing is downloaded.
+
 ## Building the installer
 
 ```powershell

@@ -22,12 +22,12 @@ Milestones are detailed only when they are next. Expand a milestone into tasks w
 
 **Ground rules**
 
-- **Observe first.** Nothing blocks or changes anything until M7.
+- **Observe first.** Nothing blocks or changes anything unless a Windows administrator asks for it (M7). Every rule can be watched first, paused and undone.
 - **Fail open.** A crash or a bad rule must never take the household offline.
 - **Own network only.** The app is for networks the user owns or administers. Say so in the UI and docs.
 - **Metadata, not content.** Store who talked to whom, when and how much. Never payloads.
 
-**Non-goals for now:** Linux/macOS, decrypting HTTPS, cloud sync, a mobile app, acting as a router, anything that actively interferes with other devices (before M7).
+**Non-goals for now:** Linux/macOS, decrypting HTTPS, cloud sync, a mobile app, acting as a router, anything that actively interferes with other devices (ARP tricks and the like, never in the main build).
 
 ---
 
@@ -42,7 +42,7 @@ On a normal switched home network a PC sees its own traffic, plus broadcasts and
 | UPnP IGD on the router | Whole-home WAN byte counters | Many routers disable UPnP | M1 |
 | ETW (Kernel-Network, DNS-Client) | Bytes and domains per program on this PC | Own PC only; needs admin (hence a service) | M2 |
 | DNS sensor (this PC is the network's DNS server) | Every domain lookup from every device that uses it | No byte counts; bypassed by hardcoded or encrypted DNS; PC must stay on; many ISP routers lock DHCP DNS | M5 (opt-in) |
-| Router integrations (vendor APIs, SNMP, TR-064) | Client lists, per-device counters, blocking | Per-router work | M7 |
+| Router integrations (vendor APIs, SNMP, TR-064) | Client lists, per-device counters, blocking | Per-router work | M8 |
 | Packet capture (pktmon / Npcap) | SNI, DHCP fingerprints, ARP-spoof detection | Npcap free license: 5 installs, no redistribution; SNI value shrinks with ECH | Parking lot |
 | ARP-based interception | Everything, without router access | Fragile, flagged by antivirus, can break networks, ethically sensitive | **Never in the main build** |
 
@@ -116,16 +116,24 @@ Not yet seen on a real network: the firewall rules (the elevated test `cargo tes
 - [ ] First public release: repository public, private vulnerability reporting on, dry run of the release workflow green (it runs `bun run smoke:install` on a clean runner), draft published
 - [x] Hardening review, `SECURITY.md` (ADR-029): the service no longer needs the Visual C++ runtime, the data folder and the service are checked before they are trusted, updates keep autostart, actions are pinned, `bun audit` is part of the check
 
-### M7: Manage (6+ weeks, in slices)
+### M7: Manage (built, not yet run elevated or on a real network)
 
-- [ ] Safety rails first (dry-run, undo, fail open)
-- [ ] Windows Firewall / WFP per-program blocking
-- [ ] DNS filtering
-- [ ] Router connectors (one router first)
+- [x] Safety rails first: watch-only rules, a preview from history, pause (15 minutes, an hour, until switched on; also in the tray), undo of the newest change, programs and names that are never blocked, a crash-loop guard, limits on the number of rules, and administrators only (ADR-030)
+- [x] Per-program blocking with the Windows Filtering Platform in a dynamic session, so a crash, a kill or an uninstall drops every block (ADR-031). A rule is by program name and covers every copy. Timers and weekly schedules
+- [x] DNS filtering in the home name server: a rule for every device or one device, always-allow rules, watch-only counts (ADR-032)
+- [x] Block lists: a fixed catalog of three, downloaded by the desktop app and handed to the service, license shown, watch first (ADR-033)
+
+Not yet seen on a real PC or network, because it needs an elevated shell or real hardware: the elevated test `cargo test -p spiderred-winnet --test wfp -- --ignored`, whether a connection that was open before a rule is cut, the administrator check from a real window (WebView2), the crash-loop guard with a real crash, the blocks under the service account, a real router with a phone that asks this PC, and the three list addresses beyond the one manual fetch on the day they were written. The rules, the timing, the filter, the lists and the API are tested against fakes.
+
+### M8: Router connectors (one router first)
+
+- [ ] Choose one router family and read its client list and per-device counters
+- [ ] Block a device at the router, as a rule that can be watched first, paused and undone like the others
+- [ ] An ADR for the router API, the credentials and where they are kept
 
 ### Parking lot
 
-Split a merged device again (undo for **Same device as…**) · Suggest merges automatically · Group website names by site for sites that are not in the directory (needs the public suffix list) · Name the services that run inside `svchost` · Check that a program named like a Windows program runs from the Windows folder before trusting its name · A "this week so far" card (today is left out of Your week) · Pause monitoring · Per-device data use (needs the router or packet capture) · Packet capture (pktmon / Npcap) for SNI, DHCP fingerprints and ARP-spoof detection · Linux/macOS · MCP server · OTLP export · ARP interception (never in the main build).
+Split a merged device again (undo for **Same device as…**) · Suggest merges automatically · Group website names by site for sites that are not in the directory (needs the public suffix list) · Name the services that run inside `svchost` · Check that a program named like a Windows program runs from the Windows folder before trusting its name · A "this week so far" card (today is left out of Your week) · Pause monitoring · Per-device data use (needs the router or packet capture) · Packet capture (pktmon / Npcap) for SNI, DHCP fingerprints and ARP-spoof detection · Linux/macOS · MCP server · OTLP export · ARP interception (never in the main build). From M7: rules by directory service ("block all games") · Blocked counts for programs from WFP net events · Who changed what, for a PC that several people run · Redo after an undo · Change the timing of a rule that exists · Custom list addresses and lists of your own (needs its own ADR) · A canary that tells devices to stop using encrypted name servers · **Block…** from the History page.
 
 ---
 
@@ -176,6 +184,7 @@ Split a merged device again (undo for **Same device as…**) · Suggest merges a
 | M2 | ETW providers, services, token auth | `logman query providers` |
 | M3 | Rollups, SQLite WAL, retention | Replay a day of data, measure |
 | M5 | Recursive vs forwarding DNS, TTL, DHCP option 6, IPv6 RA | Run the sensor and watch a phone |
-| M7 | Firewall APIs, router APIs | Dry-run before enforcement |
+| M7 | Firewall APIs (WFP), DNS filtering | Watch a rule first, pause it, undo it |
+| M8 | Router APIs | Dry-run before enforcement |
 
 **Reading:** *Computer Networking: A Top-Down Approach* (Kurose and Ross), Julia Evans' networking and DNS zines, RFCs only when a step needs them: 826 (ARP), 1035 (DNS), 2131 (DHCP), 6762 (mDNS), 9293 (TCP).

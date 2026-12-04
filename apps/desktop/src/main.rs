@@ -88,11 +88,12 @@ fn block_list_status(lists: tauri::State<'_, BlockLists>) -> BlockListRefresh {
     lists.status()
 }
 
-/// Downloads the lists that are switched on now, because the user pressed **Update now** or
-/// just switched a list on.
+/// Looks at the lists that are switched on now, because the user pressed **Update now** (with
+/// `force`: every list is downloaded again) or just switched a list on (without it: only the
+/// lists that have no copy or whose copy is a week old).
 #[tauri::command]
-async fn refresh_block_lists(app: AppHandle) -> BlockListRefresh {
-    block_lists::refresh(&app, true).await
+async fn refresh_block_lists(app: AppHandle, force: bool) -> BlockListRefresh {
+    block_lists::refresh(&app, force).await
 }
 
 /// Brings the main window to the front, showing it if it was hidden in the tray.

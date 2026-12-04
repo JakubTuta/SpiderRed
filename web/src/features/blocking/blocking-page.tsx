@@ -12,6 +12,7 @@ import { Switch } from '@/components/ui/switch'
 import { useDevices } from '@/features/devices/use-devices'
 import { plural, timeAgo } from '@/lib/format'
 
+import { BlockListsCard } from './block-lists-card'
 import { BlockWebsitesDialog } from './block-websites-dialog'
 import { ReadOnlyNote } from './read-only-note'
 import {
@@ -32,8 +33,8 @@ import {
   useUpdateRule,
 } from './use-blocking'
 
-/** Everything about stopping programs and websites: how it is going, the rules, and what changed
- * (ADR-030, ADR-032). */
+/** Everything about stopping programs and websites: how it is going, the rules, the block lists
+ * and what changed (ADR-030, ADR-032, ADR-033). */
 export function BlockingPage() {
   const status = useBlocking()
   const rules = useRules()
@@ -76,6 +77,7 @@ export function BlockingPage() {
                 </>
               )}
             </Query>
+            <BlockListsCard status={current} />
             <ChangesCard status={current} />
           </>
         )}

@@ -1,4 +1,6 @@
 import type { BlockingStatus } from './generated/BlockingStatus'
+import type { BlockList } from './generated/BlockList'
+import type { BlockListList } from './generated/BlockListList'
 import type { ChangeList } from './generated/ChangeList'
 import type { ConnectionList } from './generated/ConnectionList'
 import type { CreateRuleRequest } from './generated/CreateRuleRequest'
@@ -20,6 +22,7 @@ import type { RulePreview } from './generated/RulePreview'
 import type { Settings } from './generated/Settings'
 import type { TrafficList } from './generated/TrafficList'
 import type { UpdateBlockingRequest } from './generated/UpdateBlockingRequest'
+import type { UpdateBlockListRequest } from './generated/UpdateBlockListRequest'
 import type { UpdateDeviceRequest } from './generated/UpdateDeviceRequest'
 import type { UpdateRuleRequest } from './generated/UpdateRuleRequest'
 import type { UpdateSettingsRequest } from './generated/UpdateSettingsRequest'
@@ -220,6 +223,23 @@ export function updateRule(id: number, change: Partial<UpdateRuleRequest>): Prom
 /** Removes a rule. */
 export async function deleteRule(id: number): Promise<void> {
   await send(`/api/v1/rules/${id}`, { method: 'DELETE' })
+}
+
+/** The block lists of the catalog and what was chosen for each (ADR-033). */
+export async function getBlockLists(): Promise<BlockList[]> {
+  return (await request<BlockListList>('/api/v1/block-lists')).items
+}
+
+/** Switches a list on or off, or makes it only watch. Needs a Windows administrator. */
+export function updateBlockList(
+  id: string,
+  change: Partial<UpdateBlockListRequest>,
+): Promise<BlockList> {
+  return request(`/api/v1/block-lists/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  })
 }
 
 /** What a program would have touched in the last week, if it were blocked. */
