@@ -43,9 +43,24 @@ pub(crate) enum DiscoveryUpdate {
     Hints(Vec<DeviceHint>),
     /// What the router says about the whole home's internet use.
     Traffic(TrafficReport),
+    /// What the router connector read from the router (ADR-035).
+    Router(RouterReport),
     /// The sweep is over. `completed` is `false` when it was cut short (switched off, shut down
     /// or too many errors).
     Ended { completed: bool, at: Timestamp },
+}
+
+/// What the router connector tells the monitor (ADR-035).
+#[derive(Debug)]
+pub(crate) enum RouterReport {
+    /// The router's list of devices. `first` is the first list since the router was connected
+    /// or the service started: the devices in it are not news.
+    Hosts {
+        hosts: Vec<spiderred_core::router::RouterHost>,
+        first: bool,
+    },
+    /// The list cannot be read any more: the live links of devices are forgotten.
+    Cleared,
 }
 
 /// What is known about the whole home's internet use.

@@ -27,6 +27,8 @@ mod monitor;
 mod name_filter;
 mod namer;
 mod report;
+mod router;
+mod router_routes;
 mod routes;
 mod security;
 mod state;

@@ -31,12 +31,15 @@ lastReadAt: string | null,
  */
 deviceCount: number, 
 /**
- * The usual user name of the suggested connector, to fill in.
+ * The usual user name of the suggested connector, to fill in. Only while no router is
+ * connected, or the connected one said no.
  */
 userHint: string | null, 
 /**
  * The password that this make of router usually has, worked out from its hardware address,
- * to fill in. It is a guess from the maker's public documents, not a secret.
+ * to fill in. It is a guess from the maker's public documents, not a secret. Only while no
+ * router is connected, or the connected one said no: once a router works, the answer holds
+ * nothing that could be the password.
  */
 passwordHint: string | null, 
 /**

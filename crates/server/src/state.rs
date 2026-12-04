@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use crate::alert_log::AlertLog;
 use crate::blocking::BlockingHandle;
 use crate::clock::Clock;
+use crate::router::RouterHandle;
 
 /// Shared state handed to every request handler.
 #[derive(Clone)]
@@ -50,4 +51,6 @@ pub(crate) struct AppState {
     pub local_addr: SocketAddr,
     /// How blocking is doing, and how to wake the task that applies the rules (ADR-030).
     pub blocking: BlockingHandle,
+    /// How the router connector is doing, and how to wake it (ADR-035).
+    pub router: RouterHandle,
 }

@@ -1546,10 +1546,13 @@ pub struct RouterStatus {
     pub last_read_at: Option<Timestamp>,
     /// How many devices the router listed the last time.
     pub device_count: u32,
-    /// The usual user name of the suggested connector, to fill in.
+    /// The usual user name of the suggested connector, to fill in. Only while no router is
+    /// connected, or the connected one said no.
     pub user_hint: Option<String>,
     /// The password that this make of router usually has, worked out from its hardware address,
-    /// to fill in. It is a guess from the maker's public documents, not a secret.
+    /// to fill in. It is a guess from the maker's public documents, not a secret. Only while no
+    /// router is connected, or the connected one said no: once a router works, the answer holds
+    /// nothing that could be the password.
     pub password_hint: Option<String>,
     /// The sender may connect and forget a router. Only a Windows administrator may.
     pub can_change: bool,

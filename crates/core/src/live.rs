@@ -37,6 +37,9 @@ pub enum Resource {
     /// `GET /api/v1/blocking`, `/rules` and `/changes`. Not part of [`LiveState`]: sent when a
     /// rule, the pause or the state of blocking changes.
     Blocking,
+    /// `GET /api/v1/router`. Not part of [`LiveState`]: sent when the router connector connects,
+    /// is forgotten, or its state changes.
+    Router,
 }
 
 impl Resource {
@@ -50,6 +53,7 @@ impl Resource {
             Self::History => "history.changed",
             Self::Lookups => "lookups.changed",
             Self::Blocking => "blocking.changed",
+            Self::Router => "router.changed",
         }
     }
 }

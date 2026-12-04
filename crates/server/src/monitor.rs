@@ -1,16 +1,16 @@
 //! The monitor loop: polls the operating system, saves devices, publishes the live view.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use spiderred_core::api::TrafficList;
+use spiderred_core::api::{DeviceLink, TrafficList};
 use spiderred_core::connections::build_connections;
 use spiderred_core::devices::{Sighting, StoredDevice, build_devices, sightings};
 use spiderred_core::directory::connection_about;
-use spiderred_core::discovery::{DeviceHint, DiscoveryStatus};
+use spiderred_core::discovery::{DeviceHint, DiscoveryStatus, HintSource};
 use spiderred_core::dns_cache::DnsCache;
 use spiderred_core::dns_sensor::{LookupTally, clients_by_address};
 use spiderred_core::history::{DeviceLookup, HistoryBatch, HistoryBuffer, NameKind, PcUse};
@@ -22,6 +22,7 @@ use spiderred_core::net_source::{
 use spiderred_core::network::network_summary;
 use spiderred_core::presence::Presence;
 use spiderred_core::program_files::ProgramFiles;
+use spiderred_core::router::RouterHost;
 use spiderred_core::traffic::TrafficWindow;
 use spiderred_store::{Store, StoreError};
 use tokio::sync::{Notify, broadcast, mpsc, watch};
@@ -30,7 +31,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::announcer::Announcer;
 use crate::config::ServerConfig;
-use crate::sweeper::{DiscoveryUpdate, TrafficReport};
+use crate::sweeper::{DiscoveryUpdate, RouterReport, TrafficReport};
 
 /// Batches of history that could not be written are kept up to this many (about an hour).
 const MAX_PENDING_BATCHES: usize = 60;
@@ -56,6 +57,12 @@ pub(crate) struct Monitor {
     swept: BTreeMap<MacAddress, Sighting>,
     /// What devices said about themselves, not saved yet. Saved with the next network poll.
     pending_hints: Vec<(MacAddress, DeviceHint)>,
+    /// How the router says each device is connected, by hardware address, from its last list
+    /// (ADR-035). Empty while no router is read.
+    router_links: HashMap<String, DeviceLink>,
+    /// Devices of the router's list that are not news when they are saved for the first time:
+    /// the first list, and devices the router says are not connected.
+    quiet_macs: BTreeSet<MacAddress>,
     presence: Presence,
     discovery: DiscoveryStatus,
     stored: Vec<StoredDevice>,
@@ -113,6 +120,8 @@ impl Monitor {
             sightings: Vec::new(),
             swept: BTreeMap::new(),
             pending_hints: Vec::new(),
+            router_links: HashMap::new(),
+            quiet_macs: BTreeSet::new(),
             presence: Presence::new(),
             discovery: DiscoveryStatus::default(),
             stored: Vec::new(),
@@ -329,9 +338,11 @@ impl Monitor {
         })
         .await;
         match flatten(saved) {
-            Ok((inserted, stored)) => {
+            Ok((mut inserted, stored)) => {
                 self.stored = stored;
                 self.swept.clear();
+                let quiet = std::mem::take(&mut self.quiet_macs);
+                inserted.retain(|mac| !quiet.contains(mac));
                 self.note_success();
                 self.announcer.saved(inserted);
                 self.announce_new_devices(now);
@@ -542,6 +553,10 @@ impl Monitor {
                     }
                 }
             }
+            DiscoveryUpdate::Router(RouterReport::Hosts { hosts, first }) => {
+                self.apply_router_hosts(hosts, first);
+            }
+            DiscoveryUpdate::Router(RouterReport::Cleared) => self.router_links.clear(),
             DiscoveryUpdate::Traffic(report) => match report {
                 TrafficReport::Cleared => {
                     self.discovery.router_shares_traffic = None;
@@ -576,6 +591,69 @@ impl Monitor {
         }
     }
 
+    /// Takes in the router's list of devices (ADR-035). Each entry is a sighting, so a device
+    /// this PC never reached still appears, a hint with the name the router has for it, and
+    /// (while it is connected) a live link. The router's own word is that a device is connected
+    /// now, so that confirms it. Nothing here is kept as history.
+    fn apply_router_hosts(&mut self, hosts: Vec<RouterHost>, first: bool) {
+        let now = Timestamp::now();
+        self.router_links.clear();
+        for host in hosts {
+            let ip = IpAddr::V4(host.ip);
+            if host.online {
+                self.presence.confirm(host.mac, now);
+                if let Some(link) = host.link {
+                    self.router_links.insert(host.mac.to_string(), link);
+                }
+            }
+            if first || !host.online {
+                self.quiet_macs.insert(host.mac);
+            }
+            let queued = self.swept.entry(host.mac).or_insert_with(|| Sighting {
+                mac: host.mac,
+                ips: Vec::new(),
+                confirmed: false,
+                is_this_pc: false,
+            });
+            queued.confirmed |= host.online;
+            if !queued.ips.contains(&ip) {
+                queued.ips.push(ip);
+            }
+            if host.name.is_some() {
+                self.pending_hints.push((
+                    host.mac,
+                    DeviceHint {
+                        ip,
+                        source: HintSource::Router,
+                        name: host.name,
+                        model: None,
+                        services: Vec::new(),
+                    },
+                ));
+            }
+        }
+    }
+
+    /// The devices as they are now, with how the router says each is connected.
+    fn devices_now(&self, now: Timestamp) -> Vec<spiderred_core::api::Device> {
+        let mut devices = build_devices(
+            &self.stored,
+            &self.sightings,
+            self.network.as_ref(),
+            &self.presence,
+            now,
+        );
+        if !self.router_links.is_empty() {
+            for device in &mut devices {
+                device.link = std::iter::once(&device.mac)
+                    .chain(&device.other_macs)
+                    .find_map(|mac| self.router_links.get(mac))
+                    .copied();
+            }
+        }
+        devices
+    }
+
     /// The device that has `ip` right now: found by a sweep, in the neighbor table, or else the
     /// stored device that used the address most recently.
     fn mac_of(&self, ip: IpAddr) -> Option<MacAddress> {
@@ -603,13 +681,7 @@ impl Monitor {
     }
 
     fn publish(&self) {
-        let devices = build_devices(
-            &self.stored,
-            &self.sightings,
-            self.network.as_ref(),
-            &self.presence,
-            Timestamp::now(),
-        );
+        let devices = self.devices_now(Timestamp::now());
         let connections = build_connections(
             &self.connections,
             &devices,

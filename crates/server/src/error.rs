@@ -91,6 +91,36 @@ impl ApiError {
         )
     }
 
+    /// The router connector needs the background helper, and this backend is not it (ADR-035).
+    pub(crate) fn router_needs_service() -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:spiderred:problem:needs-service",
+            "The background helper is needed",
+            "Reading your router only works while the SpiderRed background helper runs. Install SpiderRed with its installer to use it.",
+        )
+    }
+
+    /// The router did not answer, or answered with something SpiderRed cannot read (ADR-035).
+    pub(crate) fn router_unreachable(detail: &str) -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:spiderred:problem:router-unreachable",
+            "SpiderRed could not read the router",
+            detail,
+        )
+    }
+
+    /// The router said no to the user name or the password (ADR-035).
+    pub(crate) fn router_refused() -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:spiderred:problem:router-refused",
+            "The router said no",
+            "The router did not accept that user name and password. Nothing was saved.",
+        )
+    }
+
     /// Only a Windows administrator may change what is blocked (ADR-030).
     pub(crate) fn needs_admin() -> Self {
         Self::new(

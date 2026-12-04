@@ -36,6 +36,10 @@ pub struct ServerConfig {
     /// How often the router's byte counters are read while "Search my network" is on
     /// (ADR-017).
     pub home_traffic_interval: Duration,
+    /// How often a connected router is asked for its list of devices (ADR-035).
+    pub router_interval: Duration,
+    /// How long the router is left alone after it failed three times in a row (ADR-035).
+    pub router_backoff: Duration,
     /// How often what was measured is written to the history (ADR-022).
     pub history_flush_interval: Duration,
     /// How often old history is deleted and the size of the database is checked.
@@ -78,6 +82,8 @@ impl ServerConfig {
             max_probes_in_flight: 8,
             name_window: Duration::from_millis(1500),
             home_traffic_interval: Duration::from_secs(10),
+            router_interval: Duration::from_mins(1),
+            router_backoff: Duration::from_mins(10),
             history_flush_interval: Duration::from_mins(1),
             history_maintenance_interval: Duration::from_hours(1),
             history_max_bytes: HISTORY_MAX_BYTES,

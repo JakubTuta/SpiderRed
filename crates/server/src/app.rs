@@ -26,6 +26,7 @@ use crate::history_keeper::HistoryKeeper;
 use crate::home_traffic::HomeTrafficPoller;
 use crate::monitor::Monitor;
 use crate::name_filter;
+use crate::router::{RouterHandle, RouterPoller};
 use crate::routes;
 use crate::security::{Guard, guard};
 use crate::state::AppState;
@@ -45,6 +46,7 @@ pub struct App {
     monitor: Monitor,
     sweeper: Sweeper,
     traffic: HomeTrafficPoller,
+    router_poller: RouterPoller,
     keeper: HistoryKeeper,
     digest: DigestSender,
     dns: DnsSensor,
@@ -75,6 +77,7 @@ impl App {
         let (discovery_tx, discovery_rx) = mpsc::channel(UPDATE_BACKLOG);
 
         let alert_log = AlertLog::default();
+        let router_handle = RouterHandle::new(config.mode);
         let context = Context {
             source: &source,
             store: &store,
@@ -102,6 +105,7 @@ impl App {
             source: Arc::clone(&source),
             local_addr,
             blocking,
+            router: router_handle.clone(),
         };
         let router = build_router(
             state,
@@ -112,10 +116,11 @@ impl App {
 
         let Helpers {
             traffic,
+            router_poller,
             sweeper,
             keeper,
             digest,
-        } = Helpers::new(&context, live_rx, discovery_tx);
+        } = Helpers::new(&context, live_rx, discovery_tx, router_handle);
         let (alerts, _) = broadcast::channel::<NewDeviceAlert>(ALERT_BACKLOG);
         let announcer = Announcer::new(settings.subscribe(), alerts.clone(), alert_log);
         let mut monitor = Monitor::new(
@@ -138,6 +143,7 @@ impl App {
             monitor,
             sweeper,
             traffic,
+            router_poller,
             keeper,
             digest,
             dns,
@@ -174,6 +180,13 @@ impl App {
     /// then saves and republishes. For tests: the real server reads them in the background.
     pub async fn measure_traffic_now(&mut self) {
         self.traffic.measure_once().await;
+        self.monitor.apply_discovery_updates_now().await;
+    }
+
+    /// Reads the connected router's list of devices once, then saves and republishes. For tests:
+    /// the real server reads it in the background.
+    pub async fn read_router_now(&mut self) {
+        self.router_poller.poll_once().await;
         self.monitor.apply_discovery_updates_now().await;
     }
 
@@ -222,6 +235,7 @@ impl App {
             monitor,
             sweeper,
             traffic,
+            router_poller,
             keeper,
             digest,
             dns,
@@ -232,6 +246,7 @@ impl App {
         let monitor_task = tokio::spawn(monitor.run(shutdown.clone()));
         let sweeper_task = tokio::spawn(sweeper.run(shutdown.clone()));
         let traffic_task = tokio::spawn(traffic.run(shutdown.clone()));
+        let router_task = tokio::spawn(router_poller.run(shutdown.clone()));
         let keeper_task = tokio::spawn(keeper.run(shutdown.clone()));
         let digest_task = tokio::spawn(digest.run(shutdown.clone()));
         let dns_task = tokio::spawn(dns.run(shutdown.clone()));
@@ -250,6 +265,7 @@ impl App {
         let _ = monitor_task.await;
         let _ = sweeper_task.await;
         let _ = traffic_task.await;
+        let _ = router_task.await;
         let _ = keeper_task.await;
         let _ = digest_task.await;
         let _ = dns_task.await;
@@ -307,6 +323,7 @@ struct Context<'a> {
 /// weekly summary.
 struct Helpers {
     traffic: HomeTrafficPoller,
+    router_poller: RouterPoller,
     sweeper: Sweeper,
     keeper: HistoryKeeper,
     digest: DigestSender,
@@ -317,12 +334,21 @@ impl Helpers {
         context: &Context<'_>,
         live: watch::Receiver<Arc<LiveState>>,
         discovery: mpsc::Sender<crate::sweeper::DiscoveryUpdate>,
+        router: RouterHandle,
     ) -> Self {
         let (wan_tx, wan_rx) = watch::channel(None);
         let traffic = HomeTrafficPoller::new(
             Arc::clone(context.source),
             context.settings.subscribe(),
             wan_rx,
+            discovery.clone(),
+            context.config,
+        );
+        let router_poller = RouterPoller::new(
+            Arc::clone(context.source),
+            Arc::clone(context.store),
+            router,
+            context.events.clone(),
             discovery.clone(),
             context.config,
         );
@@ -348,6 +374,7 @@ impl Helpers {
         );
         Self {
             traffic,
+            router_poller,
             sweeper,
             keeper,
             digest,
