@@ -35,6 +35,7 @@ const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0013_lookup_filter.sql")),
     M::up(include_str!("../migrations/0014_block_lists.sql")),
     M::up(include_str!("../migrations/0015_device_rules.sql")),
+    M::up(include_str!("../migrations/0016_router.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 
@@ -600,6 +601,66 @@ mod tests {
     #[test]
     fn migrations_are_valid() {
         MIGRATIONS.validate().unwrap();
+    }
+
+    #[test]
+    fn keeps_what_devices_said_about_themselves_when_the_router_source_is_added() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", true)
+            .unwrap();
+        Migrations::from_slice(MIGRATION_LIST)
+            .to_version(&mut connection, 15)
+            .unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO devices (id, mac, first_seen_ms, last_seen_ms) \
+                     VALUES (1, 'da:a1:19:00:00:01', 0, 0); \
+                 INSERT INTO device_details (device_id, source, name, model, seen_ms) \
+                     VALUES (1, 'mdns', 'Galaxy S23', 'SM-S911B', 5), (1, 'dns', 'phone', NULL, 6); \
+                 INSERT INTO device_services (device_id, service, seen_ms) \
+                     VALUES (1, '_googlecast._tcp', 7);",
+            )
+            .unwrap();
+
+        MIGRATIONS.to_latest(&mut connection).unwrap();
+
+        let rows: i64 = connection
+            .query_row("SELECT COUNT(*) FROM device_details", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 2);
+        let model: Option<String> = connection
+            .query_row(
+                "SELECT model FROM device_details WHERE source = 'mdns'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(model.as_deref(), Some("SM-S911B"));
+        connection
+            .execute(
+                "INSERT INTO device_details (device_id, source, name, seen_ms) \
+                 VALUES (1, 'router', 'Galaxy-S23', 8)",
+                [],
+            )
+            .unwrap();
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO device_details (device_id, source, name, seen_ms) \
+                     VALUES (1, 'other', 'x', 9)",
+                    [],
+                )
+                .is_err()
+        );
+        // The device still owns its rows: deleting it takes them along.
+        connection
+            .execute("DELETE FROM devices WHERE id = 1", [])
+            .unwrap();
+        let left: i64 = connection
+            .query_row("SELECT COUNT(*) FROM device_details", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
     }
 
     #[test]

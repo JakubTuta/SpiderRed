@@ -46,6 +46,20 @@ pub enum Answer {
     Unreadable,
 }
 
+impl ConnectorKind {
+    /// The text saved in the database.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Halny => "halny",
+        }
+    }
+
+    /// The kind for a saved text, if it is one of ours.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Halny].into_iter().find(|kind| kind.as_str() == text)
+    }
+}
+
 /// The TCP port the API of this kind of router listens on.
 pub const fn port(kind: ConnectorKind) -> u16 {
     match kind {
@@ -141,6 +155,13 @@ mod tests {
                 .and_then(|name| suggest(Some(name))),
             Some(ConnectorKind::Halny)
         );
+    }
+
+    #[test]
+    fn saves_and_reads_back_every_kind_by_its_text() {
+        let kind = ConnectorKind::Halny;
+        assert_eq!(ConnectorKind::parse(kind.as_str()), Some(kind));
+        assert_eq!(ConnectorKind::parse("fritzbox"), None);
     }
 
     #[test]
