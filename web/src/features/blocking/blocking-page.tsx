@@ -10,8 +10,10 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { useDevices } from '@/features/devices/use-devices'
+import { useLookupSensor } from '@/features/lookups/use-lookups'
 import { plural, timeAgo } from '@/lib/format'
 
+import { doesNotAskThisPc } from './block-device-dialog'
 import { BlockListsCard } from './block-lists-card'
 import { BlockWebsitesDialog } from './block-websites-dialog'
 import { ReadOnlyNote } from './read-only-note'
@@ -33,8 +35,8 @@ import {
   useUpdateRule,
 } from './use-blocking'
 
-/** Everything about stopping programs and websites: how it is going, the rules, the block lists
- * and what changed (ADR-030, ADR-032, ADR-033). */
+/** Everything about stopping programs, devices and websites: how it is going, the rules, the
+ * block lists and what changed (ADR-030, ADR-032, ADR-033, ADR-034). */
 export function BlockingPage() {
   const status = useBlocking()
   const rules = useRules()
@@ -46,9 +48,9 @@ export function BlockingPage() {
           Blocking
         </h2>
         <p className="text-sm text-muted-foreground">
-          Stop a program on this PC from using the network, or stop devices at home from opening a
-          website. Every rule can be watched first, paused and undone. SpiderRed will not block what
-          Windows and SpiderRed need to work.
+          Stop a program on this PC from using the network, stop a device at home from using the
+          internet, or stop devices from opening a website. Every rule can be watched first, paused
+          and undone. SpiderRed will not block what Windows and SpiderRed need to work.
         </p>
       </div>
 
@@ -64,6 +66,12 @@ export function BlockingPage() {
                     rules={all.filter((rule) => rule.subject.kind === 'program')}
                     status={current}
                     empty="No program is blocked. To block one, press Block… next to it on the Activity page."
+                  />
+                  <RulesCard
+                    title="Devices"
+                    rules={all.filter((rule) => rule.subject.kind === 'device')}
+                    status={current}
+                    empty="No device is blocked. To block one, press Block internet… next to it on the Devices page."
                   />
                   <RulesCard
                     title="Websites"
@@ -94,10 +102,14 @@ function stateSentence(status: BlockingStatus): string {
       return pauseText(status)
     case 'notWorking':
       return 'Blocking is not working. Windows did not accept the blocks. SpiderRed tries again every minute, and nothing stays blocked by accident.'
-    case 'on':
-      return status.blockedPrograms === 0
+    case 'on': {
+      const blocked: string[] = []
+      if (status.blockedPrograms > 0) blocked.push(plural(status.blockedPrograms, 'program'))
+      if (status.blockedDevices > 0) blocked.push(plural(status.blockedDevices, 'device'))
+      return blocked.length === 0
         ? 'Blocking is on. No program is blocked right now.'
-        : `Blocking is on. ${plural(status.blockedPrograms, 'program')} blocked right now.`
+        : `Blocking is on. ${blocked.join(' and ')} blocked right now.`
+    }
   }
 }
 
@@ -200,9 +212,16 @@ function RuleRow({ rule, status }: { rule: Rule; status: BlockingStatus }) {
   const remove = useDeleteRule()
   const devices = useDevices()
   const canChange = status.canChange && status.state !== 'needsService'
-  const name = ruleTitle(rule)
-  const deviceId = rule.subject.kind === 'websites' ? rule.subject.deviceId : null
-  const deviceName = devices.data?.find((device) => device.id === deviceId)?.name ?? null
+  const sensor = useLookupSensor()
+  const deviceId = rule.subject.kind === 'program' ? null : rule.subject.deviceId
+  const device = devices.data?.find((other) => other.id === deviceId)
+  const deviceName = device?.name ?? null
+  const name = ruleTitle(rule, deviceName)
+  const notAsking =
+    rule.subject.kind === 'device' &&
+    device !== undefined &&
+    device.online &&
+    doesNotAskThisPc(sensor.data, device)
   const hits = hitsText(rule)
   const busy = update.isPending || remove.isPending
   const error = update.error ?? remove.error
@@ -219,6 +238,11 @@ function RuleRow({ rule, status }: { rule: Rule; status: BlockingStatus }) {
           ) : null}
           <p className="text-sm text-muted-foreground">{timingText(rule.timing)}</p>
           {hits === '' ? null : <p className="text-sm text-muted-foreground">{hits}</p>}
+          {notAsking ? (
+            <p role="note" className="text-sm font-medium">
+              This device does not ask this PC for names, so the block does nothing yet.
+            </p>
+          ) : null}
         </div>
         <Badge variant={rule.enabled && rule.mode === 'enforce' ? 'default' : 'secondary'}>
           {ruleStateText(rule, status)}

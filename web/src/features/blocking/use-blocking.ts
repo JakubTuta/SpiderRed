@@ -5,6 +5,7 @@ import {
   deleteRule,
   getBlocking,
   getChanges,
+  getDevicePreview,
   getProgramPreview,
   getWebsitesPreview,
   getRules,
@@ -50,6 +51,17 @@ export function useWebsitesPreview(names: string[], deviceId: number | null, ena
     queryFn: () => getWebsitesPreview(names, deviceId),
     enabled,
     // A refusal ("never blocked", "not a name") is an answer, not something to try again.
+    retry: false,
+  })
+}
+
+/** What blocking all of a device's internet would touch, from the last week. */
+export function useDevicePreview(deviceId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: blockingKeys.devicePreview(deviceId),
+    queryFn: () => getDevicePreview(deviceId),
+    enabled,
+    // A refusal ("protected") is an answer, not something to try again.
     retry: false,
   })
 }

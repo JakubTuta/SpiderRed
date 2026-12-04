@@ -57,11 +57,15 @@ pub enum UndoAction {
     },
 }
 
-/// A rule's subject in a few words: the program, or the first website and how many more. For a
-/// device it adds the device's name.
+/// A rule's subject in a few words: the program, the first website and how many more, or the
+/// internet of a device. A website rule for one device adds the device's name.
 pub fn subject_label(subject: &RuleSubject, device_name: Option<&str>) -> String {
     match subject {
         RuleSubject::Program { program } => program.clone(),
+        RuleSubject::Device { .. } => match device_name {
+            Some(device) => format!("{device}'s internet"),
+            None => "a device's internet".to_owned(),
+        },
         RuleSubject::Websites { names, .. } => {
             let first = names.first().map_or("websites", String::as_str);
             let mut label = match names.len() {
@@ -124,6 +128,12 @@ pub fn mode_set(mode: RuleMode, label: &str) -> String {
 /// The words for a rule whose times changed.
 pub fn timing_set(label: &str) -> String {
     format!("Changed when the rule for {label} applies.")
+}
+
+/// The words for the rules of one device that moved to another when the two were combined into
+/// one device. It cannot be undone.
+pub fn rules_moved(from: &str, to: &str) -> String {
+    format!("Moved the rules of {from} to {to}, because they are the same device.")
 }
 
 /// The words for a block list that was switched on or off.
@@ -221,6 +231,13 @@ mod tests {
     }
 
     #[test]
+    fn names_the_internet_of_a_device() {
+        let device = RuleSubject::Device { device_id: 4 };
+        assert_eq!(subject_label(&device, Some("Tablet")), "Tablet's internet");
+        assert_eq!(subject_label(&device, None), "a device's internet");
+    }
+
+    #[test]
     fn says_what_a_new_rule_does() {
         let block = request(RuleAction::Block, RuleMode::Enforce, RuleTiming::Always);
         assert_eq!(created(&block, "chrome"), "Blocked chrome.");
@@ -250,6 +267,7 @@ mod tests {
             mode_set(RuleMode::Enforce, "chrome"),
             mode_set(RuleMode::WatchOnly, "chrome"),
             timing_set("chrome"),
+            rules_moved("Anna phone", "Anna phone (private address)"),
             list_switched(true, "Ads and trackers, light (HaGeZi)"),
             list_switched(false, "Ads and trackers, light (HaGeZi)"),
             list_mode_set(true, "Ads and trackers, light (HaGeZi)"),

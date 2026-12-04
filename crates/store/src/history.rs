@@ -331,6 +331,31 @@ impl Store {
         })
     }
 
+    /// How often one device asked for any website from `from_ms` to `to_ms`, read from the day
+    /// buckets, and on how many days that was. What a rule that blocks the whole device would
+    /// have touched.
+    pub fn device_lookup_activity(
+        &self,
+        device: DeviceId,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<LookupActivity, StoreError> {
+        let connection = self.connection();
+        let mut statement = connection.prepare_cached(
+            "SELECT bucket_ms, SUM(lookups) FROM lookup_history WHERE resolution = 'day' AND device_id = ?1 AND bucket_ms BETWEEN ?2 AND ?3 GROUP BY bucket_ms",
+        )?;
+        let rows = statement.query_map(params![device.0, from_ms, to_ms], |row| {
+            Ok(to_u64(row.get(1)?))
+        })?;
+        let mut lookups: u64 = 0;
+        let mut days: u32 = 0;
+        for count in rows {
+            lookups = lookups.saturating_add(count?);
+            days = days.saturating_add(1);
+        }
+        Ok(LookupActivity { lookups, days })
+    }
+
     /// The `limit` programs or websites that used the most data from `from_ms` to `to_ms`,
     /// busiest first.
     pub fn top_names(

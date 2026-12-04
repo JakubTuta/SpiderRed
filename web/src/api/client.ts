@@ -256,6 +256,11 @@ export function getWebsitesPreview(names: string[], deviceId: number | null): Pr
   return request(`/api/v1/rules/preview?names=${encodeURIComponent(names.join(','))}${device}`)
 }
 
+/** What blocking all of a device's internet would have touched in the last week. */
+export function getDevicePreview(deviceId: number): Promise<RulePreview> {
+  return request(`/api/v1/rules/preview?deviceId=${deviceId}`)
+}
+
 /** The last changes to rules and to the pause, newest first. */
 export async function getChanges(): Promise<ChangeList['items']> {
   return (await request<ChangeList>('/api/v1/changes')).items

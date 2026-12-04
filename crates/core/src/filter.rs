@@ -36,6 +36,8 @@ pub struct NameSetTooBig;
 pub struct NameSet {
     text: String,
     ends: Vec<u32>,
+    /// Every name is in the set, the way a device rule covers the whole internet (ADR-034).
+    everything: bool,
 }
 
 /// A name as it is compared: no spaces, no dot at either end, lower case.
@@ -75,7 +77,25 @@ impl NameSet {
             text.push_str(name);
             ends.push(u32::try_from(text.len()).map_err(|_| NameSetTooBig)?);
         }
-        Ok(Self { text, ends })
+        Ok(Self {
+            text,
+            ends,
+            everything: false,
+        })
+    }
+
+    /// A set that covers every name. A rule that blocks a whole device uses it (ADR-034).
+    pub fn everything() -> Self {
+        Self {
+            text: String::new(),
+            ends: Vec::new(),
+            everything: true,
+        }
+    }
+
+    /// Whether the set covers every name.
+    pub fn is_everything(&self) -> bool {
+        self.everything
     }
 
     /// How many names the set holds.
@@ -83,9 +103,9 @@ impl NameSet {
         self.ends.len()
     }
 
-    /// Whether the set holds no name.
+    /// Whether the set holds no name and covers nothing.
     pub fn is_empty(&self) -> bool {
-        self.ends.is_empty()
+        !self.everything && self.ends.is_empty()
     }
 
     /// About how many bytes of memory the set takes.
@@ -134,6 +154,9 @@ impl NameSet {
     }
 
     fn covers_clean(&self, name: &str) -> bool {
+        if self.everything {
+            return true;
+        }
         let mut rest = name;
         loop {
             if self.contains_clean(rest) {
@@ -147,7 +170,7 @@ impl NameSet {
     }
 }
 
-/// A rule about websites, ready to be asked (ADR-032).
+/// A rule about websites or about a whole device, ready to be asked (ADR-032, ADR-034).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NameRule {
     /// The rule it comes from, to count what it did.
@@ -298,15 +321,22 @@ impl DnsFilter {
     }
 }
 
-/// The rules about websites that apply at `now`, ready to be asked. A rule that is off, whose
-/// timing says no or that is an allow rule that only watches (it would count nothing) is left
-/// out. Pausing is not handled here: when blocking is paused the caller builds no filter.
-pub fn website_rules(rules: &[Rule], now: Timestamp, zone: &TimeZone) -> Vec<NameRule> {
+/// The rules about websites and about whole devices that apply at `now`, ready to be asked. A
+/// rule that is off, whose timing says no or that is an allow rule that only watches (it would
+/// count nothing) is left out. Pausing is not handled here: when blocking is paused the caller
+/// builds no filter.
+pub fn name_rules(rules: &[Rule], now: Timestamp, zone: &TimeZone) -> Vec<NameRule> {
     rules
         .iter()
         .filter_map(|rule| {
-            let RuleSubject::Websites { names, device_id } = &rule.subject else {
-                return None;
+            let (device, names) = match &rule.subject {
+                RuleSubject::Websites { names, device_id } => {
+                    (device_id.map(DeviceId), NameSet::new(names).ok()?)
+                }
+                RuleSubject::Device { device_id } => {
+                    (Some(DeviceId(*device_id)), NameSet::everything())
+                }
+                RuleSubject::Program { .. } => return None,
             };
             let allow = rule.action == RuleAction::Allow;
             let watch_only = rule.mode == RuleMode::WatchOnly;
@@ -315,10 +345,10 @@ pub fn website_rules(rules: &[Rule], now: Timestamp, zone: &TimeZone) -> Vec<Nam
             }
             Some(NameRule {
                 id: RuleId(rule.id),
-                device: device_id.map(DeviceId),
+                device,
                 allow,
                 watch_only,
-                names: NameSet::new(names).ok()?,
+                names,
             })
         })
         .collect()
@@ -810,7 +840,7 @@ mod tests {
                 )
             },
         ];
-        let built = website_rules(&rules, now(), &TimeZone::UTC);
+        let built = name_rules(&rules, now(), &TimeZone::UTC);
         let ids: Vec<i64> = built.iter().map(|rule| rule.id.0).collect();
         assert_eq!(ids, vec![1, 5, 6]);
         let first = built.first().unwrap();
@@ -819,5 +849,117 @@ mod tests {
         assert!(first.names.covers("www.a.example"));
         assert!(built.iter().any(|rule| rule.allow));
         assert!(built.iter().any(|rule| rule.watch_only));
+    }
+
+    fn device_rule(id: i64, device: i64, mode: RuleMode) -> Rule {
+        Rule {
+            subject: RuleSubject::Device { device_id: device },
+            ..website_rule(id, &[], RuleAction::Block, mode, RuleTiming::Always)
+        }
+    }
+
+    fn client(last: u8) -> IpAddr {
+        IpAddr::from([192, 168, 1, last])
+    }
+
+    fn filter_with(rules: &[Rule]) -> DnsFilter {
+        let clients = HashMap::from([(client(20), DeviceId(10)), (client(21), DeviceId(11))]);
+        DnsFilter::new(
+            clients,
+            name_rules(rules, now(), &TimeZone::UTC),
+            Vec::new(),
+        )
+    }
+
+    #[test]
+    fn a_device_rule_blocks_every_name_for_that_device_only() {
+        let filter = filter_with(&[device_rule(1, 10, RuleMode::Enforce)]);
+        let blocked = filter.judge(client(20), "www.anything.example");
+        assert_eq!(blocked.block, Some(Hit::Rule(RuleId(1))));
+        assert!(
+            filter
+                .judge(client(21), "www.anything.example")
+                .block
+                .is_none()
+        );
+        // An address nobody knows is no device, so it is not blocked.
+        assert!(
+            filter
+                .judge(client(99), "www.anything.example")
+                .block
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_device_rule_leaves_the_names_that_must_work() {
+        let filter = filter_with(&[device_rule(1, 10, RuleMode::Enforce)]);
+        for name in ["time.windows.com", "ctldl.windowsupdate.com"] {
+            assert!(
+                filter.judge(client(20), name).block.is_none(),
+                "{name} must pass"
+            );
+        }
+    }
+
+    #[test]
+    fn an_allow_rule_lets_a_name_through_a_device_rule() {
+        let allow = Rule {
+            action: RuleAction::Allow,
+            ..website_rule(
+                2,
+                &["school.example"],
+                RuleAction::Allow,
+                RuleMode::Enforce,
+                RuleTiming::Always,
+            )
+        };
+        let filter = filter_with(&[device_rule(1, 10, RuleMode::Enforce), allow]);
+        assert!(
+            filter
+                .judge(client(20), "www.school.example")
+                .block
+                .is_none()
+        );
+        assert!(filter.judge(client(20), "game.example").is_blocked());
+    }
+
+    #[test]
+    fn a_device_rule_that_only_watches_counts_and_blocks_nothing() {
+        let filter = filter_with(&[device_rule(1, 10, RuleMode::WatchOnly)]);
+        let verdict = filter.judge(client(20), "game.example");
+        assert!(verdict.block.is_none());
+        assert_eq!(verdict.would_block, vec![Hit::Rule(RuleId(1))]);
+    }
+
+    #[test]
+    fn a_device_rule_gets_the_credit_before_a_wider_rule() {
+        let home = Rule {
+            subject: RuleSubject::Websites {
+                names: vec!["game.example".to_owned()],
+                device_id: None,
+            },
+            ..website_rule(
+                2,
+                &[],
+                RuleAction::Block,
+                RuleMode::Enforce,
+                RuleTiming::Always,
+            )
+        };
+        let filter = filter_with(&[home, device_rule(1, 10, RuleMode::Enforce)]);
+        assert_eq!(
+            filter.judge(client(20), "game.example").block,
+            Some(Hit::Rule(RuleId(1)))
+        );
+    }
+
+    #[test]
+    fn a_set_for_everything_covers_every_name() {
+        let everything = NameSet::everything();
+        assert!(everything.is_everything());
+        assert!(!everything.is_empty());
+        assert!(everything.covers("a.b.example"));
+        assert!(!NameSet::default().covers("a.example"));
     }
 }

@@ -269,4 +269,47 @@ describe('DeviceList', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Please use 64 characters or fewer.')
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
+
+  it('offers to block the internet of a device, but not of the router or this PC', async () => {
+    renderWithProviders(<DeviceList />)
+
+    const router = (await screen.findByRole('heading', { name: 'Your router' })).closest(
+      'li',
+    ) as HTMLElement
+    const thisPc = screen.getByRole('heading', { name: 'This PC' }).closest('li') as HTMLElement
+    const unnamed = screen
+      .getByRole('heading', { name: 'Unnamed device' })
+      .closest('li') as HTMLElement
+    expect(within(router).queryByRole('button', { name: /Block internet/ })).not.toBeInTheDocument()
+    expect(within(thisPc).queryByRole('button', { name: /Block internet/ })).not.toBeInTheDocument()
+    expect(
+      within(unnamed).getByRole('button', { name: 'Block internet for Unnamed device' }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows that a device is blocked, and no second button', async () => {
+    fake.rules.rules = [
+      {
+        id: 1,
+        subject: { kind: 'device', deviceId: 3 },
+        action: 'block',
+        mode: 'enforce',
+        timing: { kind: 'always' },
+        enabled: true,
+        inEffect: true,
+        createdAt: '2026-12-03T10:00:00Z',
+        blockedLookups: 0,
+        wouldBlockLookups: 0,
+      },
+    ]
+    renderWithProviders(<DeviceList />)
+
+    const unnamed = (await screen.findByRole('heading', { name: 'Unnamed device' })).closest(
+      'li',
+    ) as HTMLElement
+    expect(await within(unnamed).findByText('Internet blocked')).toBeInTheDocument()
+    expect(
+      within(unnamed).queryByRole('button', { name: /Block internet/ }),
+    ).not.toBeInTheDocument()
+  })
 })

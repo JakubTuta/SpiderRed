@@ -205,9 +205,9 @@ impl From<RuleError> for ApiError {
         let detail = error.detail();
         match error {
             RuleError::Protected(_) | RuleError::NeverBlocked(_) => Self::protected(&detail),
-            RuleError::TooManyRules | RuleError::TooManyProgramRules => {
-                Self::too_many_rules(&detail)
-            }
+            RuleError::TooManyRules
+            | RuleError::TooManyProgramRules
+            | RuleError::TooManyDeviceRules => Self::too_many_rules(&detail),
             _ => Self::invalid_rule(&detail),
         }
     }

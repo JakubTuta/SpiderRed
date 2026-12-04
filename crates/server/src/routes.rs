@@ -14,6 +14,7 @@ use spiderred_core::api::{
     HISTORY_DAYS_CHOICES, Health, MergeDeviceRequest, NetworkSummary, Settings, TrafficList,
     UpdateDeviceRequest, UpdateSettingsRequest,
 };
+use spiderred_core::control::changes;
 use spiderred_core::devices::display_name;
 use spiderred_core::history::week_start;
 use spiderred_core::model::{DeviceId, DeviceName};
@@ -22,7 +23,9 @@ use spiderred_store::MergeOutcome;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
+use crate::blocking::with_store;
 use crate::blocking_routes;
+use crate::caller::Caller;
 use crate::error::{ApiError, ApiJson};
 use crate::history_routes;
 use crate::insight_routes;
@@ -247,10 +250,21 @@ async fn update_device(
 /// before.
 async fn merge_device(
     State(state): State<AppState>,
+    caller: Caller,
     id: Result<Path<i64>, PathRejection>,
     ApiJson(request): ApiJson<MergeDeviceRequest>,
 ) -> Result<Json<Device>, ApiError> {
     let Path(id) = id?;
+    // Combining two devices moves the rules of one to the other, so it changes what is blocked.
+    // Only a Windows administrator may do that. Without a rule it is only a name.
+    let other_id = request.other_id;
+    let has_rules = with_store(&state.store, move |store| {
+        Ok(store.device_has_rules(DeviceId(id))? || store.device_has_rules(DeviceId(other_id))?)
+    })
+    .await?;
+    if has_rules {
+        caller.require_admin(&state)?;
+    }
     let store = std::sync::Arc::clone(&state.store);
     let outcome = tokio::task::spawn_blocking(move || {
         store.merge_devices(DeviceId(id), DeviceId(request.other_id))
@@ -275,6 +289,21 @@ async fn merge_device(
     // Ask the monitor to republish without the merged entry, and answer with the result.
     state.refresh.notify_one();
     let live = state.live.borrow().clone();
+    if has_rules {
+        let name_of = |device_id: i64| {
+            live.devices
+                .iter()
+                .find(|device| device.id == device_id)
+                .map_or_else(|| "a device".to_owned(), |device| device.name.clone())
+        };
+        let text = changes::rules_moved(&name_of(request.other_id), &name_of(id));
+        let now = state.clock.now();
+        with_store(&state.store, move |store| {
+            store.record_change(now, &text).map(|_| ())
+        })
+        .await?;
+        blocking_routes::announce(&state);
+    }
     let online = live
         .devices
         .iter()

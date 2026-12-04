@@ -170,6 +170,7 @@ describe('pauseText', () => {
     state: 'paused',
     canChange: true,
     blockedPrograms: 0,
+    blockedDevices: 0,
     lastChangeId: null,
   } as const
 

@@ -2,7 +2,9 @@
 
 use jiff::Timestamp;
 
-use super::limits::{MAX_NAMES_PER_RULE, MAX_PROGRAM_NAME_CHARS, MAX_PROGRAM_RULES, MAX_RULES};
+use super::limits::{
+    MAX_DEVICE_RULES, MAX_NAMES_PER_RULE, MAX_PROGRAM_NAME_CHARS, MAX_PROGRAM_RULES, MAX_RULES,
+};
 use super::protection::{ProtectionReason, is_never_blocked, protection};
 use super::timing::{self, TimingError};
 use crate::api::{CreateRuleRequest, RuleAction, RuleSubject};
@@ -24,14 +26,21 @@ pub enum RuleError {
     NeverBlocked(String),
     /// Programs cannot be allowed, only blocked.
     AllowForProgram,
+    /// A whole device cannot be allowed, only blocked. To let one website through for a device,
+    /// make an allow rule for websites.
+    AllowForDevice,
     /// The timing is wrong.
     Timing(TimingError),
     /// [`MAX_RULES`] rules exist already.
     TooManyRules,
     /// [`MAX_PROGRAM_RULES`] program rules exist already.
     TooManyProgramRules,
+    /// [`MAX_DEVICE_RULES`] device rules exist already.
+    TooManyDeviceRules,
     /// There is a rule for this program already.
     ProgramHasRule,
+    /// There is a rule for this device already.
+    DeviceHasRule,
 }
 
 impl RuleError {
@@ -51,6 +60,10 @@ impl RuleError {
                 "SpiderRed never blocks this name, because Windows or SpiderRed needs it to work.".to_owned()
             }
             Self::AllowForProgram => "A program can be blocked, but not allowed.".to_owned(),
+            Self::AllowForDevice => {
+                "A device can be blocked, but not allowed. To let a website through for it, always allow that website."
+                    .to_owned()
+            }
             Self::Timing(error) => error.to_string(),
             Self::TooManyRules => {
                 format!("There are {MAX_RULES} rules already. Remove one first.")
@@ -58,8 +71,14 @@ impl RuleError {
             Self::TooManyProgramRules => {
                 format!("There are {MAX_PROGRAM_RULES} rules for programs already. Remove one first.")
             }
+            Self::TooManyDeviceRules => {
+                format!("There are {MAX_DEVICE_RULES} rules for devices already. Remove one first.")
+            }
             Self::ProgramHasRule => {
                 "This program has a rule already. Change that rule instead.".to_owned()
+            }
+            Self::DeviceHasRule => {
+                "This device has a rule already. Change that rule instead.".to_owned()
             }
         }
     }
@@ -83,6 +102,8 @@ pub struct RuleCounts {
     pub total: usize,
     /// Rules about programs.
     pub programs: usize,
+    /// Rules about a whole device.
+    pub devices: usize,
 }
 
 /// Checks that one more rule about `subject` fits.
@@ -92,6 +113,9 @@ pub fn check_room(counts: RuleCounts, subject: &RuleSubject) -> Result<(), RuleE
     }
     if matches!(subject, RuleSubject::Program { .. }) && counts.programs >= MAX_PROGRAM_RULES {
         return Err(RuleError::TooManyProgramRules);
+    }
+    if matches!(subject, RuleSubject::Device { .. }) && counts.devices >= MAX_DEVICE_RULES {
+        return Err(RuleError::TooManyDeviceRules);
     }
     Ok(())
 }
@@ -113,6 +137,14 @@ pub fn normalize(
                 return Err(RuleError::Protected(reason));
             }
             RuleSubject::Program { program }
+        }
+        RuleSubject::Device { device_id } => {
+            if request.action == RuleAction::Allow {
+                return Err(RuleError::AllowForDevice);
+            }
+            RuleSubject::Device {
+                device_id: *device_id,
+            }
         }
         RuleSubject::Websites { names, device_id } => {
             let mut clean: Vec<String> = Vec::new();
@@ -403,6 +435,7 @@ mod tests {
         let counts = RuleCounts {
             total: 10,
             programs: MAX_PROGRAM_RULES,
+            devices: 0,
         };
         assert_eq!(
             check_room(counts, &subject).unwrap_err(),
@@ -416,11 +449,49 @@ mod tests {
         let full = RuleCounts {
             total: MAX_RULES,
             programs: 0,
+            devices: 0,
         };
         assert_eq!(
             check_room(full, &sites).unwrap_err(),
             RuleError::TooManyRules
         );
+    }
+
+    #[test]
+    fn keeps_a_device_rule_for_blocking_only() {
+        let block = CreateRuleRequest {
+            subject: RuleSubject::Device { device_id: 7 },
+            action: RuleAction::Block,
+            mode: RuleMode::Enforce,
+            timing: RuleTiming::Always,
+        };
+        assert_eq!(normalize(&block, now()).unwrap().subject, block.subject);
+        let allow = CreateRuleRequest {
+            action: RuleAction::Allow,
+            ..block
+        };
+        assert_eq!(
+            normalize(&allow, now()).unwrap_err(),
+            RuleError::AllowForDevice
+        );
+    }
+
+    #[test]
+    fn keeps_the_number_of_device_rules_small() {
+        let device = RuleSubject::Device { device_id: 7 };
+        let counts = RuleCounts {
+            total: MAX_DEVICE_RULES,
+            programs: 0,
+            devices: MAX_DEVICE_RULES,
+        };
+        assert_eq!(
+            check_room(counts, &device).unwrap_err(),
+            RuleError::TooManyDeviceRules
+        );
+        let program = RuleSubject::Program {
+            program: "chrome".to_owned(),
+        };
+        assert_eq!(check_room(counts, &program), Ok(()));
     }
 
     #[test]
@@ -433,10 +504,13 @@ mod tests {
             RuleError::InvalidName("x".to_owned()),
             RuleError::NeverBlocked("x".to_owned()),
             RuleError::AllowForProgram,
+            RuleError::AllowForDevice,
             RuleError::Timing(TimingError::NoDays),
             RuleError::TooManyRules,
             RuleError::TooManyProgramRules,
+            RuleError::TooManyDeviceRules,
             RuleError::ProgramHasRule,
+            RuleError::DeviceHasRule,
         ];
         for error in errors {
             let text = error.detail();

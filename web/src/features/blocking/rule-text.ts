@@ -95,9 +95,9 @@ export function websitesText(rule: Rule, deviceName: string | null): string {
   return `${rule.subject.names.join(', ')}, for ${who}`
 }
 
-/** What a rule about websites did so far. Empty when there is nothing to say. */
+/** What a rule about websites or about a device did so far. Empty when there is nothing to say. */
 export function hitsText(rule: Rule): string {
-  if (rule.subject.kind !== 'websites' || rule.action === 'allow') return ''
+  if (rule.subject.kind === 'program' || rule.action === 'allow') return ''
   if (rule.mode === 'watchOnly') {
     return rule.wouldBlockLookups === 0
       ? 'Nothing it would block has been asked for yet.'
@@ -108,9 +108,13 @@ export function hitsText(rule: Rule): string {
     : `It has blocked ${plural(rule.blockedLookups, 'lookup')} so far.`
 }
 
-/** The name a rule shows: the program, or the first website and how many more. */
-export function ruleTitle(rule: Rule): string {
+/**
+ * The name a rule shows: the program, the internet of a device (`deviceName` is the name the
+ * devices list shows for it), or the first website and how many more.
+ */
+export function ruleTitle(rule: Rule, deviceName: string | null = null): string {
   if (rule.subject.kind === 'program') return rule.subject.program
+  if (rule.subject.kind === 'device') return `${deviceName ?? 'A device'}'s internet`
   const [first = 'websites', ...rest] = rule.subject.names
   return rest.length === 0 ? first : `${first} and ${rest.length} more`
 }

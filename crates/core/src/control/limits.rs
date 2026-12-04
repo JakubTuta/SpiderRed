@@ -7,6 +7,9 @@ pub const MAX_RULES: usize = 200;
 /// Most rules about programs.
 pub const MAX_PROGRAM_RULES: usize = 50;
 
+/// Most rules that block a whole device.
+pub const MAX_DEVICE_RULES: usize = 50;
+
 /// Most website names in one rule.
 pub const MAX_NAMES_PER_RULE: usize = 8;
 

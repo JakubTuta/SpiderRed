@@ -15,4 +15,9 @@ names: Array<string>,
 /**
  * The device the rule is for, or `None` for the whole home.
  */
-deviceId: number | null, };
+deviceId: number | null, } | { "kind": "device", 
+/**
+ * The device. A device that was combined into another one keeps working: every
+ * address of the combined device is covered.
+ */
+deviceId: number, };

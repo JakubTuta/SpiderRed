@@ -28,6 +28,10 @@ pauseReason: PauseReason | null,
  */
 blockedPrograms: number, 
 /**
+ * How many devices are blocked right now, through the home name server.
+ */
+blockedDevices: number, 
+/**
  * The id of the newest change that can be undone, if there is one.
  */
 lastChangeId: number | null, };

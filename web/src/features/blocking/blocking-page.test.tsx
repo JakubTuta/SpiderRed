@@ -4,7 +4,7 @@ import { http } from 'msw'
 import { describe, expect, it } from 'vitest'
 
 import type { Rule } from '@/api/generated/Rule'
-import { api, fake, problem } from '@/test/handlers'
+import { api, fake, problem, runningLookupSensor } from '@/test/handlers'
 import { renderWithProviders } from '@/test/render'
 import { server } from '@/test/server'
 
@@ -53,6 +53,43 @@ describe('BlockingPage', () => {
     expect(within(list).getByText('Until you remove it')).toBeInTheDocument()
     expect(within(list).getByText('Blocking now')).toBeInTheDocument()
     expect(screen.getByText('Blocking is on. 1 program blocked right now.')).toBeInTheDocument()
+  })
+
+  it('lists a blocked device by the name of the device, and counts it', async () => {
+    fake.rules.rules = [aRule({ id: 5, subject: { kind: 'device', deviceId: 3 } })]
+    fake.blocking = { ...fake.blocking, blockedDevices: 1 }
+    renderWithProviders(<BlockingPage />)
+
+    const list = await screen.findByRole('list', { name: 'Devices that have a rule' })
+    expect(
+      await within(list).findByRole('heading', { name: "Unnamed device's internet" }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Blocking is on. 1 device blocked right now.')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('list', { name: 'Programs that have a rule' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('warns that a blocked device does not ask this PC for names', async () => {
+    fake.devices = fake.devices.map((d) => (d.id === 3 ? { ...d, online: true } : d))
+    fake.rules.rules = [aRule({ id: 5, subject: { kind: 'device', deviceId: 3 } })]
+    fake.lookups.status = {
+      ...runningLookupSensor(),
+      coverage: {
+        devicesOnline: 1,
+        using: [],
+        notUsing: [{ id: 3, name: 'Unnamed device', kind: 'unknown' }],
+        encryptedDns: [],
+        measuredSeconds: 3600,
+      },
+    }
+    renderWithProviders(<BlockingPage />)
+
+    expect(
+      await screen.findByText(
+        'This device does not ask this PC for names, so the block does nothing yet.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('pauses for an hour and switches blocking on again', async () => {

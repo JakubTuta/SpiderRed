@@ -8,8 +8,8 @@ use axum::{Json, Router};
 use jiff::Timestamp;
 use spiderred_core::api::{
     BackendMode, BlockingState, BlockingStatus, ChangeList, CreateRuleRequest, PauseChoice,
-    PauseReason, Rule, RuleList, RulePreview, RulePreviewQuery, RuleSubject, UpdateBlockingRequest,
-    UpdateRuleRequest,
+    PauseReason, Rule, RuleList, RuleMode, RulePreview, RulePreviewQuery, RuleSubject,
+    UpdateBlockingRequest, UpdateRuleRequest,
 };
 use spiderred_core::control::rules::{self, RuleError};
 use spiderred_core::control::{changes, timing};
@@ -92,10 +92,23 @@ pub(crate) async fn build_status(
     caller: &Caller,
 ) -> Result<BlockingStatus, ApiError> {
     let now = state.clock.now();
-    let (pause, last_change_id) = with_store(&state.store, move |store| {
-        Ok((store.pause_state()?, store.newest_undoable_change()?))
+    let (pause, last_change_id, rules) = with_store(&state.store, move |store| {
+        Ok((
+            store.pause_state()?,
+            store.newest_undoable_change()?,
+            store.list_rules()?,
+        ))
     })
     .await?;
+    let blocked_devices = rules
+        .iter()
+        .filter(|rule| {
+            matches!(rule.subject, RuleSubject::Device { .. })
+                && rule.mode == RuleMode::Enforce
+                && rule.enabled
+                && timing::is_active(&rule.timing, now, &state.time_zone)
+        })
+        .count();
     let pause = effective_pause(pause, now);
     let health = *state.blocking.health.borrow();
     let blocking_state = if state.mode != BackendMode::Service {
@@ -117,6 +130,11 @@ pub(crate) async fn build_status(
         } else {
             health.blocked_programs
         },
+        blocked_devices: if pause.is_some() {
+            0
+        } else {
+            u32::try_from(blocked_devices).unwrap_or(u32::MAX)
+        },
         last_change_id,
     })
 }
@@ -135,10 +153,11 @@ fn with_effect(mut rule: Rule, now: Timestamp, state: &AppState) -> Rule {
 
 /// The name of the device a rule is about, as the live list shows it.
 fn device_name(state: &AppState, subject: &RuleSubject) -> Option<String> {
-    let RuleSubject::Websites {
+    let (RuleSubject::Websites {
         device_id: Some(id),
         ..
-    } = subject
+    }
+    | RuleSubject::Device { device_id: id }) = subject
     else {
         return None;
     };
@@ -173,6 +192,7 @@ async fn create_rule(
     caller.require_admin(&state)?;
     let now = state.clock.now();
     let request = rules::normalize(&request, now)?;
+    refuse_unblockable_device(&state, &request.subject)?;
     let counts = with_store(&state.store, spiderred_store::Store::rule_counts).await?;
     rules::check_room(counts, &request.subject)?;
 
@@ -199,7 +219,30 @@ async fn create_rule(
         CreateOutcome::ProgramHasRule => {
             Err(ApiError::invalid_rule(&RuleError::ProgramHasRule.detail()))
         }
+        CreateOutcome::DeviceHasRule => {
+            Err(ApiError::invalid_rule(&RuleError::DeviceHasRule.detail()))
+        }
     }
+}
+
+/// A rule that blocks all of a device's internet is refused for the router, which would cut the
+/// whole home, and for this PC, which would cut SpiderRed itself (ADR-034). A device that is not
+/// in the live list is left to the store, which says it does not know it.
+fn refuse_unblockable_device(state: &AppState, subject: &RuleSubject) -> Result<(), ApiError> {
+    let RuleSubject::Device { device_id } = subject else {
+        return Ok(());
+    };
+    let live = state.live.borrow().clone();
+    let protected = live
+        .devices
+        .iter()
+        .any(|device| device.id == *device_id && (device.is_router || device.is_this_pc));
+    if protected {
+        return Err(ApiError::protected(
+            "Blocking your router or this PC would cut the whole home or SpiderRed itself.",
+        ));
+    }
+    Ok(())
 }
 
 /// Changes what the body names in a rule. 404 for a rule that does not exist.
@@ -289,15 +332,16 @@ async fn preview(
     let Query(query) = query.map_err(|_| {
         ApiError::bad_request("Ask for a program, or for websites and maybe a device.")
     })?;
-    let subject = match (query.program, query.names) {
-        (Some(program), None) => RuleSubject::Program { program },
-        (None, Some(names)) => RuleSubject::Websites {
+    let subject = match (query.program, query.names, query.device_id) {
+        (Some(program), None, _) => RuleSubject::Program { program },
+        (None, Some(names), device_id) => RuleSubject::Websites {
             names: names.split(',').map(str::to_owned).collect(),
-            device_id: query.device_id,
+            device_id,
         },
+        (None, None, Some(device_id)) => RuleSubject::Device { device_id },
         _ => {
             return Err(ApiError::bad_request(
-                "Ask for a program, or for websites, not both.",
+                "Ask for a program, for websites, or for a device, not more than one.",
             ));
         }
     };
@@ -309,6 +353,7 @@ async fn preview(
         timing: spiderred_core::api::RuleTiming::Always,
     };
     let asked = rules::normalize(&asked, now)?;
+    refuse_unblockable_device(&state, &asked.subject)?;
     let to_ms = now.as_millisecond();
     let from_ms = to_ms.saturating_sub(WEEK_MS);
     let preview = match asked.subject {
@@ -320,6 +365,22 @@ async fn preview(
             RulePreview {
                 bytes_last_week: Some(activity.bytes),
                 lookups_last_week: None,
+                days_seen: activity.days,
+            }
+        }
+        RuleSubject::Device { device_id } => {
+            let (listened, activity) = with_store(&state.store, move |store| {
+                let listened = store
+                    .sensor_rows(spiderred_core::api::HistoryResolution::Day, from_ms, to_ms)?
+                    .iter()
+                    .any(|row| row.measured_ms > 0);
+                let activity = store.device_lookup_activity(DeviceId(device_id), from_ms, to_ms)?;
+                Ok((listened, activity))
+            })
+            .await?;
+            RulePreview {
+                bytes_last_week: None,
+                lookups_last_week: listened.then_some(activity.lookups),
                 days_seen: activity.days,
             }
         }

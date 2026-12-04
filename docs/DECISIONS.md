@@ -636,3 +636,27 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - Lists work only with the desktop app, the background helper and the home name server all on. Each missing part is said in plain words on the page.
 - A list can block something a person wants. A rule that always allows the name wins over a list (ADR-032), and a list can be watched first.
 - Not tried by the author against a real router or phone, and the three addresses were fetched once by hand when this was written. If an address changes, the list shows "could not update" and keeps its last copy.
+
+---
+
+## ADR-034: A rule can block the whole internet of one device, through the name server
+
+**Status:** Accepted (2026-12-04). Amends ADR-030 (a third kind of subject) and ADR-032 (the filter has a rule that covers every name). Ground rule 2 is unchanged.
+
+**Context.** People want to say "the tablet is off after ten" without knowing which websites it uses. Every router brand has its own way to do that, many routers have none, and the router of an internet provider often cannot be reached at all. A block set in the router would also stay when SpiderRed stops, which breaks ground rule 2 (fail open). The home name server (ADR-027) already sits in the path of every device that uses it, and ADR-032 already answers "no" for a name.
+
+**Decision.**
+
+- **A new subject.** `RuleSubject::Device { deviceId }` blocks every name that the device asks this PC for. It has the same action (block only), mode (watch only or on) and timing (always, until, weekly) as every rule, so **watch first, pause, undo and the crash guard work with no new code** (ADR-030).
+- **How it is applied.** The Blocker turns the rule into a `NameRule` for that device that covers every name (`NameSet::everything`). The verdict order of ADR-032 is unchanged, so an **allow rule for a name or a website still wins**, and **a name that is never blocked** (time, Windows Update, SpiderRed's own addresses, connectivity checks) is still answered. A device rule gets the credit before a rule for the whole home and before a list.
+- **Refusals.** The router (that would cut the whole home) and this PC (that would cut SpiderRed) are refused with 422 `protected`. An unknown device, a device that has a rule already, and "allow" for a device are 422 `invalid-rule`. At most 50 device rules.
+- **One device, one rule.** A device keeps one rule. When two devices are combined into one ("Same device as…"), the rules of the absorbed device move to the kept one, a second device rule of the kept device is dropped, and the change is written to the list, **cannot be undone**, and **needs a Windows administrator** (it changes what is blocked). Combining devices that have no rule stays open to everybody.
+- **Honest limits.** The block is a name-server block. It does not stop an app that is already open and has an address, an answer the device remembers, a device with its own name server or encrypted name lookups, or a phone that uses a new private hardware address (it is a new device until combined). The dialog and the page say so, and say "this device does not ask this PC for names, so the block does nothing yet" when SpiderRed can see that.
+- **What is not done.** SpiderRed does not write to the router. A block at the router (a MAC filter, a parental-control rule) survives a crash, and so needs its own ADR with a way to keep ground rule 2. It stays in the parking lot of the roadmap.
+- **Preview.** `GET /api/v1/rules/preview?deviceId=` says how often the device asked for any website in the last week and on how many days, or that SpiderRed cannot say because the name server was not listening.
+
+**Consequences.**
+
+- It works with any router, as long as the device asks this PC for names. Setting that up by hand on a device is explained in the setup of the Name lookups page.
+- A schedule such as "every night from 22:00 to 06:00" covers the bedtime case.
+- Not tried by the author on a real phone or tablet, only on this PC with a fake name server and a fake network.

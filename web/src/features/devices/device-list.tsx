@@ -1,9 +1,12 @@
 import type { Device } from '@/api/generated/Device'
+import type { Rule } from '@/api/generated/Rule'
 import { GlossaryTip } from '@/components/layout/glossary-tip'
 import { HelpTip } from '@/components/layout/help-tip'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/layout/state-views'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
+import { BlockDeviceDialog } from '@/features/blocking/block-device-dialog'
+import { useRules } from '@/features/blocking/use-blocking'
 import { timeAgo } from '@/lib/format'
 
 import { kindIcons, kindLabels } from './device-kind'
@@ -14,6 +17,12 @@ import { useDevices } from './use-devices'
 /** Everything SpiderRed has seen on the network. */
 export function DeviceList() {
   const devices = useDevices()
+  const rules = useRules()
+  const blocked = new Map(
+    (rules.data ?? []).flatMap((rule) =>
+      rule.subject.kind === 'device' ? [[rule.subject.deviceId, rule] as const] : [],
+    ),
+  )
 
   return (
     <section aria-labelledby="devices-heading" className="space-y-4">
@@ -40,7 +49,7 @@ export function DeviceList() {
         <ul className="space-y-3">
           {devices.data.map((device) => (
             <li key={device.id}>
-              <DeviceCard device={device} />
+              <DeviceCard device={device} rule={blocked.get(device.id) ?? null} />
             </li>
           ))}
         </ul>
@@ -49,7 +58,7 @@ export function DeviceList() {
   )
 }
 
-function DeviceCard({ device }: { device: Device }) {
+function DeviceCard({ device, rule }: { device: Device; rule: Rule | null }) {
   return (
     <Card>
       <CardContent className="flex flex-wrap items-start justify-between gap-3">
@@ -67,6 +76,11 @@ function DeviceCard({ device }: { device: Device }) {
             ) : null}
             {device.isRouter ? <Badge variant="secondary">Router</Badge> : null}
             {device.isThisPc ? <Badge variant="secondary">This PC</Badge> : null}
+            {rule === null ? null : (
+              <Badge variant={rule.mode === 'enforce' ? 'default' : 'secondary'}>
+                {rule.mode === 'enforce' ? 'Internet blocked' : 'Internet watched'}
+              </Badge>
+            )}
             {device.usesPrivateAddress ? (
               <Badge variant="outline">
                 Private address
@@ -99,7 +113,12 @@ function DeviceCard({ device }: { device: Device }) {
         </div>
         <div className="flex flex-wrap gap-2">
           <RenameDeviceDialog device={device} />
-          {device.isRouter || device.isThisPc ? null : <MergeDeviceDialog device={device} />}
+          {device.isRouter || device.isThisPc ? null : (
+            <>
+              {rule === null ? <BlockDeviceDialog device={device} /> : null}
+              <MergeDeviceDialog device={device} />
+            </>
+          )}
         </div>
       </CardContent>
     </Card>

@@ -33,6 +33,7 @@ export const blockingKeys = {
   changes: [...queryKeys.blocking, 'changes'] as const,
   lists: [...queryKeys.blocking, 'lists'] as const,
   preview: (program: string) => [...queryKeys.blocking, 'preview', program] as const,
+  devicePreview: (deviceId: number) => [...queryKeys.blocking, 'preview-device', deviceId] as const,
   websitesPreview: (names: string[], deviceId: number | null) =>
     [...queryKeys.blocking, 'preview-websites', names, deviceId] as const,
 }

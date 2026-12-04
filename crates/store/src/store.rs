@@ -34,6 +34,7 @@ const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0012_blocking.sql")),
     M::up(include_str!("../migrations/0013_lookup_filter.sql")),
     M::up(include_str!("../migrations/0014_block_lists.sql")),
+    M::up(include_str!("../migrations/0015_device_rules.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 
@@ -599,6 +600,83 @@ mod tests {
     #[test]
     fn migrations_are_valid() {
         MIGRATIONS.validate().unwrap();
+    }
+
+    #[test]
+    fn keeps_the_rules_and_their_names_when_the_device_rule_table_is_made() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", true)
+            .unwrap();
+        Migrations::from_slice(MIGRATION_LIST)
+            .to_version(&mut connection, 14)
+            .unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO devices (id, mac, first_seen_ms, last_seen_ms) \
+                     VALUES (1, 'da:a1:19:00:00:01', 0, 0); \
+                 INSERT INTO rules (kind, program, action, mode, timing, created_ms) \
+                     VALUES ('program', 'chrome', 'block', 'enforce', 'always', 10); \
+                 INSERT INTO rules (kind, device_id, action, mode, timing, created_ms, \
+                                    blocked_lookups) \
+                     VALUES ('websites', 1, 'block', 'watch_only', 'always', 20, 7); \
+                 INSERT INTO rule_names (rule_id, position, name) \
+                     VALUES (2, 0, 'b.example'), (2, 1, 'a.example'); \
+                 INSERT INTO rules (kind, program, action, mode, timing, created_ms) \
+                     VALUES ('program', 'gone', 'block', 'enforce', 'always', 30); \
+                 DELETE FROM rules WHERE program = 'gone';",
+            )
+            .unwrap();
+
+        MIGRATIONS.to_latest(&mut connection).unwrap();
+
+        let names: Vec<String> = connection
+            .prepare("SELECT name FROM rule_names WHERE rule_id = 2 ORDER BY position")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(names, ["b.example", "a.example"]);
+        let (rules, lookups): (i64, i64) = connection
+            .query_row(
+                "SELECT COUNT(*), SUM(blocked_lookups) FROM rules",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((rules, lookups), (2, 7));
+        // Ids are never used twice, even the id of a rule that was deleted.
+        connection
+            .execute(
+                "INSERT INTO rules (kind, device_id, action, mode, timing, created_ms) \
+                 VALUES ('device', 1, 'block', 'enforce', 'always', 40)",
+                [],
+            )
+            .unwrap();
+        let new_id: i64 = connection
+            .query_row("SELECT MAX(id) FROM rules", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(new_id, 4);
+        // A second rule that blocks the same device is refused, and so is a bad row.
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO rules (kind, device_id, action, mode, timing, created_ms) \
+                     VALUES ('device', 1, 'block', 'enforce', 'always', 50)",
+                    [],
+                )
+                .is_err()
+        );
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO rules (kind, device_id, action, mode, timing, created_ms) \
+                     VALUES ('device', 1, 'allow', 'enforce', 'always', 50)",
+                    [],
+                )
+                .is_err()
+        );
     }
 
     #[test]

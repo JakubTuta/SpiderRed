@@ -298,6 +298,7 @@ export function initialBlocking(): BlockingStatus {
     pausedUntil: null,
     pauseReason: null,
     blockedPrograms: 0,
+    blockedDevices: 0,
     lastChangeId: null,
   }
 }
@@ -453,6 +454,14 @@ function refuseControl(): Response | null {
 }
 
 /** Writes a change to the fake list, newest first. Only the newest one can be undone. */
+/** How many devices have a rule that blocks for real, as the status counts them. */
+function countBlockedDevices(): number {
+  return fake.rules.rules.filter(
+    (rule) =>
+      rule.subject.kind === 'device' && rule.enabled && rule.mode === 'enforce' && rule.inEffect,
+  ).length
+}
+
 function recordChange(text: string, undo: { kind: 'remove' | 'restore'; rule: Rule }): number {
   const id = fake.rules.nextChangeId++
   fake.rules.changes = [
@@ -603,6 +612,39 @@ export const handlers = [
         )
       }
       body.subject = { kind: 'program', program }
+    } else if (body.subject.kind === 'device') {
+      const deviceId = body.subject.deviceId
+      const target = fake.devices.find((d) => d.id === deviceId)
+      if (body.action === 'allow') {
+        return problem(
+          422,
+          'A device can be blocked, but not allowed.',
+          'urn:spiderred:problem:invalid-rule',
+        )
+      }
+      if (!target) {
+        return problem(
+          422,
+          'SpiderRed does not know this device. Pick one from the list.',
+          'urn:spiderred:problem:invalid-rule',
+        )
+      }
+      if (target.isRouter || target.isThisPc) {
+        return problem(
+          422,
+          'Blocking your router or this PC would cut the whole home or SpiderRed itself.',
+          'urn:spiderred:problem:protected',
+        )
+      }
+      if (
+        fake.rules.rules.some((r) => r.subject.kind === 'device' && r.subject.deviceId === deviceId)
+      ) {
+        return problem(
+          422,
+          'This device has a rule already. Change that rule instead.',
+          'urn:spiderred:problem:invalid-rule',
+        )
+      }
     } else {
       const names = body.subject.names.map((name) => name.trim().toLowerCase().replace(/^\*\./, ''))
       if (names.some((name) => !name.includes('.'))) {
@@ -634,14 +676,19 @@ export const handlers = [
       wouldBlockLookups: 0,
     }
     fake.rules.rules = [rule, ...fake.rules.rules]
+    const deviceId = body.subject.kind === 'device' ? body.subject.deviceId : null
     const label =
-      body.subject.kind === 'program' ? body.subject.program : (body.subject.names[0] ?? 'websites')
+      body.subject.kind === 'program'
+        ? body.subject.program
+        : body.subject.kind === 'device'
+          ? `${fake.devices.find((d) => d.id === deviceId)?.name ?? 'a device'}'s internet`
+          : (body.subject.names[0] ?? 'websites')
     const text =
       body.mode === 'watchOnly'
         ? `Started watching ${label}. Nothing is blocked yet.`
         : `Blocked ${label}.`
     const id = recordChange(text, { kind: 'remove', rule })
-    fake.blocking = { ...fake.blocking, lastChangeId: id }
+    fake.blocking = { ...fake.blocking, lastChangeId: id, blockedDevices: countBlockedDevices() }
     return HttpResponse.json(rule, { status: 201 })
   }),
   http.patch(api('/api/v1/rules/:id'), async ({ params, request }) => {
@@ -660,7 +707,7 @@ export const handlers = [
     }
     fake.rules.rules = fake.rules.rules.map((r) => (r.id === updated.id ? updated : r))
     const id = recordChange('Changed the rule.', { kind: 'restore', rule: found })
-    fake.blocking = { ...fake.blocking, lastChangeId: id }
+    fake.blocking = { ...fake.blocking, lastChangeId: id, blockedDevices: countBlockedDevices() }
     return HttpResponse.json(updated)
   }),
   http.delete(api('/api/v1/rules/:id'), ({ params }) => {
@@ -670,7 +717,7 @@ export const handlers = [
     if (!found) return problem(404, 'There is no rule with this id.')
     fake.rules.rules = fake.rules.rules.filter((r) => r.id !== found.id)
     const id = recordChange('Removed the rule.', { kind: 'restore', rule: found })
-    fake.blocking = { ...fake.blocking, lastChangeId: id }
+    fake.blocking = { ...fake.blocking, lastChangeId: id, blockedDevices: countBlockedDevices() }
     return new HttpResponse(null, { status: 204 })
   }),
   http.get(api('/api/v1/changes'), () => HttpResponse.json({ items: fake.rules.changes })),
@@ -692,7 +739,7 @@ export const handlers = [
         ? fake.rules.rules.filter((r) => r.id !== action.rule.id)
         : [action.rule, ...fake.rules.rules.filter((r) => r.id !== action.rule.id)]
     fake.rules.changes = fake.rules.changes.map((c) => ({ ...c, canUndo: false }))
-    fake.blocking = { ...fake.blocking, lastChangeId: null }
+    fake.blocking = { ...fake.blocking, lastChangeId: null, blockedDevices: countBlockedDevices() }
     return HttpResponse.json(fake.blocking)
   }),
   http.get(api('/api/v1/block-lists'), () => HttpResponse.json({ items: fake.lists })),
@@ -751,6 +798,15 @@ export const handlers = [
     const other = fake.devices.find((d) => d.id === body.otherId)
     if (!keep || !other) return problem(404, 'There is no device with this id.')
     if (keep.id === other.id) return problem(422, 'Pick a different device.')
+    const hasRules = fake.rules.rules.some((r) => {
+      const device =
+        r.subject.kind === 'device' || r.subject.kind === 'websites' ? r.subject.deviceId : null
+      return device === keep.id || device === other.id
+    })
+    if (hasRules) {
+      const refused = refuseControl()
+      if (refused) return refused
+    }
     const merged: Device = {
       ...keep,
       otherMacs: [...keep.otherMacs, other.mac, ...other.otherMacs],

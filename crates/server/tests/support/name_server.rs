@@ -249,6 +249,18 @@ pub async fn ask(target: SocketAddr, query: &[u8]) -> Vec<u8> {
     buffer[..length].to_vec()
 }
 
+/// Like [`ask`], from another loopback address, so the name server sees another device.
+pub async fn ask_from(source: Ipv4Addr, target: SocketAddr, query: &[u8]) -> Vec<u8> {
+    let socket = UdpSocket::bind((source, 0)).await.unwrap();
+    socket.send_to(query, target).await.unwrap();
+    let mut buffer = vec![0_u8; 4096];
+    let (length, _) = timeout(Duration::from_secs(3), socket.recv_from(&mut buffer))
+        .await
+        .expect("an answer in time")
+        .unwrap();
+    buffer[..length].to_vec()
+}
+
 pub fn address_of(answer: &[u8]) -> Option<Ipv4Addr> {
     parse_message(answer)?
         .records

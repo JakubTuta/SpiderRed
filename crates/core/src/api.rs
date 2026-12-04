@@ -1113,6 +1113,13 @@ pub enum RuleSubject {
         /// The device the rule is for, or `None` for the whole home.
         device_id: Option<i64>,
     },
+    /// The whole internet for one device (ADR-034). It works through the home name server, so
+    /// it stops what the device asks this PC for, and only that.
+    Device {
+        /// The device. A device that was combined into another one keeps working: every
+        /// address of the combined device is covered.
+        device_id: i64,
+    },
 }
 
 /// What a rule does.
@@ -1232,7 +1239,8 @@ pub struct UpdateRuleRequest {
     pub timing: Option<RuleTiming>,
 }
 
-/// The query of `GET /api/v1/rules/preview`: a program, or website names and maybe a device.
+/// The query of `GET /api/v1/rules/preview`: a program, website names and maybe a device, or a
+/// device alone.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RulePreviewQuery {
@@ -1240,7 +1248,7 @@ pub struct RulePreviewQuery {
     pub program: Option<String>,
     /// Website names separated by commas, as in [`RuleSubject::Websites`].
     pub names: Option<String>,
-    /// The device the websites are for.
+    /// The device the websites are for, or the device to block when no names come with it.
     pub device_id: Option<i64>,
 }
 
@@ -1302,6 +1310,8 @@ pub struct BlockingStatus {
     pub pause_reason: Option<PauseReason>,
     /// How many programs are blocked right now.
     pub blocked_programs: u32,
+    /// How many devices are blocked right now, through the home name server.
+    pub blocked_devices: u32,
     /// The id of the newest change that can be undone, if there is one.
     pub last_change_id: Option<i64>,
 }

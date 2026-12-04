@@ -37,6 +37,8 @@ pub enum CreateOutcome {
     UnknownDevice,
     /// There is a rule for this program already.
     ProgramHasRule,
+    /// There is a rule that blocks the whole internet of this device already.
+    DeviceHasRule,
 }
 
 /// What came of changing a rule.
@@ -90,16 +92,27 @@ impl Store {
         )
     }
 
+    /// Whether any rule is about the device: a rule for the websites it asks for, or one that
+    /// blocks all of its internet.
+    pub fn device_has_rules(&self, device: DeviceId) -> Result<bool, StoreError> {
+        exists(
+            &self.connection(),
+            "SELECT 1 FROM rules WHERE device_id = ?1",
+            device.0,
+        )
+    }
+
     /// How many rules there are.
     pub fn rule_counts(&self) -> Result<RuleCounts, StoreError> {
-        let (total, programs): (i64, i64) = self.connection().query_row(
-            "SELECT COUNT(*), COUNT(program) FROM rules",
+        let (total, programs, devices): (i64, i64, i64) = self.connection().query_row(
+            "SELECT COUNT(*), COUNT(program), COALESCE(SUM(kind = 'device'), 0) FROM rules",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
         Ok(RuleCounts {
             total: usize::try_from(total).unwrap_or(usize::MAX),
             programs: usize::try_from(programs).unwrap_or(usize::MAX),
+            devices: usize::try_from(devices).unwrap_or(usize::MAX),
         })
     }
 
@@ -153,6 +166,14 @@ impl Store {
                 }
             }
             RuleSubject::Websites { .. } => {}
+            RuleSubject::Device { device_id } => {
+                if !device_exists(&transaction, *device_id)? {
+                    return Ok(CreateOutcome::UnknownDevice);
+                }
+                if device_has_rule(&transaction, *device_id)? {
+                    return Ok(CreateOutcome::DeviceHasRule);
+                }
+            }
         }
         let id = insert_rule(
             &transaction,
@@ -467,6 +488,14 @@ pub(crate) fn move_rules(
     keep: DeviceId,
     other: DeviceId,
 ) -> Result<(), StoreError> {
+    // A device has one rule that blocks all of its internet. The one of `keep` stays, so the
+    // one of `other` would be a second one: it is dropped.
+    if device_has_rule(transaction, keep.0)? {
+        transaction.execute(
+            "DELETE FROM rules WHERE kind = 'device' AND device_id = ?1",
+            [other.0],
+        )?;
+    }
     transaction.execute(
         "UPDATE rules SET device_id = ?1 WHERE device_id = ?2",
         params![keep.0, other.0],
@@ -542,6 +571,13 @@ fn apply_undo(transaction: &Transaction<'_>, action: &UndoAction) -> Result<bool
                     }
                 }
                 RuleSubject::Websites { .. } => {}
+                RuleSubject::Device { device_id } => {
+                    if !device_exists(transaction, *device_id)?
+                        || device_has_rule(transaction, *device_id)?
+                    {
+                        return Ok(false);
+                    }
+                }
             }
             insert_rule(
                 transaction,
@@ -579,6 +615,15 @@ fn exists(connection: &Connection, sql: &str, id: i64) -> Result<bool, StoreErro
         .is_some())
 }
 
+/// Whether the device has a rule that blocks all of its internet.
+fn device_has_rule(connection: &Connection, id: i64) -> Result<bool, StoreError> {
+    exists(
+        connection,
+        "SELECT 1 FROM rules WHERE kind = 'device' AND device_id = ?1",
+        id,
+    )
+}
+
 fn device_exists(connection: &Connection, id: i64) -> Result<bool, StoreError> {
     exists(
         connection,
@@ -606,6 +651,7 @@ fn insert_rule(
         match fields.subject {
             RuleSubject::Program { program } => ("program", Some(program), None, &[]),
             RuleSubject::Websites { names, device_id } => ("websites", None, *device_id, names),
+            RuleSubject::Device { device_id } => ("device", None, Some(*device_id), &[]),
         };
     let (timing, until_ms, days, start, end) = timing_columns(fields.timing);
     transaction.execute(
@@ -780,6 +826,9 @@ fn rule_from_row(row: &RuleRow, names: Vec<String>) -> Result<Rule, StoreError> 
             names,
             device_id: row.device_id,
         },
+        "device" => RuleSubject::Device {
+            device_id: row.device_id.ok_or_else(|| corrupt("no device"))?,
+        },
         _ => return Err(corrupt("unknown kind")),
     };
     let action = match row.action.as_str() {
@@ -909,9 +958,80 @@ mod tests {
             store.rule_counts().unwrap(),
             RuleCounts {
                 total: 1,
-                programs: 1
+                programs: 1,
+                devices: 0
             }
         );
+    }
+
+    fn device(id: i64) -> CreateRuleRequest {
+        CreateRuleRequest {
+            subject: RuleSubject::Device { device_id: id },
+            action: RuleAction::Block,
+            mode: RuleMode::Enforce,
+            timing: RuleTiming::Always,
+        }
+    }
+
+    #[test]
+    fn saves_a_rule_for_a_device_and_gives_a_device_one_rule() {
+        let store = store_with_two_phones();
+        let (rule, change_id) = created(
+            store
+                .create_rule(&device(2), ts(5_000), "Blocked.")
+                .unwrap(),
+        );
+        assert_eq!(rule.subject, RuleSubject::Device { device_id: 2 });
+        assert_eq!(store.rule(rule.id).unwrap(), Some(rule.clone()));
+        let counts = store.rule_counts().unwrap();
+        assert_eq!((counts.total, counts.programs, counts.devices), (1, 0, 1));
+        assert!(store.device_has_rules(DeviceId(2)).unwrap());
+        assert!(!store.device_has_rules(DeviceId(3)).unwrap());
+        assert_eq!(
+            store.create_rule(&device(2), ts(6_000), "Again.").unwrap(),
+            CreateOutcome::DeviceHasRule
+        );
+        assert_eq!(
+            store.create_rule(&device(99), ts(6_000), "Who?").unwrap(),
+            CreateOutcome::UnknownDevice
+        );
+        store.undo_change(change_id, ts(7_000)).unwrap();
+        assert!(store.rule(rule.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn brings_back_a_removed_device_rule_with_its_id() {
+        let store = store_with_two_phones();
+        let (rule, _) = created(store.create_rule(&device(2), ts(1), "Blocked.").unwrap());
+        store.delete_rule(rule.id, ts(2), "Removed.").unwrap();
+        assert!(!store.device_has_rules(DeviceId(2)).unwrap());
+        let newest = store.newest_undoable_change().unwrap().unwrap();
+        assert!(matches!(
+            store.undo_change(newest, ts(3)).unwrap(),
+            UndoOutcome::Undone { .. }
+        ));
+        assert_eq!(store.rule(rule.id).unwrap(), Some(rule));
+    }
+
+    #[test]
+    fn merging_two_devices_keeps_one_device_rule() {
+        let store = store_with_two_phones();
+        created(store.create_rule(&device(1), ts(1), "a").unwrap());
+        created(store.create_rule(&device(2), ts(2), "b").unwrap());
+        store.merge_devices(DeviceId(1), DeviceId(2)).unwrap();
+        let rules = store.list_rules().unwrap();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].subject, RuleSubject::Device { device_id: 1 });
+    }
+
+    #[test]
+    fn merging_moves_the_device_rule_of_the_other_device() {
+        let store = store_with_two_phones();
+        created(store.create_rule(&device(2), ts(1), "b").unwrap());
+        store.merge_devices(DeviceId(1), DeviceId(2)).unwrap();
+        let rules = store.list_rules().unwrap();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].subject, RuleSubject::Device { device_id: 1 });
     }
 
     #[test]
