@@ -107,6 +107,7 @@ describe('RouterSetting', () => {
     ['unreachable', /does not answer right now/],
     ['otherRouter', /not the one you connected/],
     ['notWorking', /could not read the answer/],
+    ['secretUnreadable', /cannot open the password it saved/],
   ] as const)('explains the state %s in plain words', async (state, words) => {
     fake.router = { ...fake.router, connector: 'halny', state }
     renderWithProviders(<RouterSetting />)

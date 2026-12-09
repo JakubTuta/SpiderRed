@@ -14,6 +14,8 @@ export function routerSentence(status: RouterStatus, now: Date = new Date()): st
       return 'The router does not answer right now. SpiderRed tries again every minute, and rests for ten minutes after three tries in a row that failed.'
     case 'wrongPassword':
       return 'The router did not accept the password. SpiderRed stopped asking, so the router does not lock you out. Connect again with the right one.'
+    case 'secretUnreadable':
+      return 'SpiderRed cannot open the password it saved, and the router did not say no. Connect again to save it anew.'
     case 'otherRouter':
       return 'The router here is not the one you connected, so SpiderRed sends nothing to it. It starts again when you are back on your own network.'
     case 'notWorking':

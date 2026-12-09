@@ -102,8 +102,10 @@ impl RouterHandle {
 pub(crate) enum Outcome {
     /// The list of devices.
     Hosts(Vec<RouterHost>),
-    /// The router said no to the password, or the saved password cannot be opened.
+    /// The router said no to the password.
     Refused,
+    /// The saved password cannot be opened. Nothing was sent.
+    SecretUnreadable,
     /// The router at the gateway is not the one that was connected. Nothing was sent.
     OtherRouter,
     /// The router did not answer, or there is no router to ask.
@@ -275,7 +277,7 @@ impl RouterPoller {
                 return Outcome::OtherRouter;
             }
             let Some(password) = open_password(source.as_ref(), &sealed) else {
-                return Outcome::Refused;
+                return Outcome::SecretUnreadable;
             };
             ask(
                 source.as_ref(),
@@ -314,6 +316,12 @@ impl RouterPoller {
             Outcome::OtherRouter => {
                 self.drop_list().await;
                 self.set(RouterState::OtherRouter, None, 0);
+            }
+            // Not the router's doing, so nothing is parked for good: the password may open again.
+            // Asking costs nothing, because nothing is sent to the router.
+            Outcome::SecretUnreadable => {
+                self.drop_list().await;
+                self.set(RouterState::SecretUnreadable, None, 0);
             }
             Outcome::Unreachable | Outcome::NotWorking => {
                 let state = if matches!(outcome, Outcome::NotWorking) {

@@ -3,4 +3,4 @@
 /**
  * How the router connector is doing (ADR-035).
  */
-export type RouterState = "notConnected" | "working" | "unreachable" | "wrongPassword" | "otherRouter" | "notWorking" | "needsService";
+export type RouterState = "notConnected" | "working" | "unreachable" | "wrongPassword" | "otherRouter" | "notWorking" | "secretUnreadable" | "needsService";

@@ -204,7 +204,7 @@ async fn status(state: &AppState, caller: &Caller) -> Result<RouterStatus, ApiEr
     // A router that works has its password. Its answer then holds nothing that could be it.
     let wants_login = matches!(
         current,
-        RouterState::NotConnected | RouterState::WrongPassword
+        RouterState::NotConnected | RouterState::WrongPassword | RouterState::SecretUnreadable
     );
     Ok(RouterStatus {
         maker,

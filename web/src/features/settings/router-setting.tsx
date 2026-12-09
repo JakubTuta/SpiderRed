@@ -109,7 +109,10 @@ function NotConnectedNote({ status }: { status: RouterStatus }) {
 
 function ConnectDialog({ status }: { status: RouterStatus }) {
   const [open, setOpen] = useState(false)
-  const label = status.state === 'wrongPassword' ? 'Connect again…' : 'Connect…'
+  const label =
+    status.state === 'wrongPassword' || status.state === 'secretUnreadable'
+      ? 'Connect again…'
+      : 'Connect…'
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>

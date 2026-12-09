@@ -398,6 +398,40 @@ async fn sends_nothing_when_there_is_no_gateway() {
 }
 
 #[tokio::test]
+async fn says_the_saved_password_cannot_be_opened_and_does_not_blame_the_router() {
+    let mut home = home().await;
+    connect(&home, PASSWORD).await;
+    let connection = home.h.store.router_connection().unwrap().unwrap();
+    // Windows cannot open the sealed password, for example after the service account changed.
+    home.h
+        .store
+        .save_router_connection(
+            connection.connector,
+            connection.router_mac,
+            &connection.user,
+            b"not what Windows sealed",
+            connection.created,
+        )
+        .unwrap();
+    let asked = requests_to_the_router(&home);
+
+    home.h.app.read_router_now().await;
+    home.h.app.read_router_now().await;
+
+    assert_eq!(state_of(&home).await, "secretUnreadable");
+    assert_eq!(requests_to_the_router(&home), asked, "nothing was sent");
+    assert!(
+        !home.h.store.router_connection().unwrap().unwrap().refused,
+        "the router never said no, so nothing is parked for good"
+    );
+
+    // Connecting again seals the password anew and reading goes on.
+    let (status, body) = connect(&home, PASSWORD).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(state_of(&home).await, "working");
+}
+
+#[tokio::test]
 async fn stops_asking_for_good_when_the_router_refuses_even_after_a_restart() {
     let mut home = home().await;
     connect(&home, PASSWORD).await;

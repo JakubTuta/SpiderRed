@@ -1557,6 +1557,9 @@ pub enum RouterState {
     OtherRouter,
     /// The router answered with something SpiderRed cannot read.
     NotWorking,
+    /// Windows cannot open the password that was saved, so nothing is asked. The router has not
+    /// said no. Connecting again saves the password anew.
+    SecretUnreadable,
     /// Connecting a router needs the background helper.
     NeedsService,
 }
