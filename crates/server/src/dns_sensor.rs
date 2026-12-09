@@ -876,7 +876,8 @@ async fn relay_udp(
     let mut packet = query.to_vec();
     set_id(&mut packet, id);
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.ok()?;
-    let mut buffer = vec![0_u8; ANSWER_BYTES];
+    // Room for the biggest answer, not filled with zeros first: most answers are small.
+    let mut buffer: Vec<u8> = Vec::with_capacity(ANSWER_BYTES);
 
     let deadline = Instant::now() + shared.lookup_budget;
     let mut asked = 0_usize;
@@ -904,7 +905,8 @@ async fn relay_udp(
         } else {
             deadline
         };
-        match timeout_at(wake, socket.recv_from(&mut buffer)).await {
+        buffer.clear();
+        match timeout_at(wake, socket.recv_buf_from(&mut buffer)).await {
             Err(_) if Instant::now() >= deadline => break,
             Err(_) => {}
             Ok(Err(_)) => {
@@ -915,8 +917,8 @@ async fn relay_udp(
                 // That name server is not there: do not wait for it.
                 ask_next_at = Instant::now();
             }
-            Ok(Ok((length, from))) => {
-                let reply = &mut buffer[..length];
+            Ok(Ok((_, from))) => {
+                let reply = &mut buffer[..];
                 let Some(header) = parse_header(reply) else {
                     continue;
                 };
@@ -997,7 +999,10 @@ async fn self_test(target: SocketAddr, wait: Duration) -> Option<u8> {
         if from != target {
             continue;
         }
-        let header = parse_header(&buffer[..length])?;
+        // Something that is no message is not the answer. Keep waiting for it.
+        let Some(header) = parse_header(&buffer[..length]) else {
+            continue;
+        };
         if header.is_response && header.id == id {
             return Some(header.rcode);
         }
@@ -1063,5 +1068,30 @@ fn empty_network() -> RawNetwork {
         gateways: Vec::new(),
         dns_servers: Vec::new(),
         ipv6_prefixes: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stand-in for the sensor: it answers the first question with a packet that is no message
+    /// at all, and then properly.
+    #[tokio::test]
+    async fn waits_for_the_real_answer_after_a_packet_it_cannot_read() {
+        let fake = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let target = fake.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut buffer = [0_u8; 512];
+            let (length, from) = fake.recv_from(&mut buffer).await.unwrap();
+            let mut reply = buffer[..length].to_vec();
+            reply[2] |= 0x80; // "this is an answer"
+            fake.send_to(&[1, 2, 3], from).await.unwrap();
+            fake.send_to(&reply, from).await.unwrap();
+        });
+
+        let code = self_test(target, Duration::from_secs(2)).await;
+
+        assert_eq!(code, Some(0));
     }
 }

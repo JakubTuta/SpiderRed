@@ -4,8 +4,11 @@
 //! A person who blocks the wrong thing here would lose their internet, their updates or their
 //! antivirus without understanding why. These lists are short and fixed on purpose.
 
+use std::sync::LazyLock;
+
 use crate::api::ServiceCategory;
 use crate::directory;
+use crate::filter::NameSet;
 use crate::net_source::{PROTECTED_PROGRAM, SYSTEM_PROGRAM, UNKNOWN_PROGRAM};
 
 /// `name<TAB>nothing`: one website name per line, with `#` comment lines.
@@ -154,12 +157,10 @@ pub fn is_never_blocked(name: &str) -> bool {
     if !name.contains('.') || reverse_lookup || name == crate::dns_sensor::SELF_TEST_NAME {
         return true;
     }
-    NEVER_BLOCK_DATA
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .any(|known| name == known || name.ends_with(&format!(".{known}")))
+    NEVER_BLOCKED.covers(&name)
 }
+
+static NEVER_BLOCKED: LazyLock<NameSet> = LazyLock::new(|| NameSet::from_data(NEVER_BLOCK_DATA));
 
 #[cfg(test)]
 mod tests {

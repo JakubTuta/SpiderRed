@@ -12,6 +12,7 @@ use jiff::Timestamp;
 
 use crate::api::{Device, DeviceRef, DnsCoverage, DnsSensorChecks};
 use crate::discovery::in_own_subnet;
+use crate::filter::NameSet;
 use crate::model::{DeviceId, IpScope, ip_scope};
 use crate::net_source::{HostFacts, RawNetwork};
 
@@ -145,19 +146,10 @@ pub fn countable_name(raw: &str) -> Option<String> {
 /// Whether `name` is (a part of) a public name server that offers encrypted lookups. A device
 /// that looks one up may send its lookups around the sensor.
 pub fn is_encrypted_dns_name(name: &str) -> bool {
-    let name = name.trim_end_matches('.').to_ascii_lowercase();
-    ENCRYPTED_DNS_NAMES
-        .iter()
-        .any(|known| name == *known || name.ends_with(&format!(".{known}")))
+    ENCRYPTED_DNS.covers(name)
 }
 
-static ENCRYPTED_DNS_NAMES: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
-    ENCRYPTED_DNS_DATA
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect()
-});
+static ENCRYPTED_DNS: LazyLock<NameSet> = LazyLock::new(|| NameSet::from_data(ENCRYPTED_DNS_DATA));
 
 /// One pair of device and name, and how often it was asked in the minute.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -675,16 +667,20 @@ mod tests {
     #[test]
     fn keeps_the_encrypted_name_list_in_good_form() {
         let mut seen = std::collections::HashSet::new();
-        for name in ENCRYPTED_DNS_NAMES.iter() {
+        let names = ENCRYPTED_DNS_DATA
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'));
+        for name in names {
             assert!(name.contains('.'), "{name} has no dot");
-            assert_eq!(*name, name.to_ascii_lowercase(), "{name} is not lower case");
+            assert_eq!(name, name.to_ascii_lowercase(), "{name} is not lower case");
             assert!(!name.ends_with('.'), "{name} ends with a dot");
             assert!(
                 name.chars()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-')),
                 "{name} has a strange character"
             );
-            assert!(seen.insert(*name), "{name} is listed twice");
+            assert!(seen.insert(name), "{name} is listed twice");
         }
         assert!(!seen.is_empty());
     }

@@ -151,6 +151,17 @@ impl NameSet {
         Self::with_exact(names, std::iter::empty::<&str>())
     }
 
+    /// A set from the lines of a bundled data file: one name a line, with `#` comment lines and
+    /// empty lines left out.
+    pub(crate) fn from_data(data: &str) -> Self {
+        Self::new(
+            data.lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty() && !line.starts_with('#')),
+        )
+        .unwrap_or_default()
+    }
+
     /// Builds a set of suffixes and exact names. An exact name covers itself only: that is what
     /// a line of a hosts file means.
     pub fn with_exact<I, S, J, T>(suffixes: I, exact: J) -> Result<Self, NameSetTooBig>

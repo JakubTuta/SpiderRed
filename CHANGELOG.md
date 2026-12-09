@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- The home name server's own check no longer counts one unreadable packet as a failed check, which could make it restart itself for nothing.
 - The usual login of a router (user name and factory password) is now shown only to a Windows administrator, who is the only person who can connect a router. Before, any user of this PC could read it.
 - A request body that is too big for a route now gets the answer "too big" (413) instead of "not valid JSON" (400).
 - The weekly summary says "about the same as the week before" when the week did not change. Before, it said "about 0% more".
