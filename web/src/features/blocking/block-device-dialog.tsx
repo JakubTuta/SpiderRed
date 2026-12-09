@@ -20,9 +20,10 @@ import { useLookupSensor } from '@/features/lookups/use-lookups'
 import { plural } from '@/lib/format'
 
 import { ReadOnlyNote } from './read-only-note'
+import { RuleDone } from './rule-done'
 import { DEFAULT_DRAFT, draftToTiming, type TimingDraft } from './timing-draft'
 import { TimingFields } from './timing-fields'
-import { useBlocking, useCreateRule, useDevicePreview, useUndoChange } from './use-blocking'
+import { useBlocking, useCreateRule, useDevicePreview } from './use-blocking'
 
 /** What a device asked for last week, in a sentence. */
 export function devicePreviewSentence(preview: RulePreview, name: string): string {
@@ -73,11 +74,13 @@ function DeviceForm({ device, onClose }: { device: Device; onClose: () => void }
   const sensor = useLookupSensor()
   const preview = useDevicePreview(device.id, true)
   const create = useCreateRule()
-  const undo = useUndoChange()
   const [watchFirst, setWatchFirst] = useState(false)
   const [draft, setDraft] = useState<TimingDraft>(DEFAULT_DRAFT)
   const [mistake, setMistake] = useState<string | null>(null)
-  const [done, setDone] = useState<'blocked' | 'watching' | null>(null)
+  const [done, setDone] = useState<{
+    kind: 'blocked' | 'watching'
+    changeId: number | null
+  } | null>(null)
 
   const canChange = status.data?.canChange === true && status.data.state !== 'needsService'
   const nameServerOff = sensor.isSuccess && sensor.data.state === 'off'
@@ -99,50 +102,25 @@ function DeviceForm({ device, onClose }: { device: Device; onClose: () => void }
         timing: timing.timing,
       },
       {
-        onSuccess: () => {
-          setDone(watchFirst ? 'watching' : 'blocked')
+        onSuccess: ({ changeId }) => {
+          setDone({ kind: watchFirst ? 'watching' : 'blocked', changeId })
         },
       },
     )
   }
 
   if (done !== null) {
-    const undone = undo.isSuccess
     return (
-      <>
-        <DialogHeader>
-          <DialogTitle>{undone ? 'Undone' : 'Done'}</DialogTitle>
-          <DialogDescription>
-            {undone
-              ? 'The rule is gone again.'
-              : done === 'blocked'
-                ? `${device.name} cannot open websites through this PC now. You can change or remove the rule on the Blocking page.`
-                : `SpiderRed now watches ${device.name}. Nothing is blocked yet. Switch the rule to blocking on the Blocking page when you are sure.`}
-          </DialogDescription>
-        </DialogHeader>
-        {undo.isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {undo.error.message}
-          </p>
-        ) : null}
-        <DialogFooter>
-          {undone ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={undo.isPending || status.data?.lastChangeId == null}
-              onClick={() => {
-                if (status.data?.lastChangeId != null) undo.mutate(status.data.lastChangeId)
-              }}
-            >
-              Undo
-            </Button>
-          )}
-          <Button type="button" onClick={onClose}>
-            Close
-          </Button>
-        </DialogFooter>
-      </>
+      <RuleDone
+        message={
+          done.kind === 'blocked'
+            ? `${device.name} cannot open websites through this PC now. You can change or remove the rule on the Blocking page.`
+            : `SpiderRed now watches ${device.name}. Nothing is blocked yet. Switch the rule to blocking on the Blocking page when you are sure.`
+        }
+        undoneMessage="The rule is gone again."
+        changeId={done.changeId}
+        onClose={onClose}
+      />
     )
   }
 

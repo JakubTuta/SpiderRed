@@ -13,6 +13,7 @@ import {
   updateBlocking,
   updateRule,
 } from '@/api/client'
+import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { CreateRuleRequest } from '@/api/generated/CreateRuleRequest'
 import type { PauseChoice } from '@/api/generated/PauseChoice'
 import type { UpdateRuleRequest } from '@/api/generated/UpdateRuleRequest'
@@ -81,12 +82,19 @@ export function usePauseBlocking() {
   })
 }
 
-/** Makes a rule. */
+/**
+ * Makes a rule. Gives the rule and the id of the change that made it, which Undo needs: it is
+ * read right after the make, while that change is still the newest.
+ */
 export function useCreateRule() {
-  const refresh = useRefreshBlocking()
+  const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (rule: CreateRuleRequest) => createRule(rule),
-    onSuccess: refresh,
+    mutationFn: async (request: CreateRuleRequest) => {
+      const rule = await createRule(request)
+      await queryClient.invalidateQueries({ queryKey: queryKeys.blocking })
+      const status = queryClient.getQueryData<BlockingStatus>(blockingKeys.status)
+      return { rule, changeId: status?.lastChangeId ?? null }
+    },
   })
 }
 

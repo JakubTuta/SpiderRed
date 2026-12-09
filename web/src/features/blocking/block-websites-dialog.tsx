@@ -22,9 +22,10 @@ import { useLookupSensor } from '@/features/lookups/use-lookups'
 import { plural } from '@/lib/format'
 
 import { ReadOnlyNote } from './read-only-note'
+import { RuleDone } from './rule-done'
 import { DEFAULT_DRAFT, draftToTiming, type TimingDraft } from './timing-draft'
 import { TimingFields } from './timing-fields'
-import { useBlocking, useCreateRule, useUndoChange, useWebsitesPreview } from './use-blocking'
+import { useBlocking, useCreateRule, useWebsitesPreview } from './use-blocking'
 
 /** The device a rule is for. */
 export interface DeviceChoice {
@@ -98,7 +99,6 @@ function WebsitesForm({
   const status = useBlocking()
   const sensor = useLookupSensor()
   const create = useCreateRule()
-  const undo = useUndoChange()
   const [text, setText] = useState(names.join(', '))
   // The last week is looked at when the names are set, not after every key.
   const [checked, setChecked] = useState(names)
@@ -107,7 +107,10 @@ function WebsitesForm({
   const [watchFirst, setWatchFirst] = useState(false)
   const [draft, setDraft] = useState<TimingDraft>(DEFAULT_DRAFT)
   const [mistake, setMistake] = useState<string | null>(null)
-  const [done, setDone] = useState<'blocked' | 'watching' | 'allowed' | null>(null)
+  const [done, setDone] = useState<{
+    kind: 'blocked' | 'watching' | 'allowed'
+    changeId: number | null
+  } | null>(null)
 
   const deviceId = forDevice && device !== null ? device.id : null
   const preview = useWebsitesPreview(checked, deviceId, action === 'block' && checked.length > 0)
@@ -138,52 +141,30 @@ function WebsitesForm({
         timing: timing.timing,
       },
       {
-        onSuccess: () => {
-          setDone(action === 'allow' ? 'allowed' : watching ? 'watching' : 'blocked')
+        onSuccess: ({ changeId }) => {
+          setDone({
+            kind: action === 'allow' ? 'allowed' : watching ? 'watching' : 'blocked',
+            changeId,
+          })
         },
       },
     )
   }
 
   if (done !== null) {
-    const undone = undo.isSuccess
     return (
-      <>
-        <DialogHeader>
-          <DialogTitle>{undone ? 'Undone' : 'Done'}</DialogTitle>
-          <DialogDescription>
-            {undone
-              ? 'The rule is gone again.'
-              : done === 'blocked'
-                ? `These websites are blocked for ${who}. You can change or remove the rule on the Blocking page.`
-                : done === 'allowed'
-                  ? `These websites are always allowed for ${who}, even when a rule or a list would block them.`
-                  : `SpiderRed now watches these websites for ${who}. Nothing is blocked yet. Switch the rule to blocking on the Blocking page when you are sure.`}
-          </DialogDescription>
-        </DialogHeader>
-        {undo.isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {undo.error.message}
-          </p>
-        ) : null}
-        <DialogFooter>
-          {undone ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={undo.isPending || status.data?.lastChangeId == null}
-              onClick={() => {
-                if (status.data?.lastChangeId != null) undo.mutate(status.data.lastChangeId)
-              }}
-            >
-              Undo
-            </Button>
-          )}
-          <Button type="button" onClick={onClose}>
-            Close
-          </Button>
-        </DialogFooter>
-      </>
+      <RuleDone
+        message={
+          done.kind === 'blocked'
+            ? `These websites are blocked for ${who}. You can change or remove the rule on the Blocking page.`
+            : done.kind === 'allowed'
+              ? `These websites are always allowed for ${who}, even when a rule or a list would block them.`
+              : `SpiderRed now watches these websites for ${who}. Nothing is blocked yet. Switch the rule to blocking on the Blocking page when you are sure.`
+        }
+        undoneMessage="The rule is gone again."
+        changeId={done.changeId}
+        onClose={onClose}
+      />
     )
   }
 

@@ -18,9 +18,10 @@ import { Switch } from '@/components/ui/switch'
 import { formatBytes, plural } from '@/lib/format'
 
 import { ReadOnlyNote } from './read-only-note'
+import { RuleDone } from './rule-done'
 import { DEFAULT_DRAFT, draftToTiming, type TimingDraft } from './timing-draft'
 import { TimingFields } from './timing-fields'
-import { useBlocking, useCreateRule, useProgramPreview, useUndoChange } from './use-blocking'
+import { useBlocking, useCreateRule, useProgramPreview } from './use-blocking'
 
 /** What a program did last week, in a sentence. */
 export function previewSentence(preview: RulePreview): string {
@@ -69,11 +70,13 @@ function BlockForm({
   const status = useBlocking()
   const preview = useProgramPreview(program, true)
   const create = useCreateRule()
-  const undo = useUndoChange()
   const [watchFirst, setWatchFirst] = useState(false)
   const [draft, setDraft] = useState<TimingDraft>(DEFAULT_DRAFT)
   const [mistake, setMistake] = useState<string | null>(null)
-  const [done, setDone] = useState<'blocked' | 'watching' | null>(null)
+  const [done, setDone] = useState<{
+    kind: 'blocked' | 'watching'
+    changeId: number | null
+  } | null>(null)
 
   const refused = preview.error instanceof ApiError && preview.error.type === PROBLEM.protected
   const canChange = status.data?.canChange === true && status.data.state !== 'needsService'
@@ -94,50 +97,25 @@ function BlockForm({
         timing: timing.timing,
       },
       {
-        onSuccess: () => {
-          setDone(watchFirst ? 'watching' : 'blocked')
+        onSuccess: ({ changeId }) => {
+          setDone({ kind: watchFirst ? 'watching' : 'blocked', changeId })
         },
       },
     )
   }
 
   if (done !== null) {
-    const undone = undo.isSuccess
     return (
-      <>
-        <DialogHeader>
-          <DialogTitle>{undone ? 'Undone' : 'Done'}</DialogTitle>
-          <DialogDescription>
-            {undone
-              ? `The rule for ${title} is gone again.`
-              : done === 'blocked'
-                ? `${title} is blocked on this PC. You can change or remove the rule on the Blocking page.`
-                : `SpiderRed now watches ${title}. Nothing is blocked yet. Switch the rule to blocking on the Blocking page when you are sure.`}
-          </DialogDescription>
-        </DialogHeader>
-        {undo.isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {undo.error.message}
-          </p>
-        ) : null}
-        <DialogFooter>
-          {undone ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={undo.isPending || status.data?.lastChangeId == null}
-              onClick={() => {
-                if (status.data?.lastChangeId != null) undo.mutate(status.data.lastChangeId)
-              }}
-            >
-              Undo
-            </Button>
-          )}
-          <Button type="button" onClick={onClose}>
-            Close
-          </Button>
-        </DialogFooter>
-      </>
+      <RuleDone
+        message={
+          done.kind === 'blocked'
+            ? `${title} is blocked on this PC. You can change or remove the rule on the Blocking page.`
+            : `SpiderRed now watches ${title}. Nothing is blocked yet. Switch the rule to blocking on the Blocking page when you are sure.`
+        }
+        undoneMessage={`The rule for ${title} is gone again.`}
+        changeId={done.changeId}
+        onClose={onClose}
+      />
     )
   }
 

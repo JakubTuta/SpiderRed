@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -11,9 +11,9 @@ import { BlockProgramDialog } from './block-program-dialog'
 
 async function open() {
   const user = userEvent.setup()
-  renderWithProviders(<BlockProgramDialog program="vivaldi" title="Vivaldi" />)
+  const { client } = renderWithProviders(<BlockProgramDialog program="vivaldi" title="Vivaldi" />)
   await user.click(await screen.findByRole('button', { name: 'Block Vivaldi' }))
-  return { user, dialog: await screen.findByRole('dialog', { name: 'Block Vivaldi?' }) }
+  return { user, client, dialog: await screen.findByRole('dialog', { name: 'Block Vivaldi?' }) }
 }
 
 describe('BlockProgramDialog', () => {
@@ -53,6 +53,29 @@ describe('BlockProgramDialog', () => {
       await within(dialog).findByText('The rule for Vivaldi is gone again.'),
     ).toBeInTheDocument()
     expect(fake.rules.rules).toHaveLength(0)
+  })
+
+  it('undoes the change it made, not whatever change is newest when Undo is pressed', async () => {
+    const asked: number[] = []
+    server.use(
+      http.post(api('/api/v1/changes/:id/undo'), ({ params }) => {
+        asked.push(Number(params.id))
+        return problem(422, 'This change cannot be undone.', 'urn:spiderred:problem:cannot-undo')
+      }),
+    )
+    const { user, client, dialog } = await open()
+    await within(dialog).findByText(/In the last week/)
+    const mine = fake.rules.nextChangeId
+
+    await user.click(within(dialog).getByRole('button', { name: 'Block it' }))
+    await within(dialog).findByText(/Vivaldi is blocked on this PC/)
+    // Somebody changes another rule: the newest change is not ours any more.
+    fake.blocking = { ...fake.blocking, lastChangeId: mine + 5 }
+    await act(() => client.invalidateQueries())
+    await user.click(within(dialog).getByRole('button', { name: 'Undo' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('cannot be undone')
+    expect(asked).toEqual([mine])
   })
 
   it('adds a rule that only watches when asked to watch first', async () => {
