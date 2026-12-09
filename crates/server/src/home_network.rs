@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use jiff::Timestamp;
 use spiderred_core::discovery::{HomeCheck, check_home};
+use spiderred_core::host::Host;
 use spiderred_core::model::MacAddress;
-use spiderred_core::net_source::{NetSource, RawNetwork};
+use spiderred_core::net_source::{LanProbe, NetReader, RawNetwork};
 use spiderred_store::{Store, StoreError};
 use tokio::sync::Notify;
 
@@ -24,16 +25,18 @@ pub(crate) enum Accepted {
 
 /// Shared by the sweeper, which asks, and the route, which answers for the person.
 pub(crate) struct HomeNetwork {
-    source: Arc<dyn NetSource>,
+    reader: Arc<dyn NetReader>,
+    probe: Arc<dyn LanProbe>,
     store: Arc<Store>,
     /// Wakes the sweeper after the person accepted a network.
     pub(crate) accepted: Notify,
 }
 
 impl HomeNetwork {
-    pub(crate) fn new(source: Arc<dyn NetSource>, store: Arc<Store>) -> Self {
+    pub(crate) fn new(host: &Host, store: Arc<Store>) -> Self {
         Self {
-            source,
+            reader: Arc::clone(&host.reader),
+            probe: Arc::clone(&host.probe),
             store,
             accepted: Notify::new(),
         }
@@ -62,8 +65,8 @@ impl HomeNetwork {
 
     /// Makes the network this PC is on the home network.
     pub(crate) async fn accept(&self) -> Result<Accepted, StoreError> {
-        let source = Arc::clone(&self.source);
-        let net = tokio::task::spawn_blocking(move || source.network().ok().flatten())
+        let reader = Arc::clone(&self.reader);
+        let net = tokio::task::spawn_blocking(move || reader.network().ok().flatten())
             .await
             .unwrap_or(None);
         let Some(net) = net else {
@@ -88,8 +91,8 @@ impl HomeNetwork {
     /// does not answer.
     async fn router_mac(&self, net: &RawNetwork) -> Option<MacAddress> {
         let gateway = net.gateway_v4()?;
-        let source = Arc::clone(&self.source);
-        tokio::task::spawn_blocking(move || source.arp_probe(gateway).ok().flatten())
+        let probe = Arc::clone(&self.probe);
+        tokio::task::spawn_blocking(move || probe.arp_probe(gateway).ok().flatten())
             .await
             .unwrap_or(None)
     }

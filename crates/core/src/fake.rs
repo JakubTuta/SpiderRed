@@ -1,16 +1,19 @@
-//! A scriptable in-memory [`NetSource`] for tests.
+//! A scriptable in-memory source of everything the backend reads from Windows, for tests.
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, UdpSocket};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
+use crate::api::BackendMode;
 use crate::etw::dns_client::DnsAnswer;
+use crate::host::Host;
 use crate::https_fetch::{FetchError, HttpsFetch, HttpsUrl};
 use crate::model::MacAddress;
 use crate::net_source::{
-    CallerRights, DnsListener, HostFacts, NetSource, NetSourceError, ProgramBlockOutcome,
-    ProgramBlockReport, ProgramBlockStatus, ProgramBytes, ProgramFile, ProgramPath, RawConnection,
-    RawNeighbor, RawNetwork, TcpLimits, TrafficReading, UdpQuery, UdpReply,
+    CallerCheck, CallerRights, DnsHost, DnsListener, HostFacts, LanProbe, NetReader,
+    NetSourceError, ProgramBlockOutcome, ProgramBlockReport, ProgramBlockStatus, ProgramBlocker,
+    ProgramBytes, ProgramFile, ProgramPath, RawConnection, RawNeighbor, RawNetwork, SecretBox,
+    TcpLimits, TrafficReading, UdpQuery, UdpReply,
 };
 
 /// Answers a UDP query the way the network would.
@@ -55,6 +58,15 @@ pub struct FakeNetSource {
 }
 
 impl FakeNetSource {
+    /// The host a backend of `mode` has, built from this source. Starts with no downloads.
+    #[must_use]
+    pub fn host(source: &Arc<Self>, mode: BackendMode) -> Host {
+        match mode {
+            BackendMode::Service => Host::service(Arc::clone(source)),
+            BackendMode::InProcess => Host::in_process(Arc::clone(source)),
+        }
+    }
+
     /// An empty source: offline, no neighbors, no connections.
     pub fn new() -> Self {
         Self::default()
@@ -74,20 +86,20 @@ impl FakeNetSource {
         self.state().neighbors = neighbors;
     }
 
-    /// Sets what the next [`NetSource::program_traffic`] call reports. `None` (the start state)
+    /// Sets what the next [`NetReader::program_traffic`] call reports. `None` (the start state)
     /// means traffic cannot be measured. The bytes are reported once, then the next call
     /// reports nothing, like a real counter that is read and reset.
     pub fn set_program_traffic(&self, traffic: Option<Vec<ProgramBytes>>) {
         self.state().traffic = traffic;
     }
 
-    /// Sets the lookups the next [`NetSource::dns_answers`] call reports. Like a real source
+    /// Sets the lookups the next [`NetReader::dns_answers`] call reports. Like a real source
     /// they are reported once, and the call after that reports nothing.
     pub fn set_dns_answers(&self, answers: Vec<DnsAnswer>) {
         self.state().dns_answers = answers;
     }
 
-    /// Sets the files the next [`NetSource::program_files`] call reports. Like a real source
+    /// Sets the files the next [`NetReader::program_files`] call reports. Like a real source
     /// they are reported once, and the call after that reports nothing.
     pub fn set_program_files(&self, files: Vec<ProgramFile>) {
         self.state().program_files = files;
@@ -140,58 +152,58 @@ impl FakeNetSource {
         self.state().tcp_sent.clone()
     }
 
-    /// Makes [`NetSource::open_dns_listener`] fail with this Windows error code, or work again
+    /// Makes [`DnsHost::open_dns_listener`] fail with this Windows error code, or work again
     /// with `None`. 10048 is "address in use".
     pub fn set_dns_listener_error(&self, code: Option<u32>) {
         self.state().dns_listener_error = code;
     }
 
-    /// The addresses [`NetSource::open_dns_listener`] was asked to open, oldest first. The fake
+    /// The addresses [`DnsHost::open_dns_listener`] was asked to open, oldest first. The fake
     /// opens the two ports on `127.0.0.1` with a free port instead.
     pub fn dns_listener_requests(&self) -> Vec<Ipv4Addr> {
         self.state().dns_listener_requests.clone()
     }
 
-    /// Where the fake opened the UDP port of each [`NetSource::open_dns_listener`] call, oldest
+    /// Where the fake opened the UDP port of each [`DnsHost::open_dns_listener`] call, oldest
     /// first. Tests send their lookups there.
     pub fn dns_listener_addrs(&self) -> Vec<std::net::SocketAddr> {
         self.state().dns_listener_addrs.clone()
     }
 
-    /// Makes [`NetSource::set_dns_firewall`] fail (or work again).
+    /// Makes [`DnsHost::set_dns_firewall`] fail (or work again).
     pub fn set_dns_firewall_failing(&self, failing: bool) {
         self.state().firewall_failing = failing;
     }
 
-    /// Every [`NetSource::set_dns_firewall`] call that worked, oldest first: `true` is open.
+    /// Every [`DnsHost::set_dns_firewall`] call that worked, oldest first: `true` is open.
     pub fn firewall_calls(&self) -> Vec<bool> {
         self.state().firewall_calls.clone()
     }
 
-    /// Sets what [`NetSource::host_facts`] reports.
+    /// Sets what [`DnsHost::host_facts`] reports.
     pub fn set_host_facts(&self, facts: HostFacts) {
         self.state().host_facts = facts;
     }
 
-    /// Sets what [`NetSource::caller_rights`] reports. Without a call to this, every caller is
+    /// Sets what [`CallerCheck::caller_rights`] reports. Without a call to this, every caller is
     /// an administrator, so tests of other features do not have to care.
     pub fn set_caller_rights(&self, rights: CallerRights) {
         self.state().caller_rights = Some(rights);
     }
 
-    /// Sets the files the next [`NetSource::program_paths`] call reports. Like a real source
+    /// Sets the files the next [`ProgramBlocker::program_paths`] call reports. Like a real source
     /// they are reported once, and the call after that reports nothing.
     pub fn set_program_paths(&self, paths: Vec<ProgramPath>) {
         self.state().program_paths = paths;
     }
 
-    /// Every [`NetSource::set_program_blocks`] call that worked, oldest first, with the paths it
+    /// Every [`ProgramBlocker::set_program_blocks`] call that worked, oldest first, with the paths it
     /// asked for.
     pub fn program_block_calls(&self) -> Vec<Vec<String>> {
         self.state().block_calls.clone()
     }
 
-    /// The paths of the last [`NetSource::set_program_blocks`] call that worked: what is blocked
+    /// The paths of the last [`ProgramBlocker::set_program_blocks`] call that worked: what is blocked
     /// now.
     pub fn blocked_paths(&self) -> Vec<String> {
         self.state().block_calls.last().cloned().unwrap_or_default()
@@ -202,7 +214,7 @@ impl FakeNetSource {
         self.state().block_statuses.insert(path.to_owned(), status);
     }
 
-    /// Makes [`NetSource::set_program_blocks`] fail as a whole (or work again).
+    /// Makes [`ProgramBlocker::set_program_blocks`] fail as a whole (or work again).
     pub fn set_program_blocks_failing(&self, failing: bool) {
         self.state().blocks_failing = failing;
     }
@@ -221,7 +233,7 @@ impl FakeNetSource {
     }
 }
 
-impl NetSource for FakeNetSource {
+impl NetReader for FakeNetSource {
     fn network(&self) -> Result<Option<RawNetwork>, NetSourceError> {
         let state = self.state();
         Self::check(&state)?;
@@ -262,7 +274,9 @@ impl NetSource for FakeNetSource {
         Self::check(&state)?;
         Ok(state.connections.clone())
     }
+}
 
+impl LanProbe for FakeNetSource {
     fn arp_probe(&self, target: Ipv4Addr) -> Result<Option<MacAddress>, NetSourceError> {
         let mut state = self.state();
         Self::check(&state)?;
@@ -312,7 +326,9 @@ impl NetSource for FakeNetSource {
         }
         Ok(answer)
     }
+}
 
+impl DnsHost for FakeNetSource {
     fn open_dns_listener(&self, address: Ipv4Addr) -> Result<DnsListener, NetSourceError> {
         let mut state = self.state();
         Self::check(&state)?;
@@ -358,7 +374,9 @@ impl NetSource for FakeNetSource {
         Self::check(&state)?;
         Ok(state.host_facts)
     }
+}
 
+impl CallerCheck for FakeNetSource {
     fn caller_rights(
         &self,
         _client: SocketAddr,
@@ -368,7 +386,9 @@ impl NetSource for FakeNetSource {
         Self::check(&state)?;
         Ok(state.caller_rights.unwrap_or(CallerRights::Administrator))
     }
+}
 
+impl SecretBox for FakeNetSource {
     fn protect_secret(&self, plain: &[u8]) -> Result<Vec<u8>, NetSourceError> {
         Self::check(&self.state())?;
         // Not secure, and not meant to be: it only has to be reversible and not look like the
@@ -387,7 +407,9 @@ impl NetSource for FakeNetSource {
             })?;
         Ok(body.iter().rev().copied().collect())
     }
+}
 
+impl ProgramBlocker for FakeNetSource {
     fn program_paths(&self) -> Result<Vec<ProgramPath>, NetSourceError> {
         let mut state = self.state();
         Self::check(&state)?;

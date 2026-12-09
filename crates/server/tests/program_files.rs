@@ -17,6 +17,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use spiderred_core::api::AdapterKind;
 use spiderred_core::fake::FakeNetSource;
+use spiderred_core::host::Host;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{ProcessLabel, ProgramBytes, ProgramFile, RawNetwork};
 use spiderred_core::program_files::ProgramFileRow;
@@ -95,7 +96,7 @@ async fn harness_on(store: Arc<Store>) -> Harness {
     let app = App::new(
         ADDR.parse().unwrap(),
         config,
-        Arc::clone(&source) as _,
+        Host::in_process(Arc::clone(&source)),
         Arc::clone(&store),
         CancellationToken::new(),
     )

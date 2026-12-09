@@ -13,7 +13,7 @@ use spiderred_core::discovery::allowed_tcp_target;
 use spiderred_core::home_traffic::{Counters, Rate, moved};
 use spiderred_core::lan::http;
 use spiderred_core::lan::upnp::{Counter, WanEndpoint, counter_request, parse_counter};
-use spiderred_core::net_source::{NetSource, NetSourceError, TcpLimits};
+use spiderred_core::net_source::{LanProbe, NetReader, NetSourceError, TcpLimits};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
@@ -33,7 +33,8 @@ const MAX_ANSWER_BYTES: usize = 16 * 1024;
 
 /// Reads the router's counters on a timer.
 pub(crate) struct HomeTrafficPoller {
-    source: Arc<dyn NetSource>,
+    reader: Arc<dyn NetReader>,
+    probe: Arc<dyn LanProbe>,
     settings: watch::Receiver<Settings>,
     endpoint: watch::Receiver<Option<WanEndpoint>>,
     updates: mpsc::Sender<DiscoveryUpdate>,
@@ -51,14 +52,16 @@ pub(crate) struct HomeTrafficPoller {
 
 impl HomeTrafficPoller {
     pub(crate) fn new(
-        source: Arc<dyn NetSource>,
+        reader: Arc<dyn NetReader>,
+        probe: Arc<dyn LanProbe>,
         settings: watch::Receiver<Settings>,
         endpoint: watch::Receiver<Option<WanEndpoint>>,
         updates: mpsc::Sender<DiscoveryUpdate>,
         config: &ServerConfig,
     ) -> Self {
         Self {
-            source,
+            reader,
+            probe,
             settings,
             endpoint,
             updates,
@@ -117,8 +120,10 @@ impl HomeTrafficPoller {
             return;
         }
 
-        let source = Arc::clone(&self.source);
-        let read = blocking(move || read_counters(source.as_ref(), &endpoint)).await;
+        let reader = Arc::clone(&self.reader);
+        let probe = Arc::clone(&self.probe);
+        let read =
+            blocking(move || read_counters(reader.as_ref(), probe.as_ref(), &endpoint)).await;
         match read {
             Ok((received, sent)) => {
                 self.failures = 0;
@@ -192,10 +197,11 @@ impl TaskFailure for CounterError {
 /// The address is checked against the current network again, so a router that changed since the
 /// search (or a description that lied) never gets a request.
 fn read_counters(
-    source: &dyn NetSource,
+    reader: &dyn NetReader,
+    probe: &dyn LanProbe,
     endpoint: &WanEndpoint,
 ) -> Result<(u64, u64), CounterError> {
-    let net = source.network()?.ok_or(NetSourceError::Offline)?;
+    let net = reader.network()?.ok_or(NetSourceError::Offline)?;
     let target = endpoint.url.address();
     if !net.gateways.contains(&IpAddr::V4(endpoint.url.host)) || !allowed_tcp_target(target, &net) {
         return Err(CounterError::NotTheRouter);
@@ -206,7 +212,7 @@ fn read_counters(
         max_bytes: MAX_ANSWER_BYTES,
     };
     let read = |counter: Counter| -> Result<u64, CounterError> {
-        let answer = source.tcp_exchange(target, &counter_request(endpoint, counter), limits)?;
+        let answer = probe.tcp_exchange(target, &counter_request(endpoint, counter), limits)?;
         let response = http::parse_response(&answer).ok_or(CounterError::NotHttp)?;
         parse_counter(&response, counter).ok_or(CounterError::NoCounter)
     };
@@ -261,7 +267,7 @@ mod tests {
     #[test]
     fn says_the_pc_is_offline_when_there_is_no_network() {
         let source = FakeNetSource::new();
-        let error = read_counters(&source, &endpoint(ROUTER)).unwrap_err();
+        let error = read_counters(&source, &source, &endpoint(ROUTER)).unwrap_err();
         assert!(
             matches!(error, CounterError::Source(NetSourceError::Offline)),
             "{error:?}"
@@ -271,7 +277,7 @@ mod tests {
     #[test]
     fn refuses_an_address_that_is_not_the_router() {
         let source = source_with(Some("HTTP/1.1 200 OK\r\n\r\n"));
-        let error = read_counters(&source, &endpoint("192.168.1.99")).unwrap_err();
+        let error = read_counters(&source, &source, &endpoint("192.168.1.99")).unwrap_err();
         assert!(matches!(error, CounterError::NotTheRouter), "{error:?}");
         assert!(source.tcp_sent().is_empty());
     }
@@ -279,21 +285,21 @@ mod tests {
     #[test]
     fn says_so_when_the_answer_is_not_http() {
         let source = source_with(Some("not http at all"));
-        let error = read_counters(&source, &endpoint(ROUTER)).unwrap_err();
+        let error = read_counters(&source, &source, &endpoint(ROUTER)).unwrap_err();
         assert!(matches!(error, CounterError::NotHttp), "{error:?}");
     }
 
     #[test]
     fn says_so_when_the_answer_has_no_counter() {
         let source = source_with(Some("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"));
-        let error = read_counters(&source, &endpoint(ROUTER)).unwrap_err();
+        let error = read_counters(&source, &source, &endpoint(ROUTER)).unwrap_err();
         assert!(matches!(error, CounterError::NoCounter), "{error:?}");
     }
 
     #[test]
     fn passes_on_the_error_when_the_router_does_not_answer() {
         let source = source_with(None);
-        let error = read_counters(&source, &endpoint(ROUTER)).unwrap_err();
+        let error = read_counters(&source, &source, &endpoint(ROUTER)).unwrap_err();
         assert!(
             matches!(error, CounterError::Source(NetSourceError::NoAnswer { .. })),
             "{error:?}"

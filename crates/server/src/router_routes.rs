@@ -9,11 +9,11 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use spiderred_core::api::{
-    BackendMode, ConnectRouterRequest, ConnectorKind, RouterState, RouterStatus,
-};
+use spiderred_core::api::{ConnectRouterRequest, ConnectorKind, RouterState, RouterStatus};
+use spiderred_core::host::ServiceHost;
 use spiderred_core::live::Resource;
 use spiderred_core::model::MacAddress;
+use spiderred_core::net_source::SecretBox;
 use spiderred_core::router;
 use spiderred_store::Store;
 
@@ -47,7 +47,7 @@ async fn connect(
     caller: Caller,
     ApiJson(request): ApiJson<ConnectRouterRequest>,
 ) -> Result<Json<RouterStatus>, ApiError> {
-    require_admin(&state, &caller)?;
+    let service = require_admin(&state, &caller)?;
     let ConnectRouterRequest {
         connector,
         user,
@@ -71,7 +71,7 @@ async fn connect(
         ));
     }
 
-    let attempt = try_once(&state, connector, user.clone(), password).await;
+    let attempt = try_once(&state, &service.secrets, connector, user.clone(), password).await;
     let (mac, sealed, count) = match attempt {
         Attempt::Worked { mac, sealed, count } => (mac, sealed, count),
         Attempt::Failed(Outcome::Refused) => return Err(ApiError::router_refused()),
@@ -124,8 +124,8 @@ async fn forget(State(state): State<AppState>, caller: Caller) -> Result<StatusC
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn require_admin(state: &AppState, caller: &Caller) -> Result<(), ApiError> {
-    if state.mode != BackendMode::Service {
+fn require_admin<'a>(state: &'a AppState, caller: &Caller) -> Result<&'a ServiceHost, ApiError> {
+    if state.service.is_none() {
         return Err(ApiError::router_needs_service());
     }
     caller.require_admin(state)
@@ -147,17 +147,20 @@ enum Attempt {
 
 async fn try_once(
     state: &AppState,
+    secrets: &Arc<dyn SecretBox>,
     connector: ConnectorKind,
     user: String,
     password: String,
 ) -> Attempt {
-    let source = Arc::clone(&state.source);
+    let reader = Arc::clone(&state.reader);
+    let probe = Arc::clone(&state.probe);
+    let secrets = Arc::clone(secrets);
     let result = tokio::task::spawn_blocking(move || {
-        let Some(gateway) = find_gateway(source.as_ref()) else {
+        let Some(gateway) = find_gateway(reader.as_ref(), probe.as_ref()) else {
             return Attempt::Failed(Outcome::Unreachable);
         };
-        match ask(source.as_ref(), &gateway, connector, &user, &password) {
-            Outcome::Hosts(hosts) => match source.protect_secret(password.as_bytes()) {
+        match ask(probe.as_ref(), &gateway, connector, &user, &password) {
+            Outcome::Hosts(hosts) => match secrets.protect_secret(password.as_bytes()) {
                 Ok(sealed) => Attempt::Worked {
                     mac: gateway.mac,
                     sealed,
@@ -191,7 +194,7 @@ async fn status(state: &AppState, caller: &Caller) -> Result<RouterStatus, ApiEr
     let maker = mac.and_then(router::maker);
     let suggested = router::suggest(maker.as_deref());
 
-    let in_service = state.mode == BackendMode::Service;
+    let in_service = state.service.is_some();
     let current = match &connection {
         _ if !in_service => RouterState::NeedsService,
         None => RouterState::NotConnected,

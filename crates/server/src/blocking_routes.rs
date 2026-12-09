@@ -7,9 +7,9 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use jiff::Timestamp;
 use spiderred_core::api::{
-    BackendMode, BlockingState, BlockingStatus, ChangeList, CreateRuleRequest, DnsSensorState,
-    PauseChoice, PauseReason, Rule, RuleAction, RuleList, RuleMode, RulePreview, RulePreviewQuery,
-    RuleSubject, UpdateBlockingRequest, UpdateRuleRequest,
+    BlockingState, BlockingStatus, ChangeList, CreateRuleRequest, DnsSensorState, PauseChoice,
+    PauseReason, Rule, RuleAction, RuleList, RuleMode, RulePreview, RulePreviewQuery, RuleSubject,
+    UpdateBlockingRequest, UpdateRuleRequest,
 };
 use spiderred_core::control::rules::{self, RuleError};
 use spiderred_core::control::{changes, timing};
@@ -121,7 +121,7 @@ pub(crate) async fn build_status(
     }) || lists.iter().any(|list| list.enabled && !list.watch_only);
     let pause = effective_pause(pause, now);
     let health = *state.blocking.health.borrow();
-    let blocking_state = if state.mode != BackendMode::Service {
+    let blocking_state = if state.service.is_none() {
         BlockingState::NeedsService
     } else if pause.is_some() {
         BlockingState::Paused
@@ -147,7 +147,7 @@ pub(crate) async fn build_status(
         },
         name_rules_waiting: uses_names
             && pause.is_none()
-            && state.mode == BackendMode::Service
+            && state.service.is_some()
             && !matches!(
                 state.dns_status.borrow().state,
                 DnsSensorState::Running | DnsSensorState::Starting

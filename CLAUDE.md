@@ -53,8 +53,8 @@ Run from the repository root. Use only these; do not invent parallel ways.
 ## 4. Architecture
 
 ```
-crates/core     spiderred-core     Pure: API types, domain model, NetSource trait, pure logic. No I/O.
-crates/winnet   spiderred-winnet   The Windows layer, ONLY crate with FFI / unsafe: NetSource, service control, file ACLs.
+crates/core     spiderred-core     Pure: API types, domain model, the OS traits (`net_source`) and `Host`, pure logic. No I/O.
+crates/winnet   spiderred-winnet   The Windows layer, ONLY crate with FFI / unsafe: the OS traits, service control, file ACLs.
 crates/store    spiderred-store    SQLite, embedded migrations, repositories.
 crates/server   spiderred-server   axum router, security middleware, SSE, monitor loop, run().
 crates/service  spiderred-service  Binary: console mode, the Windows Service (`service`, `install`, `uninstall`, `stop`), logging.
@@ -62,7 +62,7 @@ apps/desktop    spiderred-desktop  Tauri v2 binary: window, tray, uses the servi
 web/                               React app.
 ```
 
-- **Dependency direction:** `core` ← `winnet`, `store`, `server`. `server` never imports `winnet`; it takes `Arc<dyn NetSource>`. Only the binaries (`service`, `desktop`) pick concrete types.
+- **Dependency direction:** `core` ← `winnet`, `store`, `server`. `server` never imports `winnet`; it takes a `core::host::Host`: `NetReader` and `LanProbe` always, and `ServiceHost` (`DnsHost`, `SecretBox`, `ProgramBlocker`, `CallerCheck`, `HttpsFetch`) only in the Windows Service. A part that needs the service checks `host.service`, never a flag. Only the binaries (`service`, `desktop`) pick concrete types.
 - **Unsafe/FFI** exists only in `crates/winnet/src/ffi/`. Every `unsafe` block has a `// SAFETY:` comment saying why it is sound. All other crates start with `#![forbid(unsafe_code)]`.
 - **New crate or dependency: ask first.** Add it once in the root `Cargo.toml` under `[workspace.dependencies]`, then reference it with `workspace = true`. Web dependencies need the same approval.
 - **Licenses:** `cargo deny check` must pass. Allowed: MIT, MIT-0, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-3.0, Zlib, MPL-2.0, CC0-1.0, BSL-1.0. Extending the list needs an ADR. GPL and AGPL never.

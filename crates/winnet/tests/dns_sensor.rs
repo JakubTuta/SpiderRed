@@ -13,7 +13,7 @@
 use std::net::Ipv4Addr;
 use std::process::Command;
 
-use spiderred_core::net_source::NetSource;
+use spiderred_core::net_source::DnsHost;
 use spiderred_winnet::{WinNetSource, remove_dns_firewall_rules};
 
 const UDP_RULE: &str = "SpiderRed name lookups (UDP)";

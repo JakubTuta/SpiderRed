@@ -31,7 +31,7 @@ pub struct RouterConnection {
 
 impl Store {
     /// Saves the connected router, replacing the one before it. `password_sealed` is what
-    /// [`NetSource::protect_secret`](spiderred_core::net_source::NetSource::protect_secret) made
+    /// [`SecretBox::protect_secret`](spiderred_core::net_source::SecretBox::protect_secret) made
     /// of the password. Saving clears a refusal: a new password gets a new try.
     pub fn save_router_connection(
         &self,

@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use spiderred_core::net_source::{NetSource, NetSourceError, ProgramBlockStatus};
+use spiderred_core::net_source::{NetSourceError, ProgramBlockStatus, ProgramBlocker};
 use spiderred_winnet::WinNetSource;
 
 /// A copy of a program in a folder that is not protected, so a block on it is allowed. The

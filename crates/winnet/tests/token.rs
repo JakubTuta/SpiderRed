@@ -9,7 +9,7 @@
 
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 
-use spiderred_core::net_source::{CallerRights, NetSource};
+use spiderred_core::net_source::{CallerCheck, CallerRights, NetReader, ProgramBlocker};
 use spiderred_winnet::WinNetSource;
 
 /// A connection from this test to itself: the client's end and the server's end.

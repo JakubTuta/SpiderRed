@@ -16,6 +16,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use spiderred_core::api::AdapterKind;
 use spiderred_core::fake::FakeNetSource;
+use spiderred_core::host::Host;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
     NeighborState, ProcessLabel, RawConnection, RawNeighbor, RawNetwork, TcpState,
@@ -104,7 +105,7 @@ async fn harness() -> Harness {
     let app = App::new(
         ADDR.parse().unwrap(),
         config(),
-        Arc::clone(&source) as _,
+        Host::in_process(Arc::clone(&source)),
         Arc::new(Store::open_in_memory().unwrap()),
         CancellationToken::new(),
     )
@@ -477,7 +478,7 @@ async fn refuses_to_serve_on_a_public_address() {
     let result = App::new(
         "0.0.0.0:47821".parse::<SocketAddr>().unwrap(),
         config(),
-        Arc::new(FakeNetSource::new()),
+        Host::in_process(Arc::new(FakeNetSource::new())),
         Arc::new(Store::open_in_memory().unwrap()),
         CancellationToken::new(),
     )
@@ -493,7 +494,7 @@ async fn events_announce_changes_and_end_on_shutdown() {
     let mut app = App::new(
         ADDR.parse().unwrap(),
         config(),
-        Arc::clone(&source) as _,
+        Host::in_process(Arc::clone(&source)),
         Arc::new(Store::open_in_memory().unwrap()),
         shutdown.clone(),
     )

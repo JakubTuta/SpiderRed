@@ -157,7 +157,7 @@ Split a merged device again (undo for **Same device as…**) · Suggest merges a
 
 ## 5. Cross-cutting concerns
 
-- **Testing:** pure logic in `spiderred-core` is unit-tested; the OS layer is behind the `NetSource` trait with a fake for tests; Windows-specific code gets a smoke test on `windows-latest`.
+- **Testing:** pure logic in `spiderred-core` is unit-tested; the OS layer is behind small traits (`NetReader`, `LanProbe`, `DnsHost`, …) with one fake for tests; Windows-specific code gets a smoke test on `windows-latest`.
 - **Performance budgets:** see M3.
 - **Security and privacy:** loopback-only API with `Host`/`Origin` checks; token before any elevated service; retention defaults decided in M3; easy "delete all data" and "pause monitoring"; no telemetry; a visible notice that household activity is visible to whoever runs the app.
 - **Windows specifics:** support Windows 10 22H2 and 11; WebView2 is required (present on 11, installer bootstraps it on 10).

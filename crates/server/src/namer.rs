@@ -26,7 +26,7 @@ use spiderred_core::lan::upnp::{
 };
 use spiderred_core::model::{IpScope, ip_scope};
 use spiderred_core::net_source::{
-    NetSource, NetSourceError, RawNetwork, TcpLimits, UdpQuery, UdpReply,
+    LanProbe, NetSourceError, RawNetwork, TcpLimits, UdpQuery, UdpReply,
 };
 use tokio::task::JoinSet;
 use tokio::time::sleep;
@@ -78,7 +78,7 @@ impl CachedHint {
 
 /// Asks devices for their names. Holds no state between searches.
 pub(crate) struct Namer {
-    source: Arc<dyn NetSource>,
+    probe: Arc<dyn LanProbe>,
     spacing: Duration,
     max_in_flight: usize,
     /// How long to wait for answers to a multicast question. Questions to one device wait half
@@ -89,9 +89,9 @@ pub(crate) struct Namer {
 }
 
 impl Namer {
-    pub(crate) fn new(source: Arc<dyn NetSource>, config: &ServerConfig) -> Self {
+    pub(crate) fn new(probe: Arc<dyn LanProbe>, config: &ServerConfig) -> Self {
         Self {
-            source,
+            probe,
             spacing: config.probe_spacing,
             max_in_flight: config.max_probes_in_flight.max(1),
             window: config.name_window,
@@ -433,9 +433,9 @@ impl Namer {
                     tracing::warn!("a request to a target that is not allowed was dropped");
                     continue;
                 }
-                let source = Arc::clone(&self.source);
+                let probe = Arc::clone(&self.probe);
                 in_flight.spawn_blocking(move || {
-                    let result = source.tcp_exchange(target, &request, limits);
+                    let result = probe.tcp_exchange(target, &request, limits);
                     (tag, result)
                 });
                 continue;
@@ -481,9 +481,9 @@ impl Namer {
                     tracing::warn!("a query to a target that is not allowed was dropped");
                     continue;
                 }
-                let source = Arc::clone(&self.source);
+                let probe = Arc::clone(&self.probe);
                 in_flight.spawn_blocking(move || {
-                    let result = source.udp_exchange(&query);
+                    let result = probe.udp_exchange(&query);
                     (tag, result)
                 });
                 if !self.pause(shutdown).await {

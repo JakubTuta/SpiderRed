@@ -244,14 +244,8 @@ struct Harness {
 const BUDGET: Duration = Duration::from_millis(600);
 const HEDGE: Duration = Duration::from_millis(100);
 
-fn config(
-    mode: BackendMode,
-    upstreams: &[&Upstream],
-    hedge: Duration,
-    tcp_idle: Duration,
-) -> ServerConfig {
+fn config(upstreams: &[&Upstream], hedge: Duration, tcp_idle: Duration) -> ServerConfig {
     ServerConfig {
-        mode,
         dns_upstream_addresses: upstreams
             .iter()
             .map(|upstream| SocketAddr::from((Ipv4Addr::LOCALHOST, upstream.port)))
@@ -289,8 +283,8 @@ async fn harness_idle(
     let all: Vec<&Upstream> = std::iter::once(&upstream).chain(later.iter()).collect();
     let app = App::new(
         ADDR.parse().unwrap(),
-        config(mode, &all, hedge, tcp_idle),
-        Arc::clone(&source) as _,
+        config(&all, hedge, tcp_idle),
+        FakeNetSource::host(&source, mode),
         Arc::new(Store::open_in_memory().unwrap()),
         CancellationToken::new(),
     )
@@ -1090,13 +1084,8 @@ async fn needs_the_service_even_when_the_setting_was_saved_before() {
     let upstream = Upstream::start().await;
     let mut app = App::new(
         ADDR.parse().unwrap(),
-        config(
-            BackendMode::InProcess,
-            &[&upstream],
-            HEDGE,
-            Duration::from_secs(5),
-        ),
-        Arc::clone(&source) as _,
+        config(&[&upstream], HEDGE, Duration::from_secs(5)),
+        FakeNetSource::host(&source, BackendMode::InProcess),
         store,
         CancellationToken::new(),
     )

@@ -7,7 +7,7 @@
     reason = "test helpers may panic on failure"
 )]
 
-use spiderred_core::net_source::NetSource;
+use spiderred_core::net_source::SecretBox;
 use spiderred_winnet::WinNetSource;
 
 #[test]

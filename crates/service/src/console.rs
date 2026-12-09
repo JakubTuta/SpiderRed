@@ -10,7 +10,7 @@ use spiderred_store::Store;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-use crate::{DEV_ORIGIN, net_source};
+use crate::{DEV_ORIGIN, console_host};
 
 /// Port used by default, so the web dev server knows where to find the backend.
 pub(crate) const DEFAULT_PORT: u16 = 47_821;
@@ -57,7 +57,7 @@ async fn serve(port: u16, db_path: PathBuf) -> anyhow::Result<()> {
         }
     });
 
-    let result = spiderred_server::run(listener, config, net_source()?, store, shutdown).await;
+    let result = spiderred_server::run(listener, config, console_host()?, store, shutdown).await;
     // The token belongs to this run only. Leaving the file behind would point at a dead port.
     if let Err(error) = std::fs::remove_file(&endpoint_path) {
         tracing::warn!(%error, "could not remove the endpoint file");

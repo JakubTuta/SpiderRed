@@ -163,7 +163,7 @@ cargo test -p spiderred-winnet --test etw -- --ignored
 
 ## The home name server (DNS sensor)
 
-ADR-027. A hand-written relay in `crates/server/src/dns_sensor.rs`. The rules (who may ask, which name servers are used, which names are counted, coverage) are pure code in `crates/core/src/dns_sensor.rs`. The sockets, the two firewall rules (`INetFwPolicy2`) and the power facts are in `crates/winnet/src/ffi/` behind `NetSource`. It only runs in the Windows Service: with `bun run dev:server` or `bun run dev` the backend is in-process and answers `422 needs-service` when the switch is turned on.
+ADR-027. A hand-written relay in `crates/server/src/dns_sensor.rs`. The rules (who may ask, which name servers are used, which names are counted, coverage) are pure code in `crates/core/src/dns_sensor.rs`. The sockets, the two firewall rules (`INetFwPolicy2`) and the power facts are in `crates/winnet/src/ffi/` behind `DnsHost`. It only runs in the Windows Service: with `bun run dev:server` or `bun run dev` the backend is in-process and answers `422 needs-service` when the switch is turned on.
 
 Tests need no Windows rights. `cargo test -p spiderred-server --test dns_sensor` and `--test lookup_history` run the relay against a fake name server on loopback, with `FakeNetSource` standing in for the sockets and the firewall. `cargo test -p spiderred-winnet --test dns_sensor` binds loopback with the exclusive-address option. Changing the real firewall needs an **elevated** shell:
 
@@ -186,9 +186,9 @@ Counts are saved with the minute flush (`HistoryBuffer::add_lookups`, migration 
 
 ## Program blocks (Windows Filtering Platform)
 
-ADR-030 and ADR-031. A rule on a program name is turned into blocks on the files that were seen with that name. The rules, the timing, the protection lists and the choice of files are pure code in `crates/core/src/control/`. The server's `Blocker` task (`crates/server/src/blocking.rs`) looks at them every 2 seconds and when a rule changes, and calls `NetSource::set_program_blocks` only when the set of files changes. In `crates/winnet`, `blocks.rs` plans the change (safe code, tested with a fake engine) and `ffi/wfp.rs` makes the calls. It only runs in the Windows Service: with `bun run dev:server` or `bun run dev` the backend is in-process, and changing a rule answers `422 needs-service`.
+ADR-030 and ADR-031. A rule on a program name is turned into blocks on the files that were seen with that name. The rules, the timing, the protection lists and the choice of files are pure code in `crates/core/src/control/`. The server's `Blocker` task (`crates/server/src/blocking.rs`) looks at them every 2 seconds and when a rule changes, and calls `ProgramBlocker::set_program_blocks` only when the set of files changes. In `crates/winnet`, `blocks.rs` plans the change (safe code, tested with a fake engine) and `ffi/wfp.rs` makes the calls. It only runs in the Windows Service: with `bun run dev:server` or `bun run dev` the backend is in-process, and changing a rule answers `422 needs-service`.
 
-Tests: `cargo test -p spiderred-server --test rules --test program_blocking --test blocking` need no Windows rights (a fake `NetSource`, a clock the test moves by hand, and `MockConnectInfo` for who is asking). `cargo test -p spiderred-winnet --test wfp` checks that without administrator rights Windows refuses and the source says so. The real thing needs an **elevated** shell and the internet:
+Tests: `cargo test -p spiderred-server --test rules --test program_blocking --test blocking` need no Windows rights (`FakeNetSource`, a clock the test moves by hand, and `MockConnectInfo` for who is asking). `cargo test -p spiderred-winnet --test wfp` checks that without administrator rights Windows refuses and the source says so. The real thing needs an **elevated** shell and the internet:
 
 ```powershell
 cargo test -p spiderred-winnet --test wfp -- --ignored --test-threads=1

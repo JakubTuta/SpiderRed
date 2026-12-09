@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use spiderred_core::api::{BlockListProblem, BlockListRefresh};
 use spiderred_core::blocklists::{self, ListError, MAX_LIST_BYTES};
+use spiderred_core::host::Host;
 use spiderred_core::https_fetch::{FetchError, HttpsFetch};
 use spiderred_core::live::Resource;
 use spiderred_store::{CopyCounts, Store};
@@ -95,22 +96,27 @@ pub(crate) struct ListFetcher {
 impl ListFetcher {
     /// Without a `fetch` the handle says so and nothing is downloaded.
     pub(crate) fn new(
+        host: &Host,
         store: Arc<Store>,
         events: broadcast::Sender<Resource>,
         blocking_wake: Arc<Notify>,
         config: &ServerConfig,
     ) -> (Self, ListsHandle) {
+        let fetch = host
+            .service
+            .as_ref()
+            .and_then(|service| service.list_fetch.clone());
         let handle = ListsHandle {
             shared: Arc::new(Shared {
                 status: Mutex::new(BlockListRefresh::default()),
                 wake: Notify::new(),
                 force: AtomicBool::new(false),
             }),
-            available: config.list_fetch.is_some(),
+            available: fetch.is_some(),
         };
         let fetcher = Self {
             handle: handle.clone(),
-            fetch: config.list_fetch.clone(),
+            fetch,
             store,
             events,
             blocking_wake,

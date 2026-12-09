@@ -1,4 +1,4 @@
-//! [`WinNetSource`]: the Windows implementation of `NetSource`.
+//! [`WinNetSource`]: the Windows implementation of the traits in `spiderred_core::net_source`.
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    CallerRights, DnsListener, HostFacts, NetSource, NetSourceError, ProcessLabel,
-    ProgramBlockReport, ProgramBytes, ProgramFile, ProgramPath, RawConnection, RawNeighbor,
-    RawNetwork, TcpLimits, TrafficReading, UdpQuery, UdpReply,
+    CallerCheck, CallerRights, DnsHost, DnsListener, HostFacts, LanProbe, NetReader,
+    NetSourceError, ProcessLabel, ProgramBlockReport, ProgramBlocker, ProgramBytes, ProgramFile,
+    ProgramPath, RawConnection, RawNeighbor, RawNetwork, SecretBox, TcpLimits, TrafficReading,
+    UdpQuery, UdpReply,
 };
 
 use crate::blocks::{Blocks, Folders};
@@ -39,7 +40,7 @@ pub struct WinNetSource {
     blocks: Mutex<Blocks<wfp::WfpEngine>>,
 }
 
-/// The state of the trace session behind [`NetSource::program_traffic`].
+/// The state of the trace session behind [`NetReader::program_traffic`].
 #[derive(Default)]
 enum Trace {
     /// Nobody asked for traffic yet.
@@ -125,7 +126,7 @@ fn running(trace: &mut Trace) -> Option<&Session> {
     }
 }
 
-impl NetSource for WinNetSource {
+impl NetReader for WinNetSource {
     fn network(&self) -> Result<Option<RawNetwork>, NetSourceError> {
         let all = adapters::list()?;
         Ok(primary::select(&all).and_then(primary::to_raw_network))
@@ -194,7 +195,9 @@ impl NetSource for WinNetSource {
             .unwrap_or_else(PoisonError::into_inner)
             .take())
     }
+}
 
+impl LanProbe for WinNetSource {
     fn arp_probe(&self, target: Ipv4Addr) -> Result<Option<MacAddress>, NetSourceError> {
         arp::probe(target)
     }
@@ -211,7 +214,9 @@ impl NetSource for WinNetSource {
     ) -> Result<Vec<u8>, NetSourceError> {
         lan::tcp_exchange(target, request, limits)
     }
+}
 
+impl DnsHost for WinNetSource {
     fn open_dns_listener(&self, address: Ipv4Addr) -> Result<DnsListener, NetSourceError> {
         let target = SocketAddrV4::new(address, DNS_PORT);
         let udp = socket::bind_udp_exclusive(target)?;
@@ -234,7 +239,9 @@ impl NetSource for WinNetSource {
             address_from_router,
         })
     }
+}
 
+impl CallerCheck for WinNetSource {
     fn caller_rights(
         &self,
         client: SocketAddr,
@@ -242,7 +249,9 @@ impl NetSource for WinNetSource {
     ) -> Result<CallerRights, NetSourceError> {
         token::caller_rights(client, server)
     }
+}
 
+impl SecretBox for WinNetSource {
     fn protect_secret(&self, plain: &[u8]) -> Result<Vec<u8>, NetSourceError> {
         dpapi::protect(plain)
     }
@@ -250,7 +259,9 @@ impl NetSource for WinNetSource {
     fn unprotect_secret(&self, sealed: &[u8]) -> Result<Vec<u8>, NetSourceError> {
         dpapi::unprotect(sealed)
     }
+}
 
+impl ProgramBlocker for WinNetSource {
     fn program_paths(&self) -> Result<Vec<ProgramPath>, NetSourceError> {
         Ok(self
             .paths

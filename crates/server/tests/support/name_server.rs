@@ -22,8 +22,9 @@ use axum::http::StatusCode;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::json;
-use spiderred_core::api::{AdapterKind, BackendMode};
+use spiderred_core::api::AdapterKind;
 use spiderred_core::fake::{FakeHttpsFetch, FakeNetSource};
+use spiderred_core::host::Host;
 use spiderred_core::lan::dns::{QueryType, RecordData, build_query, first_question, parse_message};
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{NeighborState, RawNeighbor, RawNetwork};
@@ -199,12 +200,10 @@ pub async fn harness() -> Harness {
         START.parse::<Timestamp>().unwrap().as_millisecond(),
     ));
     let mut config = ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap());
-    config.mode = BackendMode::Service;
     config.time_zone = TimeZone::UTC.into();
     config.dns_upstream_addresses = vec![SocketAddr::from((Ipv4Addr::LOCALHOST, upstream.port))];
     config.dns_lookup_budget = Duration::from_millis(300);
     let fetch = Arc::new(FakeHttpsFetch::new());
-    config.list_fetch = Some(Arc::clone(&fetch) as _);
     let shutdown = CancellationToken::new();
     let clock_ms = Arc::clone(&now_ms);
     config.clock = Clock::from_fn(move || {
@@ -213,7 +212,7 @@ pub async fn harness() -> Harness {
     let mut app = App::new(
         ADDR.parse().unwrap(),
         config,
-        Arc::clone(&source) as _,
+        Host::service(Arc::clone(&source)).with_list_fetch(Arc::clone(&fetch) as _),
         Arc::clone(&store),
         shutdown.clone(),
     )

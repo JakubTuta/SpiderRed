@@ -179,6 +179,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use spiderred_core::fake::FakeNetSource;
+    use spiderred_core::host::Host;
     use spiderred_server::{App, ServerConfig};
     use spiderred_store::Store;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -196,7 +197,7 @@ mod tests {
         let app = App::new(
             addr,
             ServerConfig::new(token.clone()),
-            Arc::new(FakeNetSource::new()),
+            Host::in_process(Arc::new(FakeNetSource::new())),
             Arc::new(Store::open_in_memory().unwrap()),
             shutdown.clone(),
         )

@@ -1,9 +1,5 @@
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::time::Duration;
-
-use spiderred_core::api::BackendMode;
-use spiderred_core::https_fetch::HttpsFetch;
 
 use crate::auth::ApiToken;
 use crate::clock::Clock;
@@ -18,8 +14,6 @@ pub const HISTORY_MAX_BYTES: u64 = 100 * 1024 * 1024;
 pub struct ServerConfig {
     /// The token every request must carry (ADR-019).
     pub api_token: ApiToken,
-    /// Where this backend runs. Only reported to clients (ADR-020).
-    pub mode: BackendMode,
     /// Web origins allowed to call the API from a browser, for example `http://tauri.localhost`.
     pub allowed_origins: Vec<String>,
     /// How often the TCP connection table is read.
@@ -68,9 +62,6 @@ pub struct ServerConfig {
     pub dns_upstream_addresses: Vec<SocketAddr>,
     /// How often the rules are looked at to see which of them apply now (ADR-030).
     pub blocking_interval: Duration,
-    /// Downloads the block lists (ADR-033). `None` where this backend cannot: the one inside the
-    /// desktop app, which cannot block anything either.
-    pub list_fetch: Option<Arc<dyn HttpsFetch>>,
     /// How long after the start the lists that are switched on are looked at first.
     pub list_first_look: Duration,
     /// How often the lists that are switched on are looked at.
@@ -87,7 +78,6 @@ impl ServerConfig {
     pub fn new(api_token: ApiToken) -> Self {
         Self {
             api_token,
-            mode: BackendMode::InProcess,
             allowed_origins: vec!["http://tauri.localhost".to_owned()],
             connections_interval: Duration::from_secs(2),
             network_interval: Duration::from_secs(5),
@@ -109,7 +99,6 @@ impl ServerConfig {
             dns_tcp_idle: Duration::from_secs(5),
             dns_upstream_addresses: Vec::new(),
             blocking_interval: Duration::from_secs(2),
-            list_fetch: None,
             list_first_look: Duration::from_mins(1),
             list_look_every: Duration::from_hours(6),
             time_zone: Zone::system(),

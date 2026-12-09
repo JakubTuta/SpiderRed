@@ -21,6 +21,7 @@ use spiderred_core::api::AdapterKind;
 use spiderred_core::devices::Sighting;
 use spiderred_core::discovery::allowed_udp_target;
 use spiderred_core::fake::FakeNetSource;
+use spiderred_core::host::Host;
 use spiderred_core::lan::dns::parse_message;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{RawNetwork, UdpQuery, UdpReply};
@@ -89,7 +90,7 @@ async fn harness(dns: &str) -> Harness {
     let app = App::new(
         ADDR.parse().unwrap(),
         config,
-        Arc::clone(&source) as _,
+        Host::in_process(Arc::clone(&source)),
         Arc::clone(&store),
         CancellationToken::new(),
     )
@@ -458,7 +459,7 @@ async fn keeps_names_after_the_server_starts_again() {
         App::new(
             ADDR.parse().unwrap(),
             config,
-            source as _,
+            Host::in_process(source),
             store,
             CancellationToken::new(),
         )

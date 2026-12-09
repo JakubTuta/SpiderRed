@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::request::Parts;
-use spiderred_core::api::BackendMode;
+use spiderred_core::host::ServiceHost;
 use spiderred_core::net_source::CallerRights;
 
 use crate::error::ApiError;
@@ -27,13 +27,17 @@ impl Caller {
     }
 
     /// Lets a change through only when blocking works here and the sender is an administrator.
-    /// Refusing never cuts anyone's internet, so every doubt is a refusal.
-    pub(crate) fn require_admin(&self, state: &AppState) -> Result<(), ApiError> {
-        if state.mode != BackendMode::Service {
+    /// Refusing never cuts anyone's internet, so every doubt is a refusal. Hands back what only
+    /// the service has.
+    pub(crate) fn require_admin<'a>(
+        &self,
+        state: &'a AppState,
+    ) -> Result<&'a ServiceHost, ApiError> {
+        let Some(service) = &state.service else {
             return Err(ApiError::blocking_needs_service());
-        }
+        };
         if self.can_change() {
-            Ok(())
+            Ok(service)
         } else {
             Err(ApiError::needs_admin())
         }
@@ -55,18 +59,18 @@ impl FromRequestParts<AppState> for Caller {
 
 async fn rights_of(parts: &mut Parts, state: &AppState) -> CallerRights {
     // Only the service can tell: the app's own backend runs as the user and blocks nothing.
-    if state.mode != BackendMode::Service {
+    let Some(service) = &state.service else {
         return CallerRights::Unknown;
-    }
+    };
     // The address the connection came from. Without it nobody is trusted. The extractor also
     // finds the address a test layer sets (`MockConnectInfo`).
     let Ok(ConnectInfo(peer)) = ConnectInfo::<SocketAddr>::from_request_parts(parts, &()).await
     else {
         return CallerRights::Unknown;
     };
-    let source = std::sync::Arc::clone(&state.source);
+    let callers = std::sync::Arc::clone(&service.callers);
     let server = state.local_addr;
-    match tokio::task::spawn_blocking(move || source.caller_rights(peer, server)).await {
+    match tokio::task::spawn_blocking(move || callers.caller_rights(peer, server)).await {
         Ok(Ok(rights)) => rights,
         Ok(Err(error)) => {
             tracing::warn!(%error, "could not tell who sent a request");

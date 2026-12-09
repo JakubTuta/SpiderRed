@@ -15,7 +15,7 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use spiderred_core::net_source::{NetSource, TrafficReading};
+use spiderred_core::net_source::{NetReader, TrafficReading};
 use spiderred_winnet::WinNetSource;
 
 /// The trace session is named after the path of the program, and a source that finds one by

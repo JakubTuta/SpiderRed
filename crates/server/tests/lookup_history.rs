@@ -18,8 +18,9 @@ use http_body_util::BodyExt;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};
-use spiderred_core::api::{AdapterKind, BackendMode, HistoryResolution};
+use spiderred_core::api::{AdapterKind, HistoryResolution};
 use spiderred_core::fake::FakeNetSource;
+use spiderred_core::host::Host;
 use spiderred_core::model::{DeviceId, MacAddress};
 use spiderred_core::net_source::{NeighborState, RawNeighbor, RawNetwork};
 use spiderred_server::{ApiToken, App, Clock, ServerConfig};
@@ -84,7 +85,6 @@ async fn harness() -> Harness {
         START.parse::<Timestamp>().unwrap().as_millisecond(),
     ));
     let mut config = ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap());
-    config.mode = BackendMode::Service;
     config.time_zone = TimeZone::UTC.into();
     // Nothing listens there, so the self-test is answered with a failure at once.
     config.dns_upstream_addresses = vec![SocketAddr::from((Ipv4Addr::LOCALHOST, 9))];
@@ -95,7 +95,7 @@ async fn harness() -> Harness {
     let app = App::new(
         ADDR.parse().unwrap(),
         config,
-        Arc::clone(&source) as _,
+        Host::service(Arc::clone(&source)),
         Arc::clone(&store),
         CancellationToken::new(),
     )

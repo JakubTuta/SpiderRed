@@ -24,6 +24,7 @@ use spiderred_core::devices::Sighting;
 use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::fake::FakeNetSource;
 use spiderred_core::history::{NameKind, Scope};
+use spiderred_core::host::Host;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
     NeighborState, ProcessLabel, ProgramBytes, RawNeighbor, RawNetwork,
@@ -113,7 +114,7 @@ async fn harness_with(history_max_bytes: u64) -> Harness {
     let app = App::new(
         ADDR.parse().unwrap(),
         config,
-        Arc::clone(&source) as _,
+        Host::in_process(Arc::clone(&source)),
         Arc::clone(&store),
         CancellationToken::new(),
     )

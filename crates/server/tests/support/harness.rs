@@ -55,7 +55,6 @@ pub async fn app_with(
 ) -> (App, Arc<FakeNetSource>) {
     let source = Arc::new(FakeNetSource::new());
     let mut config = ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap());
-    config.mode = mode;
     // A schedule means a wall clock, so the tests fix the zone.
     config.time_zone = TimeZone::UTC.into();
     let clock_ms = Arc::clone(&now_ms);
@@ -65,7 +64,7 @@ pub async fn app_with(
     let app = App::new(
         ADDR.parse().unwrap(),
         config,
-        Arc::clone(&source) as _,
+        FakeNetSource::host(&source, mode),
         store,
         shutdown,
     )

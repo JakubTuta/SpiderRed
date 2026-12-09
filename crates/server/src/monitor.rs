@@ -19,7 +19,7 @@ use spiderred_core::history::{DeviceLookup, HistoryBatch, HistoryBuffer, NameKin
 use spiderred_core::live::{LiveState, Resource, changed_resources};
 use spiderred_core::model::{DeviceId, IpScope, MacAddress, ip_scope};
 use spiderred_core::net_source::{
-    NetSource, NetSourceError, ProgramBytes, RawConnection, RawNetwork, TrafficReading,
+    NetReader, NetSourceError, ProgramBytes, RawConnection, RawNetwork, TrafficReading,
 };
 use spiderred_core::network::network_summary;
 use spiderred_core::presence::{OnlineTime, Presence};
@@ -41,7 +41,7 @@ const MAX_PENDING_BATCHES: usize = 60;
 
 /// Owns the latest raw readings and republishes the live view when something changes.
 pub(crate) struct Monitor {
-    source: Arc<dyn NetSource>,
+    reader: Arc<dyn NetReader>,
     store: Arc<Store>,
     live: watch::Sender<Arc<LiveState>>,
     events: broadcast::Sender<Resource>,
@@ -104,7 +104,7 @@ impl Monitor {
         reason = "the monitor is wired to every channel of the app in one place"
     )]
     pub(crate) fn new(
-        source: Arc<dyn NetSource>,
+        reader: Arc<dyn NetReader>,
         store: Arc<Store>,
         live: watch::Sender<Arc<LiveState>>,
         events: broadcast::Sender<Resource>,
@@ -116,7 +116,7 @@ impl Monitor {
         config: ServerConfig,
     ) -> Self {
         Self {
-            source,
+            reader,
             store,
             live,
             events,
@@ -312,10 +312,10 @@ impl Monitor {
     }
 
     async fn poll_network(&mut self) {
-        let source = Arc::clone(&self.source);
+        let reader = Arc::clone(&self.reader);
         let read = blocking(move || -> Result<_, NetSourceError> {
-            let network = source.network()?;
-            let neighbors = source.neighbors()?;
+            let network = reader.network()?;
+            let neighbors = reader.neighbors()?;
             Ok((network, neighbors))
         })
         .await;
@@ -460,8 +460,8 @@ impl Monitor {
     }
 
     async fn poll_connections(&mut self) {
-        let source = Arc::clone(&self.source);
-        let read = blocking(move || source.connections()).await;
+        let reader = Arc::clone(&self.reader);
+        let read = blocking(move || reader.connections()).await;
         match read {
             Ok(connections) => {
                 self.connections = connections;
@@ -478,8 +478,8 @@ impl Monitor {
     /// Remembers the names that programs on this PC looked up since the last reading, so a
     /// connection can show a website name instead of "Internet". Seeing none is normal.
     async fn read_lookups(&mut self) {
-        let source = Arc::clone(&self.source);
-        let read = blocking(move || source.dns_answers()).await;
+        let reader = Arc::clone(&self.reader);
+        let read = blocking(move || reader.dns_answers()).await;
         match read {
             Ok(answers) => {
                 let now = Timestamp::now();
@@ -494,8 +494,8 @@ impl Monitor {
     /// Remembers what the files of newly seen programs say about themselves. Seeing none is
     /// normal: most files were read already.
     async fn read_program_files(&mut self) {
-        let source = Arc::clone(&self.source);
-        let read = blocking(move || source.program_files()).await;
+        let reader = Arc::clone(&self.reader);
+        let read = blocking(move || reader.program_files()).await;
         match read {
             Ok(files) => {
                 for file in &files {
@@ -521,8 +521,8 @@ impl Monitor {
     /// normal (no rights, ADR-021): traffic is then reported as unavailable and nothing else
     /// changes.
     async fn read_traffic(&mut self) {
-        let source = Arc::clone(&self.source);
-        let read = blocking(move || source.program_traffic()).await;
+        let reader = Arc::clone(&self.reader);
+        let read = blocking(move || reader.program_traffic()).await;
         let now = Instant::now();
         match read {
             Ok(TrafficReading::Counters(programs)) => {

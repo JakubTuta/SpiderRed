@@ -10,7 +10,7 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use futures_util::{Stream, StreamExt};
 use spiderred_core::api::{
-    AlertList, BackendMode, ConnectionList, Device, DeviceList, DnsSensorState, DnsSensorStatus,
+    AlertList, ConnectionList, Device, DeviceList, DnsSensorState, DnsSensorStatus,
     HISTORY_DAYS_CHOICES, Health, MergeDeviceRequest, NetworkSummary, Settings, TrafficList,
     UpdateDeviceRequest, UpdateSettingsRequest,
 };
@@ -73,7 +73,7 @@ async fn health(State(state): State<AppState>) -> Json<Health> {
         status: "ok".to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
         uptime_secs: state.started.elapsed().as_secs(),
-        mode: state.mode,
+        mode: state.mode(),
     })
 }
 
@@ -185,10 +185,10 @@ async fn update_settings(
     // The home name server needs the background helper (ADR-027). Switching it either way changes
     // what the website and device rules do and opens or closes a firewall rule, so it needs an
     // administrator. Without the helper there is nothing to switch off.
-    if request.dns_sensor.is_some() && state.mode == BackendMode::Service {
+    if request.dns_sensor.is_some() && state.service.is_some() {
         caller.require_admin(&state)?;
     }
-    if request.dns_sensor == Some(true) && state.mode != BackendMode::Service {
+    if request.dns_sensor == Some(true) && state.service.is_none() {
         return Err(ApiError::needs_service());
     }
     // Turning the weekly summary on starts it with the next week, not with a notification

@@ -15,6 +15,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::fake::FakeNetSource;
+use spiderred_core::host::Host;
 use spiderred_core::net_source::{ProcessLabel, ProgramBytes, RawConnection, TcpState};
 use spiderred_server::{ApiToken, App, ServerConfig};
 use spiderred_store::Store;
@@ -36,7 +37,7 @@ async fn harness() -> Harness {
     let app = App::new(
         ADDR.parse().unwrap(),
         ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap()),
-        Arc::clone(&source) as _,
+        Host::in_process(Arc::clone(&source)),
         Arc::new(Store::open_in_memory().unwrap()),
         CancellationToken::new(),
     )

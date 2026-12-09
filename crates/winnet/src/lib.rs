@@ -1,5 +1,5 @@
 //! The Windows layer of `SpiderRed`: the implementation of
-//! [`spiderred_core::net_source::NetSource`], the Windows Service (ADR-020) and file permissions.
+//! the traits of [`spiderred_core::net_source`], the Windows Service (ADR-020) and file permissions.
 //!
 //! This is the only crate in the project that contains `unsafe` code. All of it lives in the
 //! [`ffi`] module and every `unsafe` block carries a `// SAFETY:` comment. Operating-system

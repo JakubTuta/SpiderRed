@@ -18,6 +18,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use spiderred_core::api::AdapterKind;
 use spiderred_core::fake::FakeNetSource;
+use spiderred_core::host::Host;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{NeighborState, RawNeighbor, RawNetwork, UdpReply};
 use spiderred_server::{ApiToken, App, NewDeviceAlert, ServerConfig};
@@ -89,7 +90,7 @@ async fn harness() -> Harness {
     let app = App::new(
         ADDR.parse().unwrap(),
         config,
-        Arc::clone(&source) as _,
+        Host::in_process(Arc::clone(&source)),
         Arc::new(Store::open_in_memory().unwrap()),
         CancellationToken::new(),
     )
@@ -157,7 +158,7 @@ async fn stays_quiet_about_devices_in_the_first_poll() {
     let app = App::new(
         ADDR.parse().unwrap(),
         config(),
-        source as _,
+        Host::in_process(source),
         Arc::new(Store::open_in_memory().unwrap()),
         CancellationToken::new(),
     )

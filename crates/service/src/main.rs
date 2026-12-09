@@ -15,11 +15,9 @@ mod log_file;
 #[cfg(windows)]
 mod service_mode;
 
-use std::path::PathBuf;
-use std::sync::Arc;
-
 use clap::{Parser, Subcommand};
-use spiderred_core::net_source::NetSource;
+use spiderred_core::host::Host;
+use std::path::PathBuf;
 use tracing_subscriber::EnvFilter;
 
 /// Origin of the Vite dev server, allowed in debug builds only.
@@ -97,16 +95,20 @@ fn run_command(_command: &Command) -> anyhow::Result<()> {
     anyhow::bail!("the Windows Service only exists on Windows")
 }
 
+/// A backend that runs as the signed-in user, for `bun run dev:server`: it can look and nothing
+/// else.
 #[cfg(windows)]
 #[allow(
     clippy::unnecessary_wraps,
     reason = "same signature as the non-Windows version"
 )]
-fn net_source() -> anyhow::Result<Arc<dyn NetSource>> {
-    Ok(Arc::new(spiderred_winnet::WinNetSource::new()))
+fn console_host() -> anyhow::Result<Host> {
+    Ok(Host::in_process(std::sync::Arc::new(
+        spiderred_winnet::WinNetSource::new(),
+    )))
 }
 
 #[cfg(not(windows))]
-fn net_source() -> anyhow::Result<Arc<dyn NetSource>> {
+fn console_host() -> anyhow::Result<Host> {
     anyhow::bail!("SpiderRed supports Windows only")
 }

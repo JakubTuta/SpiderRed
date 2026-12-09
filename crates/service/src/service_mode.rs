@@ -6,20 +6,20 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Context;
-use spiderred_core::api::BackendMode;
+use spiderred_core::host::Host;
 use spiderred_server::{ApiToken, ENDPOINT_FILE, Endpoint, ServerConfig, data_dir_beside};
 use spiderred_store::Store;
-use spiderred_winnet::WinHttpFetch;
 use spiderred_winnet::files::{
     Readers, check_install_is_locked, create_private_folder, is_trusted_folder, write_file,
 };
 use spiderred_winnet::service::{self, StopSignal};
+use spiderred_winnet::{WinHttpFetch, WinNetSource};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
+use crate::DEV_ORIGIN;
 use crate::log_file::RotatingLog;
-use crate::{DEV_ORIGIN, net_source};
 
 /// The log is moved aside when it passes this many bytes, at start and while running.
 const LOG_LIMIT: u64 = 5 * 1024 * 1024;
@@ -148,9 +148,10 @@ async fn serve(data_dir: &Path, stop: StopSignal) -> anyhow::Result<()> {
     )
     .context("could not write the endpoint file")?;
 
+    // Only the service has the rights for the name server, program blocks, sealed secrets, the
+    // check of who calls and the download of block lists (ADR-020).
+    let host = Host::service(Arc::new(WinNetSource::new())).with_list_fetch(Arc::new(WinHttpFetch));
     let mut config = ServerConfig::new(token);
-    config.mode = BackendMode::Service;
-    config.list_fetch = Some(Arc::new(WinHttpFetch));
     if cfg!(debug_assertions) {
         config.allowed_origins.push(DEV_ORIGIN.to_owned());
     }
@@ -163,7 +164,7 @@ async fn serve(data_dir: &Path, stop: StopSignal) -> anyhow::Result<()> {
         on_stop.cancel();
     });
 
-    let result = spiderred_server::run(listener, config, net_source()?, store, shutdown).await;
+    let result = spiderred_server::run(listener, config, host, store, shutdown).await;
     if let Err(error) = std::fs::remove_file(&endpoint_path) {
         tracing::warn!(%error, "could not remove the endpoint file");
     }

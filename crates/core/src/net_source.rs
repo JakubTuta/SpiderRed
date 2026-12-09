@@ -1,8 +1,8 @@
 //! The boundary between SpiderRed and the operating system.
 //!
-//! `spiderred-winnet` implements [`NetSource`] with Windows APIs. Tests use
+//! `spiderred-winnet` implements these traits with Windows APIs. Tests use
 //! [`crate::fake::FakeNetSource`]. All methods block, so async code must call them through
-//! `spawn_blocking`.
+//! `spawn_blocking`. [`crate::host::Host`] says which of them a backend has.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, TcpListener, UdpSocket};
 use std::time::Duration;
@@ -54,13 +54,6 @@ pub enum NetSourceError {
         /// What was not valid.
         what: &'static str,
     },
-    /// This source cannot do that: it has no access to it (a test source, or a backend that does
-    /// not run as the service).
-    #[error("this source cannot {what}")]
-    Unsupported {
-        /// What it was asked to do.
-        what: &'static str,
-    },
     /// This PC has no network connection.
     #[error("this PC is offline")]
     Offline,
@@ -83,8 +76,8 @@ impl NetSourceError {
     }
 }
 
-/// Reads the network state of this PC.
-pub trait NetSource: Send + Sync {
+/// Reads what this PC and its network look like.
+pub trait NetReader: Send + Sync {
     /// The primary network connection, or `None` when this PC is offline.
     fn network(&self) -> Result<Option<RawNetwork>, NetSourceError>;
 
@@ -97,46 +90,33 @@ pub trait NetSource: Send + Sync {
     /// How many bytes each program sent and received since the previous call (the first call
     /// counts from when the source started listening). Never blocks for long.
     ///
-    /// The answer is [`TrafficReading::Unavailable`] when this source cannot measure it, for
-    /// example without the rights to watch network events (ADR-021).
-    fn program_traffic(&self) -> Result<TrafficReading, NetSourceError> {
-        Ok(TrafficReading::Unavailable)
-    }
+    /// [`TrafficReading::Unavailable`] without the rights to watch network events (ADR-021).
+    fn program_traffic(&self) -> Result<TrafficReading, NetSourceError>;
 
     /// The name lookups that programs on this PC finished since the previous call, with the
     /// addresses that came back. Lookups from before the source started listening are not
     /// seen. Never blocks for long.
-    ///
-    /// Empty when this source cannot see lookups (ADR-021).
-    fn dns_answers(&self) -> Result<Vec<DnsAnswer>, NetSourceError> {
-        Ok(Vec::new())
-    }
+    fn dns_answers(&self) -> Result<Vec<DnsAnswer>, NetSourceError>;
 
     /// The programs whose files were looked at since the previous call, with what each file
     /// says about itself (ADR-025). A file is reported once. Never blocks for long.
-    ///
-    /// Empty when this source cannot read program files.
-    fn program_files(&self) -> Result<Vec<ProgramFile>, NetSourceError> {
-        Ok(Vec::new())
-    }
+    fn program_files(&self) -> Result<Vec<ProgramFile>, NetSourceError>;
+}
 
-    /// Asks one address on the local network for its hardware address (one ARP packet).
-    ///
-    /// `Ok(None)` means nobody answered. Blocks for up to a few seconds. Active discovery:
-    /// only call it for addresses inside this PC's own subnet (ADR-015).
+/// Asks the local network questions. Only for targets inside this PC's own subnet (ADR-015).
+pub trait LanProbe: Send + Sync {
+    /// Asks one address for its hardware address (one ARP packet). `Ok(None)` means nobody
+    /// answered. Blocks for up to a few seconds.
     fn arp_probe(&self, target: Ipv4Addr) -> Result<Option<MacAddress>, NetSourceError>;
 
     /// Sends one UDP packet and collects the answers that arrive within the listening time.
-    ///
-    /// Blocks for up to `query.listen`. Active discovery: only call it for targets that
-    /// [`crate::discovery::allowed_udp_target`] accepts (ADR-015).
+    /// Blocks for up to `query.listen`. Only for targets that
+    /// [`crate::discovery::allowed_udp_target`] accepts.
     fn udp_exchange(&self, query: &UdpQuery) -> Result<Vec<UdpReply>, NetSourceError>;
 
     /// Opens a TCP connection, sends `request`, and reads the answer until the other side closes
-    /// the connection.
-    ///
-    /// Fails when the answer is longer than `limits.max_bytes` or when the exchange takes longer
-    /// than `limits.timeout`. Active discovery: only call it for targets that
+    /// the connection. Fails when the answer is longer than `limits.max_bytes` or the exchange
+    /// takes longer than `limits.timeout`. Only for targets that
     /// [`crate::discovery::allowed_tcp_target`] accepts (ADR-017).
     fn tcp_exchange(
         &self,
@@ -144,85 +124,64 @@ pub trait NetSource: Send + Sync {
         request: &[u8],
         limits: TcpLimits,
     ) -> Result<Vec<u8>, NetSourceError>;
+}
 
-    /// Opens port 53 on `address`, over UDP and TCP, for the DNS sensor (ADR-027). The ports
-    /// are held exclusively, so no other program can listen on them at the same time. Both
-    /// sockets are blocking; the caller switches them to non-blocking.
+/// What the home name server needs from Windows (ADR-027). Only the Windows Service has it.
+pub trait DnsHost: Send + Sync {
+    /// Opens port 53 on `address`, over UDP and TCP. The ports are held exclusively, so no other
+    /// program can listen on them at the same time. Both sockets are blocking; the caller
+    /// switches them to non-blocking.
     ///
     /// `address` must be this PC's own private address. Fails when the port is taken (see
     /// [`NetSourceError::is_port_in_use`]).
-    fn open_dns_listener(&self, _address: Ipv4Addr) -> Result<DnsListener, NetSourceError> {
-        Err(NetSourceError::Unsupported {
-            what: "open the DNS sensor's ports",
-        })
-    }
+    fn open_dns_listener(&self, address: Ipv4Addr) -> Result<DnsListener, NetSourceError>;
 
-    /// Opens (`true`) or closes (`false`) port 53 in the firewall for the DNS sensor, for this
-    /// program, on the local subnet only (ADR-027). Closing when nothing is open is not an error.
-    fn set_dns_firewall(&self, _open: bool) -> Result<(), NetSourceError> {
-        Err(NetSourceError::Unsupported {
-            what: "change the firewall",
-        })
-    }
+    /// Opens (`true`) or closes (`false`) port 53 in the firewall for this program, on the local
+    /// subnet only. Closing when nothing is open is not an error.
+    fn set_dns_firewall(&self, open: bool) -> Result<(), NetSourceError>;
 
     /// Facts about this PC that the DNS sensor warns about. A fact that cannot be read is
     /// `None`, never a guess.
-    fn host_facts(&self) -> Result<HostFacts, NetSourceError> {
-        Ok(HostFacts::default())
-    }
+    fn host_facts(&self) -> Result<HostFacts, NetSourceError>;
+}
 
-    /// What rights the program at the `client` end of a connection to `server` has, for the
-    /// check that only an administrator may change what is blocked (ADR-030). Both addresses
-    /// are on this PC.
-    ///
-    /// The default is [`CallerRights::Unknown`]: a source that cannot tell never lets anyone
-    /// change anything.
+/// Finds out who is on the other end of a connection to the local API (ADR-030). Only the
+/// Windows Service has it.
+pub trait CallerCheck: Send + Sync {
+    /// What rights the program at the `client` end of a connection to `server` has. Both
+    /// addresses are on this PC. Anything that cannot be told is [`CallerRights::Unknown`].
     fn caller_rights(
         &self,
-        _client: SocketAddr,
-        _server: SocketAddr,
-    ) -> Result<CallerRights, NetSourceError> {
-        Ok(CallerRights::Unknown)
-    }
+        client: SocketAddr,
+        server: SocketAddr,
+    ) -> Result<CallerRights, NetSourceError>;
+}
 
-    /// Seals a small secret, such as a router's password, so only the account the service runs
-    /// as can open it again (ADR-035). The answer is stored; the secret itself never is.
-    ///
-    /// The default is an error: a source that cannot seal a secret never stores one.
-    fn protect_secret(&self, _plain: &[u8]) -> Result<Vec<u8>, NetSourceError> {
-        Err(NetSourceError::Unsupported {
-            what: "protect a secret",
-        })
-    }
+/// Seals a small secret, such as a router's password, so only the account the service runs as
+/// can open it again (ADR-035). Only the Windows Service has it.
+pub trait SecretBox: Send + Sync {
+    /// Seals `plain`. The answer is stored; the secret itself never is.
+    fn protect_secret(&self, plain: &[u8]) -> Result<Vec<u8>, NetSourceError>;
 
-    /// Opens what [`NetSource::protect_secret`] sealed. Fails for anything else, and for a
+    /// Opens what [`SecretBox::protect_secret`] sealed. Fails for anything else, and for a
     /// secret sealed by another account or another PC.
-    fn unprotect_secret(&self, _sealed: &[u8]) -> Result<Vec<u8>, NetSourceError> {
-        Err(NetSourceError::Unsupported {
-            what: "open a protected secret",
-        })
-    }
+    fn unprotect_secret(&self, sealed: &[u8]) -> Result<Vec<u8>, NetSourceError>;
+}
 
+/// Blocks programs by their files (ADR-031). Only the Windows Service has it.
+pub trait ProgramBlocker: Send + Sync {
     /// The program files that were seen since the previous call, with the name each is known
     /// by. A file is reported once. A rule on a program name covers every file seen with that
     /// name (ADR-030). Never blocks for long.
-    ///
-    /// Empty when this source cannot tell which file a program runs from.
-    fn program_paths(&self) -> Result<Vec<ProgramPath>, NetSourceError> {
-        Ok(Vec::new())
-    }
+    fn program_paths(&self) -> Result<Vec<ProgramPath>, NetSourceError>;
 
-    /// Makes `paths` the program files whose network traffic is blocked, and nothing else
-    /// (ADR-031). An empty list removes every block. The call replaces what an earlier call
-    /// asked for, so the blocks end with the program that made them.
+    /// Makes `paths` the program files whose network traffic is blocked, and nothing else. An
+    /// empty list removes every block. The call replaces what an earlier call asked for, so the
+    /// blocks end with the program that made them.
     ///
     /// Fails as a whole when the blocks cannot be changed. The report says what happened to
     /// each path.
-    fn set_program_blocks(&self, _paths: &[String]) -> Result<ProgramBlockReport, NetSourceError> {
-        Err(NetSourceError::Unsupported {
-            what: "block programs",
-        })
-    }
+    fn set_program_blocks(&self, paths: &[String]) -> Result<ProgramBlockReport, NetSourceError>;
 }
 
 /// What rights the program on the other end of a local connection has (ADR-030).
@@ -258,7 +217,7 @@ pub enum ProgramBlockStatus {
     Failed,
 }
 
-/// What happened to one path of [`NetSource::set_program_blocks`].
+/// What happened to one path of [`ProgramBlocker::set_program_blocks`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramBlockOutcome {
     /// The path as it was given.
@@ -267,7 +226,7 @@ pub struct ProgramBlockOutcome {
     pub status: ProgramBlockStatus,
 }
 
-/// The answer of [`NetSource::set_program_blocks`].
+/// The answer of [`ProgramBlocker::set_program_blocks`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProgramBlockReport {
     /// One entry per path that was asked for.
@@ -350,7 +309,7 @@ pub struct ProgramBytes {
     pub remote: IpAddr,
 }
 
-/// The answer of [`NetSource::program_traffic`].
+/// The answer of [`NetReader::program_traffic`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrafficReading {
     /// This source cannot measure traffic per program.

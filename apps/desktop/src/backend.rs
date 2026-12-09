@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use spiderred_core::api::HelperStatus;
-use spiderred_core::net_source::NetSource;
+use spiderred_core::host::Host;
 use spiderred_server::{ApiToken, App, ServerConfig};
 use spiderred_store::Store;
 use spiderred_winnet::WinNetSource;
@@ -52,8 +52,9 @@ pub(crate) trait Environment: Send + Sync + 'static {
     async fn find_service(&self) -> Option<Connection>;
     /// Whether the service is installed, running or not.
     async fn service_installed(&self) -> bool;
-    /// What the in-process backend reads the network with.
-    fn net_source(&self) -> Arc<dyn NetSource>;
+    /// What the in-process backend reads the network with. It runs as the signed-in user, so it
+    /// has no part that only the service has (ADR-020).
+    fn host(&self) -> Host;
 }
 
 /// The real PC.
@@ -76,8 +77,8 @@ impl Environment for Pc {
             .unwrap_or(true)
     }
 
-    fn net_source(&self) -> Arc<dyn NetSource> {
-        Arc::new(WinNetSource::new())
+    fn host(&self) -> Host {
+        Host::in_process(Arc::new(WinNetSource::new()))
     }
 }
 
@@ -130,7 +131,7 @@ impl<E: Environment> Backend<E> {
         } else {
             tracing::info!("the SpiderRed service is not installed; running inside the app");
             Current::InProcess(
-                start_in_process(&data_dir, environment.net_source(), shutdown.clone()).await?,
+                start_in_process(&data_dir, environment.host(), shutdown.clone()).await?,
             )
         };
         Ok(Self {
@@ -165,7 +166,7 @@ impl<E: Environment> Backend<E> {
         }
         let running = start_in_process(
             &self.data_dir,
-            self.environment.net_source(),
+            self.environment.host(),
             self.shutdown.clone(),
         )
         .await?;
@@ -206,7 +207,7 @@ impl<E: Environment> Backend<E> {
 /// Opens the database, binds a random loopback port and starts serving.
 async fn start_in_process(
     data_dir: &std::path::Path,
-    source: Arc<dyn NetSource>,
+    host: Host,
     shutdown: CancellationToken,
 ) -> anyhow::Result<Running> {
     let db_path = data_dir.join("spiderred.db");
@@ -231,7 +232,7 @@ async fn start_in_process(
     }
 
     let local_addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let server = App::new(local_addr, config, source, Arc::new(store), shutdown)
+    let server = App::new(local_addr, config, host, Arc::new(store), shutdown)
         .await
         .context("the backend could not start")?;
     let task = tauri::async_runtime::spawn(async move {
@@ -292,8 +293,8 @@ mod tests {
             std::future::ready(self.installed.load(Ordering::SeqCst))
         }
 
-        fn net_source(&self) -> Arc<dyn NetSource> {
-            Arc::new(FakeNetSource::new())
+        fn host(&self) -> Host {
+            Host::in_process(Arc::new(FakeNetSource::new()))
         }
     }
 

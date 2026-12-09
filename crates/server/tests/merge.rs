@@ -14,6 +14,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use spiderred_core::api::AdapterKind;
 use spiderred_core::fake::FakeNetSource;
+use spiderred_core::host::Host;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{NeighborState, RawNeighbor, RawNetwork};
 use spiderred_server::{ApiToken, App, ServerConfig};
@@ -73,7 +74,7 @@ async fn harness_with(store: Arc<Store>, source: Arc<FakeNetSource>) -> Harness 
     let app = App::new(
         ADDR.parse().unwrap(),
         config(),
-        Arc::clone(&source) as _,
+        Host::in_process(Arc::clone(&source)),
         store,
         CancellationToken::new(),
     )

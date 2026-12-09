@@ -13,6 +13,7 @@ use axum::http::{Request, Response, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::Value;
 use spiderred_core::fake::FakeNetSource;
+use spiderred_core::host::Host;
 use spiderred_server::{ApiToken, App, ServerConfig};
 use spiderred_store::Store;
 use tokio_util::sync::CancellationToken;
@@ -26,7 +27,7 @@ async fn router() -> Router {
     let app = App::new(
         ADDR.parse().unwrap(),
         ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap()),
-        Arc::new(FakeNetSource::new()),
+        Host::in_process(Arc::new(FakeNetSource::new())),
         Arc::new(Store::open_in_memory().unwrap()),
         CancellationToken::new(),
     )

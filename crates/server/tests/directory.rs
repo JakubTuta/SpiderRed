@@ -21,6 +21,7 @@ use spiderred_core::api::{
 };
 use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::fake::FakeNetSource;
+use spiderred_core::host::Host;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
     ProcessLabel, ProgramBytes, ProgramFile, RawConnection, RawNetwork, TcpState,
@@ -93,7 +94,7 @@ async fn harness_on(store: Arc<Store>) -> Harness {
     let app = App::new(
         ADDR.parse().unwrap(),
         config,
-        Arc::clone(&source) as _,
+        Host::in_process(Arc::clone(&source)),
         store,
         CancellationToken::new(),
     )

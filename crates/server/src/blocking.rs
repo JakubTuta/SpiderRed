@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp};
-use spiderred_core::api::{BackendMode, PauseReason, Rule};
+use spiderred_core::api::{PauseReason, Rule};
 use spiderred_core::blocklists;
 use spiderred_core::control::desired::{DesiredPrograms, desired_programs};
 use spiderred_core::control::known_paths::KnownPaths;
@@ -20,7 +20,7 @@ use spiderred_core::control::{changes, guard};
 use spiderred_core::devices::clients_by_address;
 use spiderred_core::filter::{DnsFilter, Hit, NameList, NameSet, name_rules};
 use spiderred_core::live::{LiveState, Resource};
-use spiderred_core::net_source::{NetSource, ProgramBlockStatus};
+use spiderred_core::net_source::{ProgramBlockStatus, ProgramBlocker};
 use spiderred_store::{BlockListRow, PauseState, Store, StoreError};
 use tokio::sync::{Notify, broadcast, watch};
 use tokio_util::sync::CancellationToken;
@@ -82,12 +82,13 @@ pub(crate) struct Links {
 
 /// Looks at the rules and the pause, and keeps what is blocked in step with them.
 pub(crate) struct Blocker {
-    source: Arc<dyn NetSource>,
+    /// Blocks programs by their files. `None` where this backend cannot (ADR-020): rules are
+    /// kept and shown, and nothing is blocked.
+    programs: Option<Arc<dyn ProgramBlocker>>,
     store: Arc<Store>,
     events: broadcast::Sender<Resource>,
     alerts: AlertLog,
     clock: Clock,
-    mode: BackendMode,
     interval: Duration,
     time_zone: Zone,
     wake: Arc<Notify>,
@@ -122,7 +123,7 @@ pub(crate) struct Blocker {
 
 impl Blocker {
     pub(crate) fn new(
-        source: Arc<dyn NetSource>,
+        programs: Option<Arc<dyn ProgramBlocker>>,
         store: Arc<Store>,
         events: broadcast::Sender<Resource>,
         alerts: AlertLog,
@@ -132,12 +133,11 @@ impl Blocker {
         let wake = Arc::new(Notify::new());
         let (health, health_rx) = watch::channel(Health::default());
         let blocker = Self {
-            source,
+            programs,
             store,
             events,
             alerts,
             clock: config.clock.clone(),
-            mode: config.mode,
             interval: config.blocking_interval,
             time_zone: config.time_zone.clone(),
             wake: Arc::clone(&wake),
@@ -167,14 +167,14 @@ impl Blocker {
 
     /// Makes the Blocker and marks the start (see [`Blocker::start`]).
     pub(crate) async fn launch(
-        source: Arc<dyn NetSource>,
+        programs: Option<Arc<dyn ProgramBlocker>>,
         store: Arc<Store>,
         events: broadcast::Sender<Resource>,
         alerts: AlertLog,
         links: Links,
         config: &ServerConfig,
     ) -> (Self, BlockingHandle) {
-        let (mut blocker, handle) = Self::new(source, store, events, alerts, links, config);
+        let (mut blocker, handle) = Self::new(programs, store, events, alerts, links, config);
         blocker.start().await;
         (blocker, handle)
     }
@@ -182,7 +182,7 @@ impl Blocker {
     /// Marks that the service is running, and starts with blocking paused when the last runs
     /// ended without warning twice in a short time (the crash-loop guard).
     pub(crate) async fn start(&mut self) {
-        if self.mode != BackendMode::Service {
+        if self.programs.is_none() {
             return;
         }
         let now = self.clock.now();
@@ -248,7 +248,7 @@ impl Blocker {
     /// Looks at the rules and the pause once. For tests: the real server does this in the
     /// background.
     pub(crate) async fn tick(&mut self) {
-        if self.mode != BackendMode::Service {
+        if self.programs.is_none() {
             return;
         }
         self.end_expired_pause().await;
@@ -259,8 +259,10 @@ impl Blocker {
 
     /// Takes the program files that were seen since the last look, and keeps the new ones.
     async fn learn_paths(&mut self) {
-        let source = Arc::clone(&self.source);
-        let seen = match tokio::task::spawn_blocking(move || source.program_paths()).await {
+        let Some(blocker) = self.programs.clone() else {
+            return;
+        };
+        let seen = match tokio::task::spawn_blocking(move || blocker.program_paths()).await {
             Ok(Ok(seen)) => seen,
             Ok(Err(error)) => {
                 tracing::debug!(%error, "could not read the program files");
@@ -347,9 +349,11 @@ impl Blocker {
             self.publish_health(&desired);
             return;
         }
-        let source = Arc::clone(&self.source);
+        let Some(blocker) = self.programs.clone() else {
+            return;
+        };
         let paths = desired.paths.clone();
-        let result = tokio::task::spawn_blocking(move || source.set_program_blocks(&paths)).await;
+        let result = tokio::task::spawn_blocking(move || blocker.set_program_blocks(&paths)).await;
         match result {
             Ok(Ok(report)) => {
                 self.taken = report
@@ -539,18 +543,17 @@ impl Blocker {
     /// The service is stopping: lets go of every block and marks a clean stop. Windows drops
     /// the blocks by itself when the service's session ends, so this only makes it prompt.
     async fn finish(&mut self) {
-        if self.mode != BackendMode::Service {
+        if self.programs.is_none() {
             return;
         }
         self.filter.publish(DnsFilter::default());
         self.save_hits(true).await;
-        if !self.applied.is_empty() || self.failed {
-            let source = Arc::clone(&self.source);
-            if let Ok(Err(error)) =
-                tokio::task::spawn_blocking(move || source.set_program_blocks(&[])).await
-            {
-                tracing::warn!(%error, "could not lift the program blocks at the end");
-            }
+        if let Some(blocker) = self.programs.clone()
+            && (!self.applied.is_empty() || self.failed)
+            && let Ok(Err(error)) =
+                tokio::task::spawn_blocking(move || blocker.set_program_blocks(&[])).await
+        {
+            tracing::warn!(%error, "could not lift the program blocks at the end");
         }
         if let Err(error) = with_store(&self.store, Store::end_run).await {
             tracing::warn!(%error, "could not mark a clean stop");

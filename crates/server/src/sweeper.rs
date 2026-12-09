@@ -17,7 +17,7 @@ use spiderred_core::discovery::{DeviceHint, HomeCheck, sweep_is_cut, sweep_targe
 use spiderred_core::home_traffic::Moved;
 use spiderred_core::lan::upnp::WanEndpoint;
 use spiderred_core::model::{IpScope, MacAddress, ip_scope};
-use spiderred_core::net_source::{NetSource, NetSourceError, RawNetwork};
+use spiderred_core::net_source::{LanProbe, NetReader, NetSourceError, RawNetwork};
 use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::{MissedTickBehavior, interval, sleep};
@@ -92,7 +92,8 @@ struct Tally {
 
 /// Runs sweeps when the setting is on.
 pub(crate) struct Sweeper {
-    source: Arc<dyn NetSource>,
+    reader: Arc<dyn NetReader>,
+    probe: Arc<dyn LanProbe>,
     settings: watch::Receiver<Settings>,
     updates: mpsc::Sender<DiscoveryUpdate>,
     namer: Namer,
@@ -109,7 +110,8 @@ pub(crate) struct Sweeper {
 
 impl Sweeper {
     pub(crate) fn new(
-        source: Arc<dyn NetSource>,
+        reader: Arc<dyn NetReader>,
+        probe: Arc<dyn LanProbe>,
         settings: watch::Receiver<Settings>,
         updates: mpsc::Sender<DiscoveryUpdate>,
         wan: watch::Sender<Option<WanEndpoint>>,
@@ -117,11 +119,12 @@ impl Sweeper {
         config: &ServerConfig,
     ) -> Self {
         Self {
-            namer: Namer::new(Arc::clone(&source), config),
+            namer: Namer::new(Arc::clone(&probe), config),
             home,
             wan,
             wan_misses: 0,
-            source,
+            reader,
+            probe,
             settings,
             updates,
             sweep_interval: config.sweep_interval,
@@ -301,8 +304,8 @@ impl Sweeper {
     /// The current network and the addresses to ask in it. `None` when the network cannot be
     /// read or this PC is offline.
     async fn targets(&self) -> Option<(RawNetwork, Vec<Ipv4Addr>)> {
-        let source = Arc::clone(&self.source);
-        match tokio::task::spawn_blocking(move || source.network()).await {
+        let reader = Arc::clone(&self.reader);
+        match tokio::task::spawn_blocking(move || reader.network()).await {
             Ok(Ok(Some(network))) => {
                 let targets = sweep_targets(&network);
                 Some((network, targets))
@@ -340,8 +343,8 @@ impl Sweeper {
                     if ip_scope(IpAddr::V4(target)) != IpScope::Lan {
                         continue;
                     }
-                    let source = Arc::clone(&self.source);
-                    in_flight.spawn_blocking(move || (target, source.arp_probe(target)));
+                    let probe = Arc::clone(&self.probe);
+                    in_flight.spawn_blocking(move || (target, probe.arp_probe(target)));
                     if !self.pause(shutdown).await {
                         break false;
                     }
@@ -434,6 +437,7 @@ mod tests {
 
     use spiderred_core::api::AdapterKind;
     use spiderred_core::fake::FakeNetSource;
+    use spiderred_core::host::Host;
     use spiderred_core::lan::http::HttpUrl;
     use spiderred_store::Store;
 
@@ -501,10 +505,11 @@ mod tests {
         let (wan_tx, wan_rx) = watch::channel(None);
         let store = Arc::new(Store::open_in_memory().unwrap());
         let home = Arc::new(HomeNetwork::new(
-            Arc::clone(&source) as _,
+            &Host::in_process(Arc::clone(&source)),
             Arc::clone(&store),
         ));
         let sweeper = Sweeper::new(
+            Arc::clone(&source) as _,
             Arc::clone(&source) as _,
             settings_rx,
             updates_tx,

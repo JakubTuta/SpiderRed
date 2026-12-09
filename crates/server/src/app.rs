@@ -7,8 +7,8 @@ use axum::http::{HeaderValue, Method, header};
 use axum::middleware::from_fn_with_state;
 use spiderred_core::alerts::NewDeviceAlert;
 use spiderred_core::api::{DnsSensorStatus, Settings};
+use spiderred_core::host::Host;
 use spiderred_core::live::{LiveState, Resource};
-use spiderred_core::net_source::NetSource;
 use spiderred_store::Store;
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, broadcast, mpsc, watch};
@@ -64,7 +64,7 @@ impl App {
     pub async fn new(
         local_addr: SocketAddr,
         config: ServerConfig,
-        source: Arc<dyn NetSource>,
+        host: Host,
         store: Arc<Store>,
         shutdown: CancellationToken,
     ) -> Result<Self, ServerError> {
@@ -80,10 +80,10 @@ impl App {
         let (discovery_tx, discovery_rx) = mpsc::channel(UPDATE_BACKLOG);
 
         let alert_log = AlertLog::default();
-        let router_handle = RouterHandle::new(config.mode);
-        let home = Arc::new(HomeNetwork::new(Arc::clone(&source), Arc::clone(&store)));
+        let router_handle = RouterHandle::new(host.service.is_some());
+        let home = Arc::new(HomeNetwork::new(&host, Arc::clone(&store)));
         let context = Context {
-            source: &source,
+            host: &host,
             store: &store,
             home: &home,
             settings: &settings,
@@ -94,6 +94,7 @@ impl App {
         let (dns, dns_status, blocker, blocking) =
             name_server_and_blocker(&context, &live_rx).await;
         let (lists, lists_handle) = ListFetcher::new(
+            &host,
             Arc::clone(&store),
             events.clone(),
             Arc::clone(&blocking.wake),
@@ -111,9 +112,10 @@ impl App {
             started: Instant::now(),
             shutdown: shutdown.clone(),
             alerts: alert_log.clone(),
-            mode: config.mode,
+            service: host.service.clone(),
             dns_status,
-            source: Arc::clone(&source),
+            reader: Arc::clone(&host.reader),
+            probe: Arc::clone(&host.probe),
             local_addr,
             blocking,
             lists: lists_handle,
@@ -137,7 +139,7 @@ impl App {
         let (alerts, _) = broadcast::channel::<NewDeviceAlert>(ALERT_BACKLOG);
         let announcer = Announcer::new(settings.subscribe(), alerts.clone(), alert_log);
         let mut monitor = Monitor::new(
-            source,
+            Arc::clone(&host.reader),
             store,
             live_tx,
             events,
@@ -309,7 +311,12 @@ async fn name_server_and_blocker(
 ) {
     let (filter_publisher, filter_link) = name_filter::channel();
     let (dns, dns_status) = DnsSensor::new(
-        Arc::clone(context.source),
+        Arc::clone(&context.host.reader),
+        context
+            .host
+            .service
+            .as_ref()
+            .map(|service| Arc::clone(&service.dns)),
         context.settings.subscribe(),
         context.events.clone(),
         context.alerts.clone(),
@@ -317,7 +324,11 @@ async fn name_server_and_blocker(
         context.config,
     );
     let (blocker, blocking) = Blocker::launch(
-        Arc::clone(context.source),
+        context
+            .host
+            .service
+            .as_ref()
+            .map(|service| Arc::clone(&service.blocker)),
         Arc::clone(context.store),
         context.events.clone(),
         context.alerts.clone(),
@@ -333,7 +344,7 @@ async fn name_server_and_blocker(
 
 /// What the helper tasks are made from.
 struct Context<'a> {
-    source: &'a Arc<dyn NetSource>,
+    host: &'a Host,
     store: &'a Arc<Store>,
     home: &'a Arc<HomeNetwork>,
     settings: &'a Arc<watch::Sender<Settings>>,
@@ -361,14 +372,15 @@ impl Helpers {
     ) -> Self {
         let (wan_tx, wan_rx) = watch::channel(None);
         let traffic = HomeTrafficPoller::new(
-            Arc::clone(context.source),
+            Arc::clone(&context.host.reader),
+            Arc::clone(&context.host.probe),
             context.settings.subscribe(),
             wan_rx,
             discovery.clone(),
             context.config,
         );
         let router_poller = RouterPoller::new(
-            Arc::clone(context.source),
+            context.host,
             Arc::clone(context.store),
             router,
             context.events.clone(),
@@ -376,7 +388,8 @@ impl Helpers {
             context.config,
         );
         let sweeper = Sweeper::new(
-            Arc::clone(context.source),
+            Arc::clone(&context.host.reader),
+            Arc::clone(&context.host.probe),
             context.settings.subscribe(),
             discovery,
             wan_tx,
@@ -411,12 +424,12 @@ impl Helpers {
 pub async fn run(
     listener: TcpListener,
     config: ServerConfig,
-    source: Arc<dyn NetSource>,
+    host: Host,
     store: Arc<Store>,
     shutdown: CancellationToken,
 ) -> Result<(), ServerError> {
     let local_addr = listener.local_addr()?;
-    let app = App::new(local_addr, config, source, store, shutdown).await?;
+    let app = App::new(local_addr, config, host, store, shutdown).await?;
     tracing::info!(address = %local_addr, "API listening");
     app.serve(listener).await
 }

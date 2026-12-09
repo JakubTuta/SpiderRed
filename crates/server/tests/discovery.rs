@@ -17,11 +17,13 @@ use axum::http::{Request, Response, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use spiderred_core::api::AdapterKind;
+use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::fake::FakeNetSource;
+use spiderred_core::host::Host;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    NetSource, NetSourceError, RawConnection, RawNeighbor, RawNetwork, TcpLimits, UdpQuery,
-    UdpReply,
+    LanProbe, NetReader, NetSourceError, ProgramFile, RawConnection, RawNeighbor, RawNetwork,
+    TcpLimits, TrafficReading, UdpQuery, UdpReply,
 };
 use spiderred_server::{ApiToken, App, ServerConfig};
 use spiderred_store::Store;
@@ -84,7 +86,7 @@ async fn harness_with(store: Arc<Store>) -> Harness {
     let app = App::new(
         ADDR.parse().unwrap(),
         fast_config(),
-        Arc::clone(&source) as _,
+        Host::in_process(Arc::clone(&source)),
         store,
         CancellationToken::new(),
     )
@@ -354,7 +356,7 @@ struct SlowProbes {
     most_at_once: AtomicUsize,
 }
 
-impl NetSource for SlowProbes {
+impl NetReader for SlowProbes {
     fn network(&self) -> Result<Option<RawNetwork>, NetSourceError> {
         self.inner.network()
     }
@@ -367,6 +369,20 @@ impl NetSource for SlowProbes {
         self.inner.connections()
     }
 
+    fn program_traffic(&self) -> Result<TrafficReading, NetSourceError> {
+        self.inner.program_traffic()
+    }
+
+    fn dns_answers(&self) -> Result<Vec<DnsAnswer>, NetSourceError> {
+        self.inner.dns_answers()
+    }
+
+    fn program_files(&self) -> Result<Vec<ProgramFile>, NetSourceError> {
+        self.inner.program_files()
+    }
+}
+
+impl LanProbe for SlowProbes {
     fn arp_probe(&self, target: Ipv4Addr) -> Result<Option<MacAddress>, NetSourceError> {
         let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
         self.most_at_once.fetch_max(now, Ordering::SeqCst);
@@ -401,7 +417,7 @@ async fn never_has_more_than_eight_probes_in_flight_when_sweeping() {
     let mut app = App::new(
         ADDR.parse().unwrap(),
         fast_config(),
-        Arc::clone(&source) as _,
+        Host::in_process(Arc::clone(&source)),
         Arc::new(Store::open_in_memory().unwrap()),
         CancellationToken::new(),
     )
@@ -437,7 +453,7 @@ async fn background_search_finds_devices_when_switched_on() {
     let app = App::new(
         addr,
         config,
-        Arc::clone(&source) as _,
+        Host::in_process(Arc::clone(&source)),
         Arc::new(Store::open_in_memory().unwrap()),
         shutdown.clone(),
     )

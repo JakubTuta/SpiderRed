@@ -8,7 +8,7 @@
 )]
 
 use spiderred_core::model::{IpScope, ip_scope};
-use spiderred_core::net_source::NetSource;
+use spiderred_core::net_source::{LanProbe, NetReader};
 use spiderred_winnet::WinNetSource;
 
 #[test]

@@ -4,8 +4,9 @@ use std::time::Instant;
 use std::net::SocketAddr;
 
 use spiderred_core::api::{BackendMode, DnsSensorStatus, Settings};
+use spiderred_core::host::ServiceHost;
 use spiderred_core::live::{LiveState, Resource};
-use spiderred_core::net_source::NetSource;
+use spiderred_core::net_source::{LanProbe, NetReader};
 use spiderred_store::Store;
 use tokio::sync::{Notify, broadcast, watch};
 use tokio_util::sync::CancellationToken;
@@ -45,12 +46,15 @@ pub(crate) struct AppState {
     pub shutdown: CancellationToken,
     /// The last few alerts, for the desktop app to show (ADR-020).
     pub alerts: AlertLog,
-    /// Where this backend runs, as reported by `GET /api/v1/health`.
-    pub mode: BackendMode,
+    /// What only the Windows Service has, or `None` for a backend that runs as the signed-in user
+    /// (ADR-020). `GET /api/v1/health` reports which.
+    pub service: Option<ServiceHost>,
     /// How the DNS sensor is doing (ADR-027).
     pub dns_status: watch::Receiver<DnsSensorStatus>,
-    /// The operating system, to find out who sent a request (ADR-030).
-    pub source: Arc<dyn NetSource>,
+    /// Reads this PC's network, to find the router.
+    pub reader: Arc<dyn NetReader>,
+    /// Asks the router a question.
+    pub probe: Arc<dyn LanProbe>,
     /// The address this server listens on: the far end of every request.
     pub local_addr: SocketAddr,
     /// How blocking is doing, and how to wake the task that applies the rules (ADR-030).
@@ -61,4 +65,15 @@ pub(crate) struct AppState {
     pub router: RouterHandle,
     /// Tells the home network from another one, and takes the person's word that a network is theirs.
     pub home: Arc<HomeNetwork>,
+}
+
+impl AppState {
+    /// Where this backend runs, as `GET /api/v1/health` reports it.
+    pub(crate) const fn mode(&self) -> BackendMode {
+        if self.service.is_some() {
+            BackendMode::Service
+        } else {
+            BackendMode::InProcess
+        }
+    }
 }

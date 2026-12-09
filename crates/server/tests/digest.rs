@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use spiderred_core::api::{AdapterKind, Alert, AlertList, HistoryResolution, Settings};
 use spiderred_core::fake::FakeNetSource;
 use spiderred_core::history::{HistoryBatch, Scope, Totals, UsageRow};
+use spiderred_core::host::Host;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::RawNetwork;
 use spiderred_server::{ApiToken, App, Clock, ServerConfig};
@@ -92,7 +93,7 @@ async fn harness_in(store: Arc<Store>, now: &str, zone: TimeZone) -> Harness {
     let app = App::new(
         ADDR.parse().unwrap(),
         config,
-        Arc::clone(&source) as _,
+        Host::in_process(Arc::clone(&source)),
         Arc::clone(&store),
         CancellationToken::new(),
     )

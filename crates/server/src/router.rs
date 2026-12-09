@@ -19,12 +19,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use spiderred_core::api::{BackendMode, ConnectorKind, RouterState};
+use spiderred_core::api::{ConnectorKind, RouterState};
 use spiderred_core::discovery::allowed_tcp_target;
+use spiderred_core::host::Host;
 use spiderred_core::lan::http::MAX_ROUTER_BODY;
 use spiderred_core::live::Resource;
 use spiderred_core::model::MacAddress;
-use spiderred_core::net_source::{NetSource, RawNetwork, TcpLimits};
+use spiderred_core::net_source::{LanProbe, NetReader, RawNetwork, SecretBox, TcpLimits};
 use spiderred_core::router::{self, Answer, RouterHost};
 use spiderred_store::Store;
 use tokio::sync::{Notify, broadcast, mpsc, watch};
@@ -61,8 +62,9 @@ pub(crate) struct RouterHandle {
 }
 
 impl RouterHandle {
-    pub(crate) fn new(mode: BackendMode) -> Self {
-        let state = if mode == BackendMode::Service {
+    /// `in_service` is false for a backend that cannot keep a password (ADR-020).
+    pub(crate) fn new(in_service: bool) -> Self {
+        let state = if in_service {
             RouterState::NotConnected
         } else {
             RouterState::NeedsService
@@ -122,16 +124,16 @@ pub(crate) struct Gateway {
 }
 
 /// Finds the default gateway and its hardware address. Blocks.
-pub(crate) fn find_gateway(source: &dyn NetSource) -> Option<Gateway> {
-    let net = source.network().ok()??;
+pub(crate) fn find_gateway(reader: &dyn NetReader, probe: &dyn LanProbe) -> Option<Gateway> {
+    let net = reader.network().ok()??;
     let address = net.gateway_v4()?;
-    let mac = source.arp_probe(address).ok()??;
+    let mac = probe.arp_probe(address).ok()??;
     Some(Gateway { net, address, mac })
 }
 
 /// Asks the router for its list of devices once. Blocks. Never logs the answer.
 pub(crate) fn ask(
-    source: &dyn NetSource,
+    probe: &dyn LanProbe,
     gateway: &Gateway,
     kind: ConnectorKind,
     user: &str,
@@ -146,7 +148,7 @@ pub(crate) fn ask(
         timeout: REQUEST_TIMEOUT,
         max_bytes: MAX_ROUTER_BODY + HEADER_ALLOWANCE,
     };
-    match source.tcp_exchange(target, &request, limits) {
+    match probe.tcp_exchange(target, &request, limits) {
         Ok(bytes) => match router::read_answer(kind, &bytes) {
             Answer::Hosts(hosts) => Outcome::Hosts(hosts),
             Answer::Refused => Outcome::Refused,
@@ -160,18 +162,20 @@ pub(crate) fn ask(
 }
 
 /// Opens the saved password. Blocks.
-fn open_password(source: &dyn NetSource, sealed: &[u8]) -> Option<String> {
-    String::from_utf8(source.unprotect_secret(sealed).ok()?).ok()
+fn open_password(secrets: &dyn SecretBox, sealed: &[u8]) -> Option<String> {
+    String::from_utf8(secrets.unprotect_secret(sealed).ok()?).ok()
 }
 
 /// Reads the connected router's list on a timer.
 pub(crate) struct RouterPoller {
-    source: Arc<dyn NetSource>,
+    reader: Arc<dyn NetReader>,
+    probe: Arc<dyn LanProbe>,
+    /// `None` where this backend cannot keep a password: nothing is read (ADR-020).
+    secrets: Option<Arc<dyn SecretBox>>,
     store: Arc<Store>,
     handle: RouterHandle,
     events: broadcast::Sender<Resource>,
     updates: mpsc::Sender<DiscoveryUpdate>,
-    mode: BackendMode,
     every: Duration,
     backoff: Duration,
     clock: Clock,
@@ -185,7 +189,7 @@ pub(crate) struct RouterPoller {
 
 impl RouterPoller {
     pub(crate) fn new(
-        source: Arc<dyn NetSource>,
+        host: &Host,
         store: Arc<Store>,
         handle: RouterHandle,
         events: broadcast::Sender<Resource>,
@@ -193,12 +197,16 @@ impl RouterPoller {
         config: &ServerConfig,
     ) -> Self {
         Self {
-            source,
+            reader: Arc::clone(&host.reader),
+            probe: Arc::clone(&host.probe),
+            secrets: host
+                .service
+                .as_ref()
+                .map(|service| Arc::clone(&service.secrets)),
             store,
             handle,
             events,
             updates,
-            mode: config.mode,
             every: config.router_interval,
             backoff: config.router_backoff,
             clock: config.clock.clone(),
@@ -228,10 +236,10 @@ impl RouterPoller {
     /// Reads the router once, if one is connected and it is safe to, and tells the monitor and
     /// the routes what came of it.
     pub(crate) async fn poll_once(&mut self) {
-        if self.mode != BackendMode::Service {
+        let Some(secrets) = self.secrets.clone() else {
             self.set(RouterState::NeedsService, None, 0);
             return;
-        }
+        };
         let loaded = with_store(&self.store, |store| {
             Ok((store.router_connection()?, store.router_password_sealed()?))
         })
@@ -268,19 +276,20 @@ impl RouterPoller {
             return;
         }
 
-        let source = Arc::clone(&self.source);
+        let reader = Arc::clone(&self.reader);
+        let probe = Arc::clone(&self.probe);
         let outcome = tokio::task::spawn_blocking(move || {
-            let Some(gateway) = find_gateway(source.as_ref()) else {
+            let Some(gateway) = find_gateway(reader.as_ref(), probe.as_ref()) else {
                 return Outcome::Unreachable;
             };
             if gateway.mac != connection.router_mac {
                 return Outcome::OtherRouter;
             }
-            let Some(password) = open_password(source.as_ref(), &sealed) else {
+            let Some(password) = open_password(secrets.as_ref(), &sealed) else {
                 return Outcome::SecretUnreadable;
             };
             ask(
-                source.as_ref(),
+                probe.as_ref(),
                 &gateway,
                 connection.connector,
                 &connection.user,

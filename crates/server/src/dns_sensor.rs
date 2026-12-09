@@ -14,8 +14,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use spiderred_core::api::{
-    BackendMode, DnsCoverage, DnsSensorChecks, DnsSensorProblem, DnsSensorState, DnsSensorStatus,
-    Settings,
+    DnsCoverage, DnsSensorChecks, DnsSensorProblem, DnsSensorState, DnsSensorStatus, Settings,
 };
 use spiderred_core::dns_sensor::{
     InFlight, LookupTally, MAX_TCP_CONNECTIONS, MAX_TCP_PER_CLIENT, SELF_TEST_NAME, backup_address,
@@ -26,7 +25,7 @@ use spiderred_core::lan::dns::{
     servfail_for, set_id,
 };
 use spiderred_core::live::Resource;
-use spiderred_core::net_source::{DnsListener, HostFacts, NetSource, RawNetwork};
+use spiderred_core::net_source::{DnsHost, DnsListener, HostFacts, NetReader, RawNetwork};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::{broadcast, watch};
@@ -156,13 +155,15 @@ struct Running {
 /// Opens and closes the DNS sensor as the setting and the network say, and reports how it is
 /// doing.
 pub(crate) struct DnsSensor {
-    source: Arc<dyn NetSource>,
+    reader: Arc<dyn NetReader>,
+    /// The ports, the firewall and the facts. `None` where this backend cannot run a name server
+    /// (ADR-020).
+    dns: Option<Arc<dyn DnsHost>>,
     settings: watch::Receiver<Settings>,
     status: Arc<watch::Sender<DnsSensorStatus>>,
     events: broadcast::Sender<Resource>,
     alerts: AlertLog,
     clock: Clock,
-    mode: BackendMode,
     check_interval: Duration,
     self_test_interval: Duration,
     shared: Arc<Shared>,
@@ -224,7 +225,8 @@ impl DnsSensor {
     }
 
     pub(crate) fn new(
-        source: Arc<dyn NetSource>,
+        reader: Arc<dyn NetReader>,
+        dns: Option<Arc<dyn DnsHost>>,
         settings: watch::Receiver<Settings>,
         events: broadcast::Sender<Resource>,
         alerts: AlertLog,
@@ -250,13 +252,13 @@ impl DnsSensor {
         });
         let (status, status_rx) = watch::channel(DnsSensorStatus::default());
         let sensor = Self {
-            source,
+            reader,
+            dns,
             settings,
             status: Arc::new(status),
             events,
             alerts,
             clock: config.clock.clone(),
-            mode: config.mode,
             check_interval: config.dns_check_interval,
             self_test_interval: config.dns_self_test_interval,
             shared,
@@ -308,7 +310,7 @@ impl DnsSensor {
     pub(crate) async fn reconcile(&mut self, shutdown: &CancellationToken) {
         self.settings.borrow_and_update();
         let wanted = self.settings.borrow().dns_sensor;
-        if self.mode != BackendMode::Service {
+        if self.dns.is_none() {
             self.stop().await;
             self.set_state(if wanted {
                 DnsSensorState::NeedsService
@@ -370,17 +372,21 @@ impl DnsSensor {
 
     /// Opens the firewall and the ports and starts serving.
     async fn start(&mut self, address: Ipv4Addr) -> Result<(), DnsSensorProblem> {
-        let source = Arc::clone(&self.source);
+        let Some(dns) = self.dns.clone() else {
+            return Err(DnsSensorProblem::CannotListen);
+        };
         // Some rules may be there even if this fails, so they are closed later.
         self.firewall = Firewall::Open;
-        let opened = blocking(move || source.set_dns_firewall(true)).await;
+        let opened = {
+            let dns = Arc::clone(&dns);
+            blocking(move || dns.set_dns_firewall(true)).await
+        };
         if let Err(error) = opened {
             tracing::warn!(%error, "the DNS sensor could not open its firewall rules");
             return Err(DnsSensorProblem::Firewall);
         }
 
-        let source = Arc::clone(&self.source);
-        let listener = match blocking(move || source.open_dns_listener(address)).await {
+        let listener = match blocking(move || dns.open_dns_listener(address)).await {
             Ok(listener) => listener,
             Err(error) => {
                 let problem = if error.is_port_in_use() {
@@ -428,8 +434,11 @@ impl DnsSensor {
         if self.firewall == Firewall::Closed {
             return;
         }
-        let source = Arc::clone(&self.source);
-        match blocking(move || source.set_dns_firewall(false)).await {
+        let Some(dns) = self.dns.clone() else {
+            self.firewall = Firewall::Closed;
+            return;
+        };
+        match blocking(move || dns.set_dns_firewall(false)).await {
             Ok(()) => self.firewall = Firewall::Closed,
             Err(error) => {
                 // Tried again on the next look, as long as the sensor is switched off.
@@ -512,7 +521,7 @@ impl DnsSensor {
         }
 
         let wanted = self.settings.borrow().dns_sensor;
-        let state = if self.mode != BackendMode::Service {
+        let state = if self.dns.is_none() {
             if wanted {
                 DnsSensorState::NeedsService
             } else {
@@ -627,17 +636,17 @@ impl DnsSensor {
     }
 
     async fn read_host(&self) -> (Option<RawNetwork>, HostFacts) {
-        let source = Arc::clone(&self.source);
-        let net = blocking(move || source.network())
+        let reader = Arc::clone(&self.reader);
+        let net = blocking(move || reader.network())
             .await
             .unwrap_or_else(|error| {
                 tracing::warn!(%error, "the DNS sensor could not read the network");
                 None
             });
-        let source = Arc::clone(&self.source);
-        let facts = blocking(move || source.host_facts())
-            .await
-            .unwrap_or_default();
+        let Some(dns) = self.dns.clone() else {
+            return (net, HostFacts::default());
+        };
+        let facts = blocking(move || dns.host_facts()).await.unwrap_or_default();
         (net, facts)
     }
 }

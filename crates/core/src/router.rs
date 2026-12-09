@@ -1,7 +1,7 @@
 //! Reading the list of devices from a router (ADR-035).
 //!
 //! Everything here is pure: it builds the request bytes and reads the answer bytes. The service
-//! sends the request with [`crate::net_source::NetSource::tcp_exchange`], only to the router that
+//! sends the request with [`crate::net_source::LanProbe::tcp_exchange`], only to the router that
 //! was connected, and never writes anything to the router.
 //!
 //! One module for each kind of router. To add a kind: a variant of

@@ -1,7 +1,7 @@
 //! Pure domain model, API types and logic for `SpiderRed`.
 //!
-//! This crate performs no I/O. The operating system is reached only through the
-//! [`net_source::NetSource`] trait, which other crates implement.
+//! This crate performs no I/O. The operating system is reached only through the traits of
+//! [`net_source`], which other crates implement and [`host::Host`] bundles.
 #![forbid(unsafe_code)]
 
 pub mod alerts;
@@ -21,6 +21,7 @@ pub mod fake;
 pub mod filter;
 pub mod history;
 pub mod home_traffic;
+pub mod host;
 pub mod https_fetch;
 pub mod insights;
 pub mod lan;
