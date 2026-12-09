@@ -67,11 +67,17 @@ pub struct Upstream {
 
 impl Upstream {
     pub async fn start() -> Self {
-        let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let port = udp.local_addr().unwrap().port();
-        let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-            .await
-            .unwrap();
+        // The same port number for both; another test may have the TCP side, so try again.
+        let mut sockets = None;
+        for _ in 0..100 {
+            let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let port = udp.local_addr().unwrap().port();
+            if let Ok(tcp) = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
+                sockets = Some((udp, tcp, port));
+                break;
+            }
+        }
+        let (udp, tcp, port) = sockets.expect("a port that is free for UDP and TCP");
         let received: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
         let seen = Arc::clone(&received);
         tokio::spawn(async move {
