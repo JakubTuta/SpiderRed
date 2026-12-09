@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { RETENTION_CHOICES } from '@/features/history/ranges'
+import { RETENTION_CHOICES, retentionLabel } from '@/features/history/ranges'
 import { useDeleteHistory } from '@/features/history/use-history'
 
 import { useUpdateSettings } from './use-settings'
@@ -25,6 +25,8 @@ import { useUpdateSettings } from './use-settings'
 /** How long SpiderRed remembers how much data was used and when devices were online. */
 export function KeepHistorySetting({ settings }: { settings: Settings }) {
   const update = useUpdateSettings()
+  // A shorter time deletes history, so it waits here until the person agrees.
+  const [asking, setAsking] = useState<number | null>(null)
   // While a change is being saved, show the new choice right away.
   const days = update.isPending
     ? (update.variables.historyDays ?? settings.historyDays)
@@ -50,7 +52,9 @@ export function KeepHistorySetting({ settings }: { settings: Settings }) {
         <RadioGroup
           value={String(days)}
           onValueChange={(value) => {
-            update.mutate({ historyDays: Number(value) })
+            const chosen = Number(value)
+            if (chosen < settings.historyDays) setAsking(chosen)
+            else update.mutate({ historyDays: chosen })
           }}
           disabled={update.isPending}
           aria-label="Keep history for"
@@ -71,6 +75,35 @@ export function KeepHistorySetting({ settings }: { settings: Settings }) {
           </Alert>
         ) : null}
       </CardContent>
+      <Dialog
+        open={asking !== null}
+        onOpenChange={(next) => {
+          if (!next) setAsking(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Keep only {retentionLabel(asking ?? settings.historyDays)}?</DialogTitle>
+            <DialogDescription>
+              History older than that is deleted now, for good. You cannot undo it.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="outline">Cancel</Button>
+            </DialogClose>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (asking !== null) update.mutate({ historyDays: asking })
+                setAsking(null)
+              }}
+            >
+              Delete older history
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   )
 }

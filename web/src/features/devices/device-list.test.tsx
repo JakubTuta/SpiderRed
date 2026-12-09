@@ -144,7 +144,7 @@ describe('DeviceList', () => {
 
     // Both entries are called "Unnamed device"; the first one in the list is the offline one.
     const [first] = await screen.findAllByRole('button', {
-      name: 'Merge Unnamed device with another device',
+      name: 'Same device as… (Unnamed device)',
     })
     if (!first) throw new Error('no merge button')
     await user.click(first)
@@ -152,10 +152,14 @@ describe('DeviceList', () => {
     expect(within(dialog).queryByText('Your router')).not.toBeInTheDocument()
     expect(within(dialog).queryByText('This PC')).not.toBeInTheDocument()
 
-    const combine = within(dialog).getByRole('button', { name: 'Combine' })
+    const combine = within(dialog).getByRole('button', { name: 'Combine…' })
     expect(combine).toBeDisabled()
     await user.click(within(dialog).getByRole('radio', { name: /192\.168\.18\.106/ }))
     await user.click(combine)
+    // Nothing is combined until the person has seen both entries and agrees.
+    expect(fake.devices).toHaveLength(4)
+    expect(within(dialog).getByText(/Combine these two\?/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Yes, combine' }))
 
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -170,12 +174,44 @@ describe('DeviceList', () => {
     renderWithProviders(<DeviceList />)
 
     await user.click(
-      await screen.findByRole('button', { name: 'Merge Unnamed device with another device' }),
+      await screen.findByRole('button', { name: 'Same device as… (Unnamed device)' }),
     )
     expect(
       await screen.findByText('There are no other devices to combine this one with.'),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Combine' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Combine…' })).toBeDisabled()
+  })
+
+  it('shows enough of each entry to tell the devices apart, and lets the person go back', async () => {
+    fake.devices = [
+      ...fake.devices,
+      {
+        ...unnamedPhone(),
+        id: 4,
+        mac: 'da:a1:19:00:00:02',
+        vendor: 'Samsung',
+        ips: ['192.168.18.106'],
+      },
+    ]
+    const user = userEvent.setup()
+    renderWithProviders(<DeviceList />)
+
+    const [first] = await screen.findAllByRole('button', {
+      name: /Same device as… \(Unnamed device\)/,
+    })
+    if (!first) throw new Error('no merge button')
+    await user.click(first)
+    const dialog = await screen.findByRole('dialog')
+    const choice = within(dialog).getByRole('radio', { name: /192\.168\.18\.106/ })
+
+    expect(choice).toHaveAccessibleName(/da:a1:19:00:00:02/)
+    expect(choice).toHaveAccessibleName(/Samsung/)
+    await user.click(choice)
+    await user.click(within(dialog).getByRole('button', { name: 'Combine…' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Back' }))
+
+    expect(within(dialog).getByRole('radio', { name: /192\.168\.18\.106/ })).toBeChecked()
+    expect(fake.devices).toHaveLength(4)
   })
 
   it('explains when two entries could not be combined', async () => {
@@ -189,7 +225,7 @@ describe('DeviceList', () => {
     renderWithProviders(<DeviceList />)
 
     const [first] = await screen.findAllByRole('button', {
-      name: /Merge Unnamed device with another/,
+      name: /Same device as… \(Unnamed device\)/,
     })
     if (!first) throw new Error('no merge button')
     await user.click(first)
@@ -197,7 +233,8 @@ describe('DeviceList', () => {
     const [choice] = within(dialog).getAllByRole('radio')
     if (!choice) throw new Error('no choice')
     await user.click(choice)
-    await user.click(within(dialog).getByRole('button', { name: 'Combine' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Combine…' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Yes, combine' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Pick a different device')
   })
@@ -207,7 +244,7 @@ describe('DeviceList', () => {
 
     const router = (await screen.findByRole('heading', { name: 'Your router' })).closest('li')
     expect(
-      within(router as HTMLElement).queryByRole('button', { name: /Merge/ }),
+      within(router as HTMLElement).queryByRole('button', { name: /Same device as/ }),
     ).not.toBeInTheDocument()
   })
 

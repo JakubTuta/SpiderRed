@@ -216,6 +216,38 @@ describe('SettingsPage', () => {
     expect(fake.settings.discoveryEnabled).toBe(false)
   })
 
+  it('asks before a shorter time deletes the older history, and saves it when the person agrees', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('radio', { name: '1 week' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep only 1 week?' })
+    expect(fake.settings.historyDays).toBe(30)
+    // The dialog hides the page behind it from the accessibility tree.
+    expect(screen.getByRole('radio', { name: '1 month', hidden: true })).toBeChecked()
+    await user.click(within(dialog).getByRole('button', { name: 'Delete older history' }))
+
+    await waitFor(() => {
+      expect(fake.settings.historyDays).toBe(7)
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the history when the person changes their mind about a shorter time', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('radio', { name: '1 week' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep only 1 week?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(fake.settings.historyDays).toBe(30)
+    expect(screen.getByRole('radio', { name: '1 month' })).toBeChecked()
+  })
+
   it('explains when the time to keep history could not be saved', async () => {
     server.use(
       http.patch(api('/api/v1/settings'), () =>
