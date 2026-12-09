@@ -26,6 +26,29 @@ pub struct Health {
     pub mode: BackendMode,
 }
 
+/// What the desktop app's `api_connection` command tells its own window: where the backend
+/// listens and the token every request must carry (ADR-019). It is not an answer of the HTTP API.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DesktopConnection {
+    /// Where the backend listens, for example `http://127.0.0.1:51234`.
+    pub base_url: String,
+    /// The bearer token.
+    pub token: String,
+}
+
+// By hand, so that the token never reaches a log through `{:?}`.
+impl std::fmt::Debug for DesktopConnection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DesktopConnection")
+            .field("base_url", &self.base_url)
+            .field("token", &"<hidden>")
+            .finish()
+    }
+}
+
 /// Where a backend runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -1584,6 +1607,19 @@ impl std::fmt::Debug for ConnectRouterRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn does_not_print_the_token_of_a_desktop_connection() {
+        let connection = DesktopConnection {
+            base_url: "http://127.0.0.1:1".to_owned(),
+            token: "secret-token".to_owned(),
+        };
+
+        let text = format!("{connection:?}");
+
+        assert!(text.contains("http://127.0.0.1:1"), "{text}");
+        assert!(!text.contains("secret-token"), "{text}");
+    }
 
     #[test]
     fn update_request_accepts_string_and_null() {

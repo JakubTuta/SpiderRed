@@ -20,8 +20,7 @@ use std::time::Duration;
 
 use backend::Backend;
 use block_lists::BlockLists;
-use serde::Serialize;
-use spiderred_core::api::{BlockListRefresh, UpdateStatus};
+use spiderred_core::api::{BlockListRefresh, DesktopConnection, UpdateStatus};
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
 use updates::Updates;
@@ -32,24 +31,14 @@ const START_MINIMIZED_FLAG: &str = "--minimized";
 /// How long to wait for the backend to stop when the app quits.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
-/// How the UI reaches the backend.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ApiConnection {
-    /// Where the backend listens, for example `http://127.0.0.1:51234`.
-    base_url: String,
-    /// The token every request must carry (ADR-019).
-    token: String,
-}
-
 /// Tells the UI where the backend listens and which token it needs.
 #[tauri::command]
-async fn api_connection(backend: tauri::State<'_, Backend>) -> Result<ApiConnection, String> {
+async fn api_connection(backend: tauri::State<'_, Backend>) -> Result<DesktopConnection, String> {
     let connection = backend.connection().await.map_err(|error| {
         tracing::error!(error = %format!("{error:#}"), "no backend to connect to");
         "SpiderRed's background service is not answering.".to_owned()
     })?;
-    Ok(ApiConnection {
+    Ok(DesktopConnection {
         base_url: connection.base_url(),
         token: connection.token.as_str().to_owned(),
     })
