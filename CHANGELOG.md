@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- When the home name server blocks a website, or cannot get an answer, its reply now carries the extra record that modern resolvers expect when they sent one. Before, some resolvers treated the reply as coming from a broken server and retried or went to another one.
 - One device that opens many idle connections to the home name server can no longer lock every other device out of connections. Each device may keep four open.
 - A name server that is slow or gone no longer holds up the lookups of every device at home. The home name server now asks the next name server after 0.4 seconds, takes the first answer, and gives up after 2 seconds. Before, it asked them one after the other for 1.5 seconds each, which is longer than many devices wait.
 - The Blocking page no longer says that website rules, device rules and block lists are blocking while the home name server is off. It says they wait for the name server and where to switch it on. Before, it said "Blocking is on" while nothing was stopped.

@@ -326,14 +326,56 @@ pub fn servfail_for(query: &[u8]) -> Option<Vec<u8>> {
     if header.recursion_desired {
         flags |= 0x0100;
     }
-    let mut answer = Vec::with_capacity(HEADER_LEN + question.len());
+    let opt = query_has_opt(query, question.len());
+    let mut answer = Vec::with_capacity(HEADER_LEN + question.len() + OUR_OPT.len());
     answer.extend_from_slice(&header.id.to_be_bytes());
     answer.extend_from_slice(&flags.to_be_bytes());
     answer.extend_from_slice(&1u16.to_be_bytes());
-    answer.extend_from_slice(&[0; 6]);
+    answer.extend_from_slice(&[0; 4]);
+    answer.extend_from_slice(&u16::from(opt).to_be_bytes());
     answer.extend_from_slice(question);
+    if opt {
+        answer.extend_from_slice(&OUR_OPT);
+    }
     Some(answer)
 }
+
+/// The OPT record (RFC 6891) that goes into an answer to a query that had one: no options, no
+/// flags, and 1232 bytes as the size of a UDP message we take.
+const OUR_OPT: [u8; 11] = [0, 0, 41, 0x04, 0xD0, 0, 0, 0, 0, 0, 0];
+
+/// Whether a query carries an OPT record in its additional section. `question_len` is the length
+/// of its one question. A resolver that sent one expects one back, and may count an answer
+/// without one as a sign of a server that does not know EDNS.
+fn query_has_opt(query: &[u8], question_len: usize) -> bool {
+    let (Some(answers), Some(authority), Some(additional)) =
+        (u16_at(query, 6), u16_at(query, 8), u16_at(query, 10))
+    else {
+        return false;
+    };
+    let before_additional = usize::from(answers) + usize::from(authority);
+    let total = (before_additional + usize::from(additional)).min(MAX_RECORDS);
+    let mut at = HEADER_LEN + question_len;
+    for index in 0..total {
+        let Some((_, next)) = read_name(query, at) else {
+            return false;
+        };
+        let (Some(kind), Some(length)) = (u16_at(query, next), u16_at(query, next + 8)) else {
+            return false;
+        };
+        if index >= before_additional && kind == TYPE_OPT {
+            return true;
+        }
+        at = match (next + 10).checked_add(usize::from(length)) {
+            Some(end) if end <= query.len() => end,
+            _ => return false,
+        };
+    }
+    false
+}
+
+/// The record type `OPT` (EDNS0 options).
+const TYPE_OPT: u16 = 41;
 
 /// The record type `AAAA` (an IPv6 address).
 const TYPE_AAAA: u16 = 28;
@@ -365,12 +407,14 @@ pub fn blocked_answer(query: &[u8]) -> Option<Vec<u8>> {
     if header.recursion_desired {
         flags |= 0x0100;
     }
-    let mut answer = Vec::with_capacity(HEADER_LEN + question.len() + 12 + 16);
+    let opt = query_has_opt(query, question.len());
+    let mut answer = Vec::with_capacity(HEADER_LEN + question.len() + 12 + 16 + OUR_OPT.len());
     answer.extend_from_slice(&header.id.to_be_bytes());
     answer.extend_from_slice(&flags.to_be_bytes());
     answer.extend_from_slice(&1u16.to_be_bytes());
     answer.extend_from_slice(&u16::from(address_len.is_some()).to_be_bytes());
-    answer.extend_from_slice(&[0; 4]);
+    answer.extend_from_slice(&[0; 2]);
+    answer.extend_from_slice(&u16::from(opt).to_be_bytes());
     answer.extend_from_slice(question);
     if let Some(length) = address_len {
         // The name is a pointer to the one in the question, which starts at byte 12.
@@ -380,6 +424,9 @@ pub fn blocked_answer(query: &[u8]) -> Option<Vec<u8>> {
         answer.extend_from_slice(&BLOCKED_TTL_SECONDS.to_be_bytes());
         answer.extend_from_slice(&length.to_be_bytes());
         answer.resize(answer.len() + usize::from(length), 0);
+    }
+    if opt {
+        answer.extend_from_slice(&OUR_OPT);
     }
     Some(answer)
 }
@@ -742,6 +789,56 @@ mod tests {
         assert_eq!(first_question(&answer), first_question(&packet));
         let message = parse_message(&answer).unwrap();
         assert!(message.records.is_empty());
+    }
+
+    /// `packet` with the EDNS0 record that most resolvers send (RFC 6891): an OPT record in the
+    /// additional section, asking for 4096-byte answers and the DO flag.
+    fn with_opt(mut packet: Vec<u8>) -> Vec<u8> {
+        packet[10..12].copy_from_slice(&1u16.to_be_bytes());
+        packet.push(0); // the root name
+        packet.extend_from_slice(&41u16.to_be_bytes());
+        packet.extend_from_slice(&4096u16.to_be_bytes());
+        packet.extend_from_slice(&[0, 0, 0x80, 0]); // extended rcode 0, version 0, DO
+        packet.extend_from_slice(&0u16.to_be_bytes());
+        packet
+    }
+
+    /// What an answer to a query with an OPT record ends with: an empty OPT record of ours.
+    const EXPECTED_OPT: [u8; 11] = [0, 0, 41, 0x04, 0xD0, 0, 0, 0, 0, 0, 0];
+
+    #[test]
+    fn answers_a_server_failure_with_an_opt_record_when_the_query_had_one() {
+        let packet = with_opt(query(0x4242, "example.com"));
+        let answer = servfail_for(&packet).unwrap();
+
+        assert_eq!(u16_at(&answer, 10), Some(1), "one additional record");
+        assert!(answer.ends_with(&EXPECTED_OPT));
+        assert_eq!(parse_header(&answer).unwrap().rcode, 2);
+        assert!(parse_message(&answer).is_some());
+    }
+
+    #[test]
+    fn answers_a_blocked_lookup_with_an_opt_record_when_the_query_had_one() {
+        for kind in [1_u16, TYPE_AAAA, 65] {
+            let packet = with_opt(typed_query(7, "ads.example.com", kind));
+            let answer = blocked_answer(&packet).unwrap();
+
+            assert_eq!(u16_at(&answer, 10), Some(1), "type {kind}");
+            assert!(answer.ends_with(&EXPECTED_OPT), "type {kind}");
+            assert!(parse_message(&answer).is_some(), "type {kind}");
+        }
+    }
+
+    #[test]
+    fn adds_no_opt_record_when_the_query_had_none_or_it_is_cut_off() {
+        let plain = query(1, "example.com");
+        assert_eq!(u16_at(&servfail_for(&plain).unwrap(), 10), Some(0));
+        assert_eq!(u16_at(&blocked_answer(&plain).unwrap(), 10), Some(0));
+
+        let with = with_opt(plain);
+        let cut = &with[..with.len() - 3];
+        assert_eq!(u16_at(&servfail_for(cut).unwrap(), 10), Some(0));
+        assert_eq!(u16_at(&blocked_answer(cut).unwrap(), 10), Some(0));
     }
 
     #[test]
