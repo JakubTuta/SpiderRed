@@ -494,6 +494,58 @@ async fn answers_how_long_each_device_was_online() {
     assert_eq!(phone.buckets.iter().sum::<u32>(), 5);
 }
 
+/// The phone leaves the network: the table has the router only.
+fn phone_leaves(h: &Harness) {
+    h.source
+        .set_neighbors(vec![neighbor("192.168.1.1", ROUTER)]);
+}
+
+fn phone_is_back(h: &Harness) {
+    h.source.set_neighbors(vec![
+        neighbor("192.168.1.1", ROUTER),
+        neighbor("192.168.1.20", PHONE),
+    ]);
+}
+
+async fn phone_online_seconds(h: &Harness) -> u32 {
+    let devices: DevicePresenceList = get!(h, "/api/v1/history/devices?range=hour");
+    devices.items.iter().map(|d| d.online_seconds).sum()
+}
+
+#[tokio::test]
+async fn counts_a_device_online_only_up_to_its_last_confirmation() {
+    let mut h = harness().await;
+    h.advance(5);
+    h.app.poll_now().await;
+    phone_leaves(&h);
+    // The phone still shows as online for ten minutes, but nobody has seen it.
+    for _ in 0..6 {
+        h.advance(5);
+        h.app.poll_now().await;
+    }
+    h.app.flush_history_now().await;
+
+    assert_eq!(phone_online_seconds(&h).await, 5);
+}
+
+#[tokio::test]
+async fn counts_the_quiet_stretch_when_a_device_answers_again() {
+    let mut h = harness().await;
+    h.advance(5);
+    h.app.poll_now().await;
+    phone_leaves(&h);
+    for _ in 0..4 {
+        h.advance(5);
+        h.app.poll_now().await;
+    }
+    phone_is_back(&h);
+    h.advance(5);
+    h.app.poll_now().await;
+    h.app.flush_history_now().await;
+
+    assert_eq!(phone_online_seconds(&h).await, 30);
+}
+
 #[tokio::test]
 async fn refuses_a_range_it_does_not_know() {
     let h = harness().await;

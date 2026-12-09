@@ -309,6 +309,22 @@ impl HistoryBuffer {
         self.trim();
     }
 
+    /// The device was online from `from` to `to`. The time goes into the minutes it belongs to,
+    /// so a long stretch does not fill one minute beyond its length.
+    pub fn add_online_span(&mut self, device: DeviceId, from: Timestamp, to: Timestamp) {
+        let end = to.as_millisecond();
+        let mut start = from.as_millisecond();
+        while start < end {
+            let minute_start = start - start.rem_euclid(MINUTE_MS);
+            let stop = end.min(minute_start + MINUTE_MS);
+            let minute = self.minutes.entry(minute_start).or_default();
+            let entry = minute.online_ms.entry(device).or_default();
+            *entry = entry.saturating_add(u64::try_from(stop - start).unwrap_or(0));
+            start = stop;
+        }
+        self.trim();
+    }
+
     /// This PC's traffic was measured for `elapsed` up to `at`, and these programs moved data.
     pub fn add_pc(&mut self, at: Timestamp, elapsed: Duration, uses: &[PcUse<'_>]) {
         let ms = millis(elapsed);
@@ -963,6 +979,35 @@ mod tests {
             .unwrap();
         assert_eq!(watch.totals.measured_ms, 5_000);
         assert_eq!(watch.totals.received, 0);
+    }
+
+    #[test]
+    fn books_a_long_online_span_into_the_minutes_it_covers() {
+        let mut buffer = HistoryBuffer::new();
+        let phone = DeviceId(2);
+        buffer.add_online_span(
+            phone,
+            at("2026-12-02T10:04:30Z"),
+            at("2026-12-02T10:06:10Z"),
+        );
+        let batch = buffer.drain(&utc());
+
+        let mut minutes: Vec<(i64, u64)> = batch
+            .presence
+            .iter()
+            .filter(|row| row.resolution == HistoryResolution::Minute)
+            .map(|row| (row.bucket_ms, row.online_ms))
+            .collect();
+        minutes.sort_unstable();
+        let start = |text: &str| at(text).as_millisecond();
+        assert_eq!(
+            minutes,
+            [
+                (start("2026-12-02T10:04:00Z"), 30_000),
+                (start("2026-12-02T10:05:00Z"), 60_000),
+                (start("2026-12-02T10:06:00Z"), 10_000),
+            ]
+        );
     }
 
     #[test]

@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **How long each device was online** (History) no longer counts the ten minutes after a device left. A device is shown as online for ten minutes after SpiderRed last saw it, and all of that time was counted. Now the time counts up to the last time the device answered, and a quiet stretch between two answers still counts.
 - SpiderRed now follows a change of the time zone of the PC while it runs. Before, the background helper read it once when it started, so days of history, the weekly summary and block schedules kept the old time until the next restart. If the zone cannot be read, SpiderRed says so in its log and uses UTC.
 - Keeping the history under its size limit no longer freezes SpiderRed for a while on a large history. Cleaning up used to read every row of every history table for each day it removed.
 - Device names found by a network search are no longer lost when saving fails for a moment. They are kept and saved with the next try.

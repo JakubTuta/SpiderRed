@@ -22,7 +22,7 @@ use spiderred_core::net_source::{
     NetSource, NetSourceError, ProgramBytes, RawConnection, RawNetwork, TrafficReading,
 };
 use spiderred_core::network::network_summary;
-use spiderred_core::presence::Presence;
+use spiderred_core::presence::{OnlineTime, Presence};
 use spiderred_core::program_files::ProgramFiles;
 use spiderred_core::router::RouterHost;
 use spiderred_core::traffic::TrafficWindow;
@@ -88,6 +88,10 @@ pub(crate) struct Monitor {
     history_pending: VecDeque<HistoryBatch>,
     /// When the network was last polled, by the history clock. The first poll only starts it.
     history_network_at: Option<Timestamp>,
+    /// When the devices were last read, by the real clock: what answered since then is online.
+    presence_polled_at: Option<Timestamp>,
+    /// Which online time is booked in the history.
+    online_time: OnlineTime,
     /// When traffic was last read, by the history clock. The first reading only starts it.
     history_traffic_at: Option<Timestamp>,
     failing: bool,
@@ -140,6 +144,8 @@ impl Monitor {
             history: HistoryBuffer::new(),
             history_pending: VecDeque::new(),
             history_network_at: None,
+            presence_polled_at: None,
+            online_time: OnlineTime::new(),
             history_traffic_at: None,
             failing: false,
         }
@@ -356,29 +362,39 @@ impl Monitor {
         self.publish();
     }
 
-    /// Adds the time since the last poll to the history: SpiderRed ran, and these devices were
-    /// online. A gap that is longer than two polls (the PC slept) counts as two polls only.
+    /// Adds the time since the last poll to the history: SpiderRed ran, and the devices that
+    /// answered since then were online (see [`OnlineTime`]). A gap that is longer than two
+    /// polls (the PC slept) counts as two polls only.
     fn record_network_history(&mut self, now: Timestamp) {
         let at = self.config.clock.now();
+        let polled_before = self.presence_polled_at.replace(now);
         let Some(before) = self.history_network_at.replace(at) else {
             return;
         };
-        let Some(elapsed) = elapsed_since(before, at, self.config.network_interval * 2) else {
+        let longest = self.config.network_interval * 2;
+        let Some(elapsed) = elapsed_since(before, at, longest) else {
+            self.online_time.forget();
             return;
         };
-        let online: Vec<DeviceId> = build_devices(
-            &self.stored,
-            &self.sightings,
-            self.network.as_ref(),
-            &self.presence,
-            now,
-        )
-        .iter()
-        .filter(|device| device.online)
-        .map(|device| DeviceId(device.id))
-        .collect();
+        if at.duration_since(before).unsigned_abs() > longest {
+            self.online_time.forget();
+        }
+        let since = polled_before.unwrap_or(now);
+        let confirmed: Vec<DeviceId> = self
+            .stored
+            .iter()
+            .filter(|device| {
+                std::iter::once(device.mac)
+                    .chain(device.other_macs.iter().copied())
+                    .any(|mac| self.presence.confirmed_since(mac, since))
+            })
+            .map(|device| device.id)
+            .collect();
         self.history.add_watch(at, elapsed);
-        self.history.add_presence(at, elapsed, &online);
+        for span in self.online_time.book(at, elapsed, &confirmed) {
+            self.history
+                .add_online_span(span.device, span.from, span.to);
+        }
     }
 
     /// Adds what programs moved since the last reading to the history: per program, and per
