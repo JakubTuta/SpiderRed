@@ -256,7 +256,16 @@ async fn needs_an_administrator_to_connect_or_forget_and_sends_nothing_without_o
     let (status, body) = get_json(&home.h.router, "/api/v1/router").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["canChange"], false);
-    assert_eq!(body["passwordHint"], PASSWORD, "a hint is not a secret");
+    assert_eq!(
+        body["userHint"],
+        Value::Null,
+        "nobody else needs the usual login"
+    );
+    assert_eq!(
+        body["passwordHint"],
+        Value::Null,
+        "nobody else needs the usual login"
+    );
 }
 
 #[tokio::test]

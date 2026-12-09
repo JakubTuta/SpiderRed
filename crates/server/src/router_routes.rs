@@ -202,10 +202,13 @@ async fn status(state: &AppState, caller: &Caller) -> Result<RouterStatus, ApiEr
     };
     let reading = connection.is_some() && in_service;
     // A router that works has its password. Its answer then holds nothing that could be it.
-    let wants_login = matches!(
-        current,
-        RouterState::NotConnected | RouterState::WrongPassword | RouterState::SecretUnreadable
-    );
+    let can_change = in_service && caller.can_change();
+    // The usual login is offered to the person who can connect, and to nobody else.
+    let wants_login = can_change
+        && matches!(
+            current,
+            RouterState::NotConnected | RouterState::WrongPassword | RouterState::SecretUnreadable
+        );
     Ok(RouterStatus {
         maker,
         suggested,
@@ -220,6 +223,6 @@ async fn status(state: &AppState, caller: &Caller) -> Result<RouterStatus, ApiEr
             .zip(mac)
             .filter(|_| wants_login)
             .and_then(|(kind, mac)| router::password_hint(kind, mac)),
-        can_change: in_service && caller.can_change(),
+        can_change,
     })
 }

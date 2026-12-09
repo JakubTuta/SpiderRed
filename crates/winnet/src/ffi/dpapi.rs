@@ -1,9 +1,10 @@
 //! Windows data protection (DPAPI): seals a small secret so only the account that sealed it can
 //! open it again (ADR-035).
 //!
-//! The service runs as `LocalSystem`, so a secret it seals can be opened only by `LocalSystem`.
-//! Another user of this PC, even an administrator, cannot read it from the database file.
-//! Nothing is bound to the machine: a copy of the database on another PC cannot be opened.
+//! The service runs as `LocalSystem`, so a secret it seals opens only as `LocalSystem`. An ordinary
+//! user of this PC cannot open it, and a copy of the database on another PC cannot either. An
+//! administrator of this PC can: they can run code as `LocalSystem`. This protects the password
+//! from copied files and from ordinary users, not from an administrator.
 
 use spiderred_core::net_source::NetSourceError;
 use windows::Win32::Foundation::{HLOCAL, LocalFree};
