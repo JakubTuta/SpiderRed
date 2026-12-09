@@ -57,7 +57,7 @@ pub async fn app_with(
     let mut config = ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap());
     config.mode = mode;
     // A schedule means a wall clock, so the tests fix the zone.
-    config.time_zone = TimeZone::UTC;
+    config.time_zone = TimeZone::UTC.into();
     let clock_ms = Arc::clone(&now_ms);
     config.clock = Clock::from_fn(move || {
         Timestamp::from_millisecond(clock_ms.load(Ordering::SeqCst)).unwrap()

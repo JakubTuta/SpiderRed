@@ -100,7 +100,7 @@ async fn harness_with(history_max_bytes: u64) -> Harness {
         START.parse::<Timestamp>().unwrap().as_millisecond(),
     ));
     let mut config = ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap());
-    config.time_zone = TimeZone::UTC;
+    config.time_zone = TimeZone::UTC.into();
     config.history_max_bytes = history_max_bytes;
     config.clock = {
         let clock_ms = Arc::clone(&clock_ms);

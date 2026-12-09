@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- SpiderRed now follows a change of the time zone of the PC while it runs. Before, the background helper read it once when it started, so days of history, the weekly summary and block schedules kept the old time until the next restart. If the zone cannot be read, SpiderRed says so in its log and uses UTC.
 - Keeping the history under its size limit no longer freezes SpiderRed for a while on a large history. Cleaning up used to read every row of every history table for each day it removed.
 - Device names found by a network search are no longer lost when saving fails for a moment. They are kept and saved with the next try.
 - **Delete history** no longer lets a little of the deleted history come back. If it ran while SpiderRed was saving the last minute, that minute was written after the delete.

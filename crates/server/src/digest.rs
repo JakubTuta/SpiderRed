@@ -31,6 +31,7 @@ use crate::alert_log::AlertLog;
 use crate::clock::Clock;
 use crate::config::ServerConfig;
 use crate::report::gather;
+use crate::zone::Zone;
 
 /// The summary is sent from this hour of the day on this PC (included).
 const FIRST_HOUR: i8 = 9;
@@ -60,7 +61,7 @@ pub(crate) struct DigestSender {
     log: AlertLog,
     every: Duration,
     clock: Clock,
-    time_zone: TimeZone,
+    time_zone: Zone,
 }
 
 impl DigestSender {
@@ -104,7 +105,7 @@ impl DigestSender {
             return;
         }
         let now = self.clock.now();
-        let hour = now.to_zoned(self.time_zone.clone()).hour();
+        let hour = now.to_zoned(self.time_zone.get()).hour();
         if !(FIRST_HOUR..LAST_HOUR).contains(&hour) || !self.log.read_within(DESKTOP_WITHIN) {
             return;
         }
@@ -112,7 +113,7 @@ impl DigestSender {
         let store = Arc::clone(&self.store);
         let live = self.live.borrow().clone();
         let settings = *self.settings.borrow();
-        let zone = self.time_zone.clone();
+        let zone = self.time_zone.get();
         let due =
             tokio::task::spawn_blocking(move || prepare(&store, &live, settings, now, &zone)).await;
         match due {

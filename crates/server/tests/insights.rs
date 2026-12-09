@@ -63,7 +63,7 @@ async fn harness() -> Harness {
     }));
     let store = Arc::new(Store::open_in_memory().unwrap());
     let mut config = ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap());
-    config.time_zone = TimeZone::UTC;
+    config.time_zone = TimeZone::UTC.into();
     config.clock = Clock::from_fn(|| NOW.parse().unwrap());
     let app = App::new(
         ADDR.parse().unwrap(),

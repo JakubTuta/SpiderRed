@@ -3,7 +3,6 @@ use std::time::Instant;
 
 use std::net::SocketAddr;
 
-use jiff::tz::TimeZone;
 use spiderred_core::api::{BackendMode, DnsSensorStatus, Settings};
 use spiderred_core::live::{LiveState, Resource};
 use spiderred_core::net_source::NetSource;
@@ -15,6 +14,7 @@ use crate::alert_log::AlertLog;
 use crate::blocking::BlockingHandle;
 use crate::clock::Clock;
 use crate::router::RouterHandle;
+use crate::zone::Zone;
 
 /// Shared state handed to every request handler.
 #[derive(Clone)]
@@ -36,7 +36,7 @@ pub(crate) struct AppState {
     /// The time history is booked at.
     pub clock: Clock,
     /// The time zone whose midnight starts a day of history.
-    pub time_zone: TimeZone,
+    pub time_zone: Zone,
     /// When the server started.
     pub started: Instant,
     /// Cancelled when the server shuts down; ends long-lived streams.

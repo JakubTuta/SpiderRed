@@ -182,7 +182,7 @@ async fn update_settings(
     // sees the switch on with the old marker.
     let turning_digest_on =
         request.weekly_digest == Some(true) && !state.settings.borrow().weekly_digest;
-    let this_week = week_start(state.clock.now(), &state.time_zone);
+    let this_week = week_start(state.clock.now(), &state.time_zone.get());
     let store = std::sync::Arc::clone(&state.store);
     let saved = tokio::task::spawn_blocking(move || {
         if turning_digest_on {

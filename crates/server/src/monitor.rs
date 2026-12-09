@@ -203,7 +203,7 @@ impl Monitor {
         }
         self.collect_lookups();
         if !self.history.is_empty() {
-            let mut batch = self.history.drain(&self.config.time_zone);
+            let mut batch = self.history.drain(&self.config.time_zone.get());
             if !batch.is_empty() {
                 // Saved with every batch that names the program, so a row that was pruned or
                 // deleted in between comes back with the next minute of use.

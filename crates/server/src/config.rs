@@ -1,11 +1,11 @@
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
-use jiff::tz::TimeZone;
 use spiderred_core::api::BackendMode;
 
 use crate::auth::ApiToken;
 use crate::clock::Clock;
+use crate::zone::Zone;
 
 /// History may grow the database to this many bytes (ADR-022). Above it the oldest day of
 /// history is deleted.
@@ -61,8 +61,8 @@ pub struct ServerConfig {
     pub dns_upstream_host: Option<Ipv4Addr>,
     /// How often the rules are looked at to see which of them apply now (ADR-030).
     pub blocking_interval: Duration,
-    /// The time zone whose midnight starts a day of history.
-    pub time_zone: TimeZone,
+    /// The time zone whose midnight starts a day of history, and that schedules follow.
+    pub time_zone: Zone,
     /// The time history is booked at.
     pub clock: Clock,
 }
@@ -94,7 +94,7 @@ impl ServerConfig {
             dns_upstream_port: 53,
             dns_upstream_host: None,
             blocking_interval: Duration::from_secs(2),
-            time_zone: TimeZone::try_system().unwrap_or(TimeZone::UTC),
+            time_zone: Zone::system(),
             clock: Clock::system(),
         }
     }

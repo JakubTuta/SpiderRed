@@ -82,7 +82,7 @@ async fn harness_on(store: Arc<Store>) -> Harness {
         START.parse::<Timestamp>().unwrap().as_millisecond(),
     ));
     let mut config = ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap());
-    config.time_zone = TimeZone::UTC;
+    config.time_zone = TimeZone::UTC.into();
     config.clock = {
         let clock_ms = Arc::clone(&clock_ms);
         Clock::from_fn(move || {

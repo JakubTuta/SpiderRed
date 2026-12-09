@@ -240,7 +240,7 @@ async fn saves_the_bytes_between_two_readings_in_the_history() {
     let now_ms = Arc::new(AtomicI64::new(start));
     let config = ServerConfig {
         probe_spacing: Duration::ZERO,
-        time_zone: TimeZone::UTC,
+        time_zone: TimeZone::UTC.into(),
         clock: {
             let now_ms = Arc::clone(&now_ms);
             Clock::from_fn(move || {

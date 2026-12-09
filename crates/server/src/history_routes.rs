@@ -100,7 +100,7 @@ fn window(state: &AppState, query: Option<&str>) -> Result<Window, ApiError> {
 }
 
 fn window_of(state: &AppState, range: HistoryRange) -> Result<Window, ApiError> {
-    let starts = history::window(range, state.clock.now(), &state.time_zone);
+    let starts = history::window(range, state.clock.now(), &state.time_zone.get());
     let (Some(first), Some(last)) = (starts.first(), starts.last()) else {
         return Err(ApiError::internal());
     };
@@ -416,7 +416,7 @@ pub(crate) async fn lookup_coverage(state: &AppState) -> Result<DnsCoverage, Api
         HistoryResolution::Hour,
         jiff::Timestamp::from_millisecond(now.saturating_sub(COVERAGE_MS))
             .unwrap_or(jiff::Timestamp::UNIX_EPOCH),
-        &state.time_zone,
+        &state.time_zone.get(),
     )
     .as_millisecond();
     let (pairs, sensor) = read(state, move |store| {

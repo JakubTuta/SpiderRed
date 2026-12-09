@@ -106,7 +106,7 @@ pub(crate) async fn build_status(
             matches!(rule.subject, RuleSubject::Device { .. })
                 && rule.mode == RuleMode::Enforce
                 && rule.enabled
-                && timing::is_active(&rule.timing, now, &state.time_zone)
+                && timing::is_active(&rule.timing, now, &state.time_zone.get())
         })
         .count();
     let pause = effective_pause(pause, now);
@@ -147,7 +147,7 @@ pub(crate) fn announce(state: &AppState) {
 
 /// A rule with `in_effect` filled in: switched on, and its timing says it applies now.
 fn with_effect(mut rule: Rule, now: Timestamp, state: &AppState) -> Rule {
-    rule.in_effect = rule.enabled && timing::is_active(&rule.timing, now, &state.time_zone);
+    rule.in_effect = rule.enabled && timing::is_active(&rule.timing, now, &state.time_zone.get());
     rule
 }
 

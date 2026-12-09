@@ -189,7 +189,7 @@ pub async fn harness() -> Harness {
     ));
     let mut config = ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap());
     config.mode = BackendMode::Service;
-    config.time_zone = TimeZone::UTC;
+    config.time_zone = TimeZone::UTC.into();
     config.dns_upstream_host = Some(Ipv4Addr::LOCALHOST);
     config.dns_upstream_port = upstream.port;
     config.dns_upstream_timeout = Duration::from_millis(300);

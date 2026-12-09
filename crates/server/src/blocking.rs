@@ -11,7 +11,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use spiderred_core::api::{BackendMode, PauseReason, Rule};
 use spiderred_core::blocklists;
@@ -30,6 +29,7 @@ use crate::alert_log::AlertLog;
 use crate::clock::Clock;
 use crate::config::ServerConfig;
 use crate::name_filter::FilterPublisher;
+use crate::zone::Zone;
 
 /// What the Blocker found out about how well blocking works. Published for the status route.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -81,7 +81,7 @@ pub(crate) struct Blocker {
     clock: Clock,
     mode: BackendMode,
     interval: Duration,
-    time_zone: TimeZone,
+    time_zone: Zone,
     wake: Arc<Notify>,
     health: watch::Sender<Health>,
     /// The devices, to tell which device an address belongs to.
@@ -300,7 +300,7 @@ impl Blocker {
         let desired = if paused {
             DesiredPrograms::default()
         } else {
-            desired_programs(&rules, now, &self.time_zone, &self.known)
+            desired_programs(&rules, now, &self.time_zone.get(), &self.known)
         };
         let waiting = self.failed && self.retry_at.is_some_and(|at| now < at);
         if waiting || (desired.paths == self.applied && !self.failed) {
@@ -351,7 +351,7 @@ impl Blocker {
             let devices = Arc::clone(&self.live.borrow());
             DnsFilter::new(
                 clients_by_address(&devices.devices),
-                name_rules(rules, now, &self.time_zone),
+                name_rules(rules, now, &self.time_zone.get()),
                 lists,
             )
         };
