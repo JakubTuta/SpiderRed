@@ -48,7 +48,18 @@ fn read_row(row: &MIB_IPNET_ROW2) -> Option<RawNeighbor> {
         return None;
     }
     let [m0, m1, m2, m3, m4, m5, ..] = row.PhysicalAddress;
-    let state = match row.State.0 {
+    Some(RawNeighbor {
+        interface_index: row.InterfaceIndex,
+        ip: ip_from_inet(&row.Address)?,
+        mac: MacAddress::new([m0, m1, m2, m3, m4, m5]),
+        state: state_from_code(row.State.0)?,
+    })
+}
+
+/// The state Windows names with `code` (`NL_NEIGHBOR_STATE`). `None` for a number it does not
+/// define, so a new state is skipped instead of guessed.
+fn state_from_code(code: i32) -> Option<NeighborState> {
+    Some(match code {
         0 => NeighborState::Unreachable,
         1 => NeighborState::Incomplete,
         2 => NeighborState::Probe,
@@ -57,11 +68,41 @@ fn read_row(row: &MIB_IPNET_ROW2) -> Option<RawNeighbor> {
         5 => NeighborState::Reachable,
         6 => NeighborState::Permanent,
         _ => return None,
-    };
-    Some(RawNeighbor {
-        interface_index: row.InterfaceIndex,
-        ip: ip_from_inet(&row.Address)?,
-        mac: MacAddress::new([m0, m1, m2, m3, m4, m5]),
-        state,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Networking::WinSock::{
+        NlnsDelay, NlnsIncomplete, NlnsPermanent, NlnsProbe, NlnsReachable, NlnsStale,
+        NlnsUnreachable,
+    };
+
+    use super::*;
+
+    #[test]
+    fn maps_every_state_windows_defines_and_nothing_else() {
+        // The numbers are Windows': the constants say which state each one is.
+        assert_eq!(
+            state_from_code(NlnsUnreachable.0),
+            Some(NeighborState::Unreachable)
+        );
+        assert_eq!(
+            state_from_code(NlnsIncomplete.0),
+            Some(NeighborState::Incomplete)
+        );
+        assert_eq!(state_from_code(NlnsProbe.0), Some(NeighborState::Probe));
+        assert_eq!(state_from_code(NlnsDelay.0), Some(NeighborState::Delay));
+        assert_eq!(state_from_code(NlnsStale.0), Some(NeighborState::Stale));
+        assert_eq!(
+            state_from_code(NlnsReachable.0),
+            Some(NeighborState::Reachable)
+        );
+        assert_eq!(
+            state_from_code(NlnsPermanent.0),
+            Some(NeighborState::Permanent)
+        );
+        assert_eq!(state_from_code(7), None);
+        assert_eq!(state_from_code(-1), None);
+    }
 }

@@ -9,17 +9,16 @@
 //! The two providers are switched on one by one. The network provider needs administrator
 //! rights, the lookup provider does not, so a program without rights still gets names.
 
-use std::collections::HashMap;
 use std::ffi::c_void;
-use std::net::{IpAddr, Ipv4Addr};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use spiderred_core::etw::collected::{Collected, Moved};
 use spiderred_core::etw::dns_client::{self, DnsAnswer};
-use spiderred_core::etw::kernel_network::{self, Direction, KEYWORD_IPV4, KEYWORD_IPV6};
+use spiderred_core::etw::kernel_network::{self, KEYWORD_IPV4, KEYWORD_IPV6};
 use spiderred_core::net_source::NetSourceError;
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS, WIN32_ERROR};
 use windows::Win32::System::Diagnostics::Etw::{
@@ -70,40 +69,7 @@ const INVALID_HANDLE: u64 = u64::MAX;
 /// Room after the properties for the names Windows writes back, in bytes.
 const NAME_ROOM: usize = 2 * 1024;
 
-/// The most finished lookups kept between two readings. A reading comes every few seconds, so
-/// this is far more than a PC makes in that time.
-const MAX_PENDING_LOOKUPS: usize = 4_000;
-
-/// The most (process, remote address) pairs kept between two readings (ADR-023). A reading comes
-/// every few seconds, so a PC that keeps this many pairs apart is doing something unusual. Bytes
-/// beyond it are counted for the process under the unspecified address, so totals stay right.
-const MAX_FLOWS: usize = 8_192;
-
-/// What one process sent and received, to one address.
-#[derive(Debug, Default, Clone, Copy)]
-struct Bytes {
-    sent: u64,
-    received: u64,
-}
-
-/// What the callback has collected since the last reading.
-#[derive(Default)]
-struct Collected {
-    bytes: HashMap<(u32, IpAddr), Bytes>,
-    lookups: Vec<DnsAnswer>,
-}
-
 type Shared = Mutex<Collected>;
-
-/// What a process moved to or from one address, as handed to the caller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Moved {
-    pub(crate) pid: u32,
-    /// The address on the other side, or `0.0.0.0` for the flows beyond [`MAX_FLOWS`].
-    pub(crate) remote: IpAddr,
-    pub(crate) sent: u64,
-    pub(crate) received: u64,
-}
 
 /// Which providers the session could switch on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,21 +184,12 @@ impl Session {
     /// What every process moved to or from every address since the last call.
     pub(crate) fn take_bytes(&self) -> Vec<Moved> {
         self.report_losses();
-        let taken = std::mem::take(&mut self.lock().bytes);
-        taken
-            .into_iter()
-            .map(|((pid, remote), bytes)| Moved {
-                pid,
-                remote,
-                sent: bytes.sent,
-                received: bytes.received,
-            })
-            .collect()
+        self.lock().take_bytes()
     }
 
     /// The lookups that finished since the last call.
     pub(crate) fn take_lookups(&self) -> Vec<DnsAnswer> {
-        std::mem::take(&mut self.lock().lookups)
+        self.lock().take_lookups()
     }
 
     /// Says so in the log when Windows dropped events because they came faster than they were
@@ -360,35 +317,20 @@ unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
             else {
                 return;
             };
-            // Programs talking to each other on this PC are not network use.
-            if flow.is_loopback() {
-                return;
-            }
-            let mut collected = shared.lock().unwrap_or_else(PoisonError::into_inner);
-            let remote = flow.remote();
-            let key = if collected.bytes.len() < MAX_FLOWS
-                || collected.bytes.contains_key(&(flow.pid, remote))
-            {
-                (flow.pid, remote)
-            } else {
-                (flow.pid, IpAddr::V4(Ipv4Addr::UNSPECIFIED))
-            };
-            let entry = collected.bytes.entry(key).or_default();
-            let bytes = u64::from(flow.bytes);
-            match flow.direction {
-                Direction::Sent => entry.sent = entry.sent.saturating_add(bytes),
-                Direction::Received => entry.received = entry.received.saturating_add(bytes),
-            }
+            shared
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .add_flow(&flow);
         } else if header.ProviderId == DNS_CLIENT {
             let Some(answer) =
                 dns_client::parse(descriptor.Id, descriptor.Version, header.ProcessId, payload)
             else {
                 return;
             };
-            let mut collected = shared.lock().unwrap_or_else(PoisonError::into_inner);
-            if collected.lookups.len() < MAX_PENDING_LOOKUPS {
-                collected.lookups.push(answer);
-            }
+            shared
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .add_lookup(answer);
         }
     }));
 }

@@ -85,6 +85,16 @@ impl WinNetSource {
     }
 }
 
+/// Whether the trace session is to be started now: never asked yet, or the pause after a
+/// failure has passed.
+fn may_start(trace: &Trace) -> bool {
+    match trace {
+        Trace::NotStarted => true,
+        Trace::Failed(at) => at.elapsed() >= TRACE_RETRY,
+        Trace::Running(_) => false,
+    }
+}
+
 /// The trace session, started if it is not running and it is time to try. `None` when it
 /// cannot run: no rights for either provider, or it ended and the pause before the next try
 /// has not passed.
@@ -95,12 +105,7 @@ fn running(trace: &mut Trace) -> Option<&Session> {
         tracing::warn!("the trace session ended; will try to start it again");
         *trace = Trace::Failed(Instant::now());
     }
-    let may_start = match trace {
-        Trace::NotStarted => true,
-        Trace::Failed(at) => at.elapsed() >= TRACE_RETRY,
-        Trace::Running(_) => false,
-    };
-    if may_start {
+    if may_start(trace) {
         *trace = match Session::start() {
             Ok(session) => Trace::Running(session),
             Err(error) => {
@@ -279,4 +284,23 @@ const DNS_PORT: u16 = 53;
 /// behind (ADR-027). Removing rules that are not there is not an error.
 pub fn remove_dns_firewall_rules() -> Result<(), NetSourceError> {
     firewall::set_dns_rules(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn starts_the_trace_the_first_time_it_is_asked_for_traffic() {
+        assert!(may_start(&Trace::NotStarted));
+    }
+
+    #[test]
+    fn waits_a_minute_after_the_trace_failed_and_then_tries_again() {
+        assert!(!may_start(&Trace::Failed(Instant::now())));
+        let long_ago = Instant::now()
+            .checked_sub(TRACE_RETRY + Duration::from_secs(1))
+            .unwrap();
+        assert!(may_start(&Trace::Failed(long_ago)));
+    }
 }

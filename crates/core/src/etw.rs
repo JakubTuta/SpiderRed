@@ -4,6 +4,7 @@
 //! payload bytes. These parsers turn that into plain values. They never trust the bytes: every
 //! read is bounds-checked, an event they do not know gives `None`, and nothing here can panic.
 
+pub mod collected;
 pub mod dns_client;
 pub mod kernel_network;
 
