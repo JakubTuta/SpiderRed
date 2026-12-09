@@ -21,6 +21,7 @@ pub mod fake;
 pub mod filter;
 pub mod history;
 pub mod home_traffic;
+pub mod https_fetch;
 pub mod insights;
 pub mod lan;
 pub mod live;

@@ -3,11 +3,13 @@
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::Context;
 use spiderred_core::api::BackendMode;
 use spiderred_server::{ApiToken, ENDPOINT_FILE, Endpoint, ServerConfig, data_dir_beside};
 use spiderred_store::Store;
+use spiderred_winnet::WinHttpFetch;
 use spiderred_winnet::files::{
     Readers, check_install_is_locked, create_private_folder, is_trusted_folder, write_file,
 };
@@ -88,6 +90,8 @@ fn work(stop: StopSignal) -> anyhow::Result<()> {
         .build()
         .context("could not start the async runtime")?;
     let result = runtime.block_on(serve(&data_dir, stop));
+    // A download that is still under way must not keep the service from stopping.
+    runtime.shutdown_timeout(Duration::from_secs(5));
     match &result {
         Ok(()) => tracing::info!("the service stopped"),
         Err(error) => tracing::error!(error = %format!("{error:#}"), "the service failed"),
@@ -146,6 +150,7 @@ async fn serve(data_dir: &Path, stop: StopSignal) -> anyhow::Result<()> {
 
     let mut config = ServerConfig::new(token);
     config.mode = BackendMode::Service;
+    config.list_fetch = Some(Arc::new(WinHttpFetch));
     if cfg!(debug_assertions) {
         config.allowed_origins.push(DEV_ORIGIN.to_owned());
     }

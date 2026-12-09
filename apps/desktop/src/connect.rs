@@ -136,21 +136,6 @@ pub(crate) async fn send(
     exchange(connection, method, path, Some(body), wait).await
 }
 
-/// Posts `text` to `path` as plain text, the way the copy of a block list goes to the service
-/// (ADR-033). `None` when the backend does not answer in time or answers nonsense.
-pub(crate) async fn send_text(
-    connection: &Connection,
-    path: &str,
-    text: &[u8],
-    wait: Duration,
-) -> Option<Answer> {
-    let body = Body {
-        content_type: "text/plain; charset=utf-8",
-        bytes: text.to_vec(),
-    };
-    exchange(connection, Method::POST, path, Some(body), wait).await
-}
-
 struct Body {
     content_type: &'static str,
     bytes: Vec<u8>,

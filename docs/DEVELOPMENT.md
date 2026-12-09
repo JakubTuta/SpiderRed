@@ -123,7 +123,7 @@ The budget is about **2% of one CPU core and 150 MB of memory** for the backend 
 |---|---|
 | `cargo test -p spiderred-store --test soak` | Runs with every `cargo test`. Three days, minute by minute: row counts stay bounded, totals are exact after pruning |
 | `cargo test --release -p spiderred-store --test soak -- --ignored --nocapture` | A year of a busy home (30 programs, 3 000 websites, 20 devices). Prints the database size and how long each History view takes to read. Takes about 8 minutes |
-| `cargo test --release -p spiderred-core --lib -- --ignored judges_fast` | Times one lookup against three block lists of 400 000 names each. Must stay far below a millisecond (about 2 µs on the development PC) |
+| `cargo test --release -p spiderred-core --lib -- --ignored judges_fast` | Times one lookup against three block lists of 400 000 names each. Must stay far below a millisecond (about 2 Âµs on the development PC) |
 | `bun run soak` (`--minutes N`, default 30) | Builds and runs `spiderred-service` in the console with a scratch database, samples CPU and memory every 10 seconds, reads back the history it recorded, and exits 1 when a budget is broken |
 | `cargo llvm-cov --workspace --summary-only` and `bun run --cwd web test --coverage` | Coverage by hand, to find code no test reaches. The first needs `cargo install cargo-llvm-cov`. There is no coverage gate and neither is part of `check` |
 
@@ -214,7 +214,7 @@ Not yet tried: the same from the app's real window (WebView2), a program started
 
 ## Block lists
 
-ADR-033. The catalog and the reader are pure code in `crates/core/src/blocklists.rs`. The service keeps a copy as `blocklists/<id>.txt` beside its database (`<install folder>\data\blocklists` for the installed service) and a row in `block_lists`. The `Blocker` reads the copies of the lists that are on into the name filter, again only when a new copy arrives. The desktop app downloads (`apps/desktop/src/block_lists.rs`): five minutes after it starts, then every six hours, and when the window asks (`refresh_block_lists`). It uses only the addresses of the catalog.
+ADR-033. The catalog and the reader are pure code in `crates/core/src/blocklists.rs`. The service keeps a copy as `blocklists/<id>.txt` beside its database (`<install folder>\data\blocklists` for the installed service) and a row in `block_lists`. The `Blocker` reads the copies of the lists that are on into the name filter, again only when a new copy arrives. The service downloads (`crates/server/src/list_fetcher.rs`): one minute after it starts, then every six hours, and when a list is switched on or **Update now** is pressed (`POST /api/v1/block-lists/refresh`). It uses only the addresses of the catalog, through the `HttpsFetch` trait of `spiderred-core`: `WinHttpFetch` (`crates/winnet/src/https.rs`) in the service, a fake in tests.
 
 Tests need no network and no rights:
 
@@ -227,16 +227,16 @@ cargo test -p spiderred-desktop block_lists
 
 The last one starts a small web server on this PC and checks the size limit, the refusal of redirects and of plain HTTP, and a whole look against a real service backend.
 
-Tried on 2026-12-04 with the installed service: the three catalog addresses were fetched by hand (2.5 MB, 1.8 MB and 4.8 MB) and handed to the service through the upload endpoint, as the app does. The strict reader accepted all three (80 608, 80 883 and 198 484 names). With the lists on, `nslookup` of a listed name answered `0.0.0.0` for A and `::` for AAAA, a name that is not listed answered as before, **Only watch** let the listed name through, and the card counted it. The app's own download and its schedule were not seen on the real internet, only against the local test server.
+Tried on 2026-12-04 with the installed service: the three catalog addresses were fetched by hand (2.5 MB, 1.8 MB and 4.8 MB) and given to the service. The strict reader accepted all three (80 608, 80 883 and 198 484 names). Since 2026-12-09 the service downloads them itself. With the lists on, `nslookup` of a listed name answered `0.0.0.0` for A and `::` for AAAA, a name that is not listed answered as before, **Only watch** let the listed name through, and the card counted it. The schedule was not watched for a week; it is tested with short intervals.
 
 To try it for real, with the service and the home name server on (see **DNS sensor** above):
 
-1. In the app, open **Blocking**, and switch a list on. The copy arrives within a minute or two: its card shows how many websites it has.
+1. In the app, open **Blocking**, and switch a list on. The copy arrives within a minute or two, with the app open or closed: its card shows how many websites it has.
 2. Open `<install folder>\data\blocklists\<id>.txt` (from an elevated shell), and take any name from it.
 3. `nslookup <that name> <this PC's address>` must answer `0.0.0.0`. A name that is not on the list must answer as before.
 4. Press **Only watch** on the card: the same question must answer as before, and the card counts it a minute later.
 
-The lists need the desktop app. With `bun run dev:server` and `bun run dev:web` in a browser, the page says that the app downloads the lists, and nothing is downloaded.
+`bun run dev:server` runs the service in console mode and downloads like the installed service. The in-process backend of `bun run dev` has no name server and no downloads, and the page says so.
 
 ## Router connectors
 

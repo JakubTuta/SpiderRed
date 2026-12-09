@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw'
 
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { BlockList } from '@/api/generated/BlockList'
+import type { BlockListRefresh } from '@/api/generated/BlockListRefresh'
 import type { Change } from '@/api/generated/Change'
 import type { Connection } from '@/api/generated/Connection'
 import type { ConnectionAbout } from '@/api/generated/ConnectionAbout'
@@ -20,6 +21,7 @@ import type { NamedUsageList } from '@/api/generated/NamedUsageList'
 import type { NetworkSummary } from '@/api/generated/NetworkSummary'
 import type { Problem } from '@/api/generated/Problem'
 import type { Rule } from '@/api/generated/Rule'
+import type { RefreshBlockListsRequest } from '@/api/generated/RefreshBlockListsRequest'
 import type { RulePreview } from '@/api/generated/RulePreview'
 import type { RouterStatus } from '@/api/generated/RouterStatus'
 import type { Settings } from '@/api/generated/Settings'
@@ -351,6 +353,10 @@ export function initialRules(): FakeRules {
 }
 
 /** The block lists as the service reports them before anything was chosen: all off, no copy yet. */
+export function idleListRefresh(): BlockListRefresh {
+  return { working: false, lastLookedAt: null, problems: [] }
+}
+
 export function initialBlockLists(): BlockList[] {
   const list = (id: string, title: string, license: string, licenseNote = ''): BlockList => ({
     id,
@@ -395,6 +401,10 @@ export const fake = {
   blocking: initialBlocking(),
   rules: initialRules(),
   lists: initialBlockLists(),
+  /** What the service says about downloading the copies of the lists. */
+  listRefresh: idleListRefresh(),
+  /** Every body sent to `POST /api/v1/block-lists/refresh`, oldest first. */
+  listRefreshRequests: [] as RefreshBlockListsRequest[],
   router: initialRouter(),
   /** Every body sent to `POST /api/v1/router/connect`, oldest first. */
   routerRequests: [] as ConnectRouterRequest[],
@@ -437,6 +447,8 @@ export function resetFake(): void {
   fake.blocking = initialBlocking()
   fake.rules = initialRules()
   fake.lists = initialBlockLists()
+  fake.listRefresh = idleListRefresh()
+  fake.listRefreshRequests = []
   fake.router = initialRouter()
   fake.routerRequests = []
   endEventStreams()
@@ -774,7 +786,17 @@ export const handlers = [
     fake.blocking = { ...fake.blocking, lastChangeId: null, blockedDevices: countBlockedDevices() }
     return HttpResponse.json(fake.blocking)
   }),
-  http.get(api('/api/v1/block-lists'), () => HttpResponse.json({ items: fake.lists })),
+  http.get(api('/api/v1/block-lists'), () =>
+    HttpResponse.json({ items: fake.lists, refresh: fake.listRefresh }),
+  ),
+  // The service downloads in the background: it answers at once and says it is working.
+  http.post(api('/api/v1/block-lists/refresh'), async ({ request }) => {
+    const refused = refuseControl()
+    if (refused) return refused
+    fake.listRefreshRequests.push((await request.json()) as RefreshBlockListsRequest)
+    fake.listRefresh = { ...fake.listRefresh, working: true }
+    return HttpResponse.json({ items: fake.lists, refresh: fake.listRefresh }, { status: 202 })
+  }),
   http.patch(api('/api/v1/block-lists/:id'), async ({ params, request }) => {
     const refused = refuseControl()
     if (refused) return refused
@@ -785,27 +807,6 @@ export const handlers = [
       ...found,
       enabled: body.enabled ?? found.enabled,
       watchOnly: body.watchOnly ?? found.watchOnly,
-    }
-    fake.lists = fake.lists.map((list) => (list.id === updated.id ? updated : list))
-    return HttpResponse.json(updated)
-  }),
-  // The desktop app sends the copy of a list, not the web app. A test uses this to make a copy
-  // arrive: the body only has to be some text.
-  http.post(api('/api/v1/block-lists/:id/upload'), async ({ params, request }) => {
-    const refused = refuseControl()
-    if (refused) return refused
-    const found = fake.lists.find((list) => list.id === params.id)
-    if (!found) return problem(404, 'There is no block list with this id.')
-    if (!(request.headers.get('Content-Type') ?? '').startsWith('text/plain')) {
-      return problem(415, 'Send the list as text/plain.')
-    }
-    const text = await request.text()
-    const names = text.split('\n').filter((line) => line.trim() !== '').length
-    const updated: BlockList = {
-      ...found,
-      state: 'ready',
-      updatedAt: new Date().toISOString(),
-      nameCount: names,
     }
     fake.lists = fake.lists.map((list) => (list.id === updated.id ? updated : list))
     return HttpResponse.json(updated)

@@ -181,32 +181,12 @@ impl ApiError {
         )
     }
 
-    /// The text of a block list is not a list SpiderRed can use (ADR-033).
-    pub(crate) fn list_unusable(detail: &str) -> Self {
-        Self::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "urn:spiderred:problem:list-unusable",
-            "That list cannot be used",
-            detail,
-        )
-    }
-
     /// The body of a request is bigger than the route takes.
     pub(crate) fn payload_too_large(detail: &str) -> Self {
         Self::new(
             StatusCode::PAYLOAD_TOO_LARGE,
             "about:blank",
             "Too big",
-            detail,
-        )
-    }
-
-    /// The body of a request is not in the form the route takes.
-    pub(crate) fn unsupported_media_type(detail: &str) -> Self {
-        Self::new(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "about:blank",
-            "Unsupported media type",
             detail,
         )
     }

@@ -2,10 +2,7 @@
 import type { BlockListProblem } from "./BlockListProblem";
 
 /**
- * What the desktop app is doing about the block lists (ADR-033).
- *
- * The desktop app answers this to its own window through a Tauri command. The HTTP API never
- * does, because the background service makes no calls to the internet.
+ * What the service is doing about the copies of the block lists (ADR-033).
  */
 export type BlockListRefresh = { 
 /**
@@ -13,7 +10,7 @@ export type BlockListRefresh = {
  */
 working: boolean, 
 /**
- * When the app last looked at the lists. `None` when it has not since it started.
+ * When the service last looked at the lists. `None` when it has not since it started.
  */
 lastLookedAt: string | null, 
 /**

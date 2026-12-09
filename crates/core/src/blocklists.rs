@@ -87,6 +87,19 @@ pub fn is_old(updated: Timestamp, now: Timestamp) -> bool {
         > OLD_AFTER_DAYS * 86_400_000
 }
 
+/// A copy of a list that is switched on is replaced when it is this many days old.
+pub const REFRESH_AFTER_DAYS: i64 = 7;
+
+/// A list that is switched on needs a new copy at `now`: it has none, or its copy is
+/// [`REFRESH_AFTER_DAYS`] old.
+pub fn is_due(updated: Option<Timestamp>, now: Timestamp) -> bool {
+    updated.is_none_or(|updated| {
+        now.as_millisecond()
+            .saturating_sub(updated.as_millisecond())
+            >= REFRESH_AFTER_DAYS * 86_400_000
+    })
+}
+
 /// Why the text of a list was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ListError {
@@ -322,6 +335,20 @@ mod tests {
             Timestamp::from_millisecond(1_001 + 30 * day).unwrap()
         ));
         assert!(!is_old(at(5), start));
+    }
+
+    #[test]
+    fn needs_a_new_copy_when_there_is_none_or_it_is_a_week_old() {
+        let day = 86_400_000;
+        let start = Timestamp::from_millisecond(1_000).unwrap();
+        let at = |ms: i64| Timestamp::from_millisecond(1_000 + ms).unwrap();
+        assert!(is_due(None, start));
+        assert!(!is_due(Some(start), at(7 * day - 1)));
+        assert!(is_due(Some(start), at(7 * day)));
+        assert!(
+            !is_due(Some(at(5)), start),
+            "a copy from the future is not due"
+        );
     }
 
     fn parsed(text: &str) -> ParsedList {

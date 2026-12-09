@@ -121,11 +121,11 @@ Seen on a real PC on 2026-12-04: the firewall rules (the elevated test passes, a
 - [x] Safety rails first: watch-only rules, a preview from history, pause (15 minutes, an hour, until switched on; also in the tray), undo of the newest change, programs and names that are never blocked, a crash-loop guard, limits on the number of rules, and administrators only (ADR-030)
 - [x] Per-program blocking with the Windows Filtering Platform in a dynamic session, so a crash, a kill or an uninstall drops every block (ADR-031). A rule is by program name and covers every copy. Timers and weekly schedules
 - [x] DNS filtering in the home name server: a rule for every device or one device, always-allow rules, watch-only counts (ADR-032)
-- [x] Block lists: a fixed catalog of three, downloaded by the desktop app and handed to the service, license shown, watch first (ADR-033)
+- [x] Block lists: a fixed catalog of three, downloaded by the service, license shown, watch first (ADR-033)
 
 Seen on a real PC on 2026-12-04, from an elevated shell, with the installed service (details in `docs/DEVELOPMENT.md`): the elevated test `cargo test -p spiderred-winnet --test wfp -- --ignored` passes, a connection that was open before a rule is cut within about a second, a program rule blocks under the service account and lifts at once when the service is killed, the crash-loop guard starts blocking paused after real crashes, pause, resume and undo work, an account that is not an administrator is read-only, an administrator account that is not elevated is accepted, the three real lists pass the strict reader and filter real `nslookup` questions (`0.0.0.0` and `::`), and a website rule blocks and is undone.
 
-Not yet seen: the administrator check from the app's real window (WebView2) rather than a plain program with the same token, the app's own list download on the real internet, a real router with a phone that asks this PC, how a third-party firewall interacts with the blocks, and the blocks under a second signed-in user. The rest is tested against fakes.
+Not yet seen: the administrator check from the app's real window (WebView2) rather than a plain program with the same token, a real router with a phone that asks this PC, how a third-party firewall interacts with the blocks, and the blocks under a second signed-in user. The rest is tested against fakes.
 
 ### M8: Devices and routers (built, not tried on a real router or phone)
 

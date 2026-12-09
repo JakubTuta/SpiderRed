@@ -14,7 +14,6 @@ export const queryKeys = {
   helper: ['helper'] as const,
   blocking: ['blocking'] as const,
   router: ['router'] as const,
-  blockListRefresh: ['block-list-refresh'] as const,
 }
 
 /** The history queries. All start with `queryKeys.history`, so one event makes them all stale. */

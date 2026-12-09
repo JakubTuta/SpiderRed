@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import type { BlockList } from '@/api/generated/BlockList'
 import type { BlockListRefresh } from '@/api/generated/BlockListRefresh'
@@ -9,30 +9,11 @@ import { renderWithProviders } from '@/test/render'
 
 import { BlockingPage } from './blocking-page'
 
-const tauri = vi.hoisted(() => ({ invoke: vi.fn(), isTauri: vi.fn(() => false) }))
-vi.mock('@tauri-apps/api/core', () => tauri)
-
 const STEVENBLACK = 'Ads and trackers (StevenBlack)'
 const HAGEZI = 'Ads and trackers, light (HaGeZi)'
 
 function idle(change: Partial<BlockListRefresh> = {}): BlockListRefresh {
   return { working: false, lastLookedAt: null, problems: [], ...change }
-}
-
-/**
- * Plays the desktop app: answers the two list commands, and remembers what it was asked.
- */
-function desktop(refresh: BlockListRefresh = idle()) {
-  const asked: { command: string; args: unknown }[] = []
-  tauri.isTauri.mockReturnValue(true)
-  tauri.invoke.mockImplementation((command: string, args?: unknown) => {
-    asked.push({ command, args })
-    if (command === 'block_list_status' || command === 'refresh_block_lists') {
-      return Promise.resolve(refresh)
-    }
-    return Promise.reject(new Error(`unexpected command ${command}`))
-  })
-  return asked
 }
 
 function change(id: string, fields: Partial<BlockList>): void {
@@ -46,11 +27,6 @@ function daysAgo(days: number): string {
 async function theLists() {
   return within(await screen.findByRole('list', { name: 'Block lists' }))
 }
-
-beforeEach(() => {
-  tauri.invoke.mockReset()
-  tauri.isTauri.mockReturnValue(false)
-})
 
 describe('BlockListsCard', () => {
   it('lists every list, switched off, with its license and who makes it', async () => {
@@ -71,14 +47,6 @@ describe('BlockListsCard', () => {
     ).toHaveLength(3)
   })
 
-  it('says the lists come from the app when the page runs in a browser', async () => {
-    renderWithProviders(<BlockingPage />)
-
-    expect(await screen.findByText(/Lists are downloaded by the SpiderRed app/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Update now' })).not.toBeInTheDocument()
-    expect(tauri.invoke).not.toHaveBeenCalled()
-  })
-
   it('says the name server must be on', async () => {
     renderWithProviders(<BlockingPage />)
 
@@ -97,37 +65,19 @@ describe('BlockListsCard', () => {
 
     expect(await screen.findByText('Waiting for a copy')).toBeInTheDocument()
     expect(
-      screen.getByText(
-        /No copy yet\. The SpiderRed app downloads it, and that can take a few minutes\./,
-      ),
+      screen.getByText(/No copy yet\. SpiderRed downloads it, and that can take a few minutes\./),
     ).toBeInTheDocument()
     expect(fake.lists.find((list) => list.title === STEVENBLACK)?.enabled).toBe(true)
   })
 
-  it('asks the app for the first copy when a list is switched on', async () => {
+  it('leaves the first download to the service when a list is switched on', async () => {
     const user = userEvent.setup()
-    const asked = desktop()
     renderWithProviders(<BlockingPage />)
 
     await user.click(await screen.findByRole('switch', { name: `${HAGEZI} is on` }))
 
-    await waitFor(() => {
-      expect(asked).toContainEqual({ command: 'refresh_block_lists', args: { force: false } })
-    })
-  })
-
-  it('asks the app for nothing when a list is switched off', async () => {
-    const user = userEvent.setup()
-    change('stevenblack', { enabled: true })
-    const asked = desktop()
-    renderWithProviders(<BlockingPage />)
-
-    await user.click(await screen.findByRole('switch', { name: `${STEVENBLACK} is on` }))
-
-    await waitFor(() => {
-      expect(fake.lists.find((list) => list.id === 'stevenblack')?.enabled).toBe(false)
-    })
-    expect(asked.filter((item) => item.command === 'refresh_block_lists')).toHaveLength(0)
+    expect(await screen.findByText('Waiting for a copy')).toBeInTheDocument()
+    expect(fake.listRefreshRequests).toEqual([])
   })
 
   it('watches a list first and starts blocking later', async () => {
@@ -190,7 +140,6 @@ describe('BlockListsCard', () => {
   it('downloads every list that is on again when Update now is pressed', async () => {
     const user = userEvent.setup()
     change('stevenblack', { enabled: true, state: 'ready', updatedAt: daysAgo(1), nameCount: 3 })
-    const asked = desktop()
     renderWithProviders(<BlockingPage />)
 
     const button = await screen.findByRole('button', { name: 'Update now' })
@@ -199,60 +148,54 @@ describe('BlockListsCard', () => {
     })
     await user.click(button)
 
-    await waitFor(() => {
-      expect(asked).toContainEqual({ command: 'refresh_block_lists', args: { force: true } })
-    })
+    expect(await screen.findByRole('button', { name: 'Updating…' })).toBeDisabled()
+    expect(fake.listRefreshRequests).toEqual([{ force: true }])
   })
 
   it('has nothing to update while every list is off', async () => {
-    desktop()
     renderWithProviders(<BlockingPage />)
 
     expect(await screen.findByRole('button', { name: 'Update now' })).toBeDisabled()
   })
 
-  it('says it is updating while the app downloads', async () => {
+  it('says it is updating while the service downloads, and stops when it is done', async () => {
     change('stevenblack', { enabled: true })
-    desktop(idle({ working: true }))
+    fake.listRefresh = idle({ working: true })
     renderWithProviders(<BlockingPage />)
-
     expect(await screen.findByRole('button', { name: 'Updating…' })).toBeDisabled()
+
+    fake.listRefresh = idle({ lastLookedAt: new Date().toISOString() })
+
+    // The page asks again every second while the service works.
+    expect(
+      await screen.findByRole('button', { name: 'Update now' }, { timeout: 4000 }),
+    ).toBeEnabled()
   })
 
   it('says what did not work for a list and for all of them', async () => {
     change('stevenblack', { enabled: true })
-    desktop(
-      idle({
-        lastLookedAt: new Date().toISOString(),
-        problems: [
-          {
-            id: 'stevenblack',
-            message:
-              'We could not download the list. Your internet may be down. The last copy stays.',
-          },
-          {
-            id: null,
-            message: 'Lists can only be updated while SpiderRed runs for a Windows administrator.',
-          },
-        ],
-      }),
-    )
+    fake.listRefresh = idle({
+      lastLookedAt: new Date().toISOString(),
+      problems: [
+        {
+          id: 'stevenblack',
+          message:
+            'We could not download the list. Your internet may be down. The last copy stays.',
+        },
+        { id: null, message: 'Something else did not work for every list.' },
+      ],
+    })
     renderWithProviders(<BlockingPage />)
 
     expect(
       await screen.findByText(/We could not download the list\. Your internet may be down/),
     ).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        /Lists can only be updated while SpiderRed runs for a Windows administrator/,
-      ),
-    ).toBeInTheDocument()
-    expect(screen.getByText(/The app last looked for new copies just now/)).toBeInTheDocument()
+    expect(screen.getByText('Something else did not work for every list.')).toBeInTheDocument()
+    expect(screen.getByText(/SpiderRed last looked for new copies just now/)).toBeInTheDocument()
   })
 
   it('lets an account that is not an administrator look but not change', async () => {
     fake.blocking = { ...fake.blocking, canChange: false }
-    desktop()
     renderWithProviders(<BlockingPage />)
 
     expect(await screen.findByRole('switch', { name: `${STEVENBLACK} is on` })).toBeDisabled()

@@ -1496,13 +1496,27 @@ pub struct BlockList {
     pub would_block_lookups: u64,
 }
 
-/// Answer of `GET /api/v1/block-lists`: every list of the catalog, in a fixed order.
+/// Answer of `GET /api/v1/block-lists`: every list of the catalog, in a fixed order, and how
+/// the download of their copies is going.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct BlockListList {
     /// The lists.
     pub items: Vec<BlockList>,
+    /// What the service is doing about the copies.
+    pub refresh: BlockListRefresh,
+}
+
+/// Body of `POST /api/v1/block-lists/refresh`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct RefreshBlockListsRequest {
+    /// Download every list that is switched on again. Without it, only the lists that have no
+    /// copy yet or whose copy is a week old.
+    #[serde(default)]
+    pub force: bool,
 }
 
 /// Body of `PATCH /api/v1/block-lists/{id}`. Only the fields you send change.
@@ -1516,29 +1530,25 @@ pub struct UpdateBlockListRequest {
     pub watch_only: Option<bool>,
 }
 
-/// One thing that did not work when the desktop app updated the block lists (ADR-033).
+/// One thing that did not work when the service updated the block lists (ADR-033).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct BlockListProblem {
-    /// The list it is about. `None` when it is about all lists, for example when the background
-    /// helper is not running.
+    /// The list it is about. `None` when it is about all lists.
     pub id: Option<String>,
     /// What to tell the person, in plain words.
     pub message: String,
 }
 
-/// What the desktop app is doing about the block lists (ADR-033).
-///
-/// The desktop app answers this to its own window through a Tauri command. The HTTP API never
-/// does, because the background service makes no calls to the internet.
+/// What the service is doing about the copies of the block lists (ADR-033).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct BlockListRefresh {
     /// A download is running now.
     pub working: bool,
-    /// When the app last looked at the lists. `None` when it has not since it started.
+    /// When the service last looked at the lists. `None` when it has not since it started.
     pub last_looked_at: Option<Timestamp>,
     /// What did not work at the last look. Empty when everything did.
     pub problems: Vec<BlockListProblem>,

@@ -1,6 +1,6 @@
-//! Block lists (ADR-033): a list comes in as text, the name server blocks what it names, and
-//! every way it can be refused. With a fake operating system, a fake name server on loopback and
-//! a clock that a test moves by hand.
+//! Block lists (ADR-033): the service downloads the lists that are switched on, the name server
+//! blocks what they name, and every way a download can go wrong. With a fake operating system, a
+//! fake name server on loopback, a fake web and a clock that a test moves by hand.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -8,14 +8,16 @@
 )]
 
 use std::net::Ipv4Addr;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
-use axum::body::Body;
-use axum::http::{StatusCode, header};
+use axum::http::StatusCode;
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use spiderred_core::api::BackendMode;
-use spiderred_core::blocklists::MAX_LIST_BYTES;
+use spiderred_core::blocklists::{self, MAX_LIST_BYTES, SOURCES};
+use spiderred_core::https_fetch::FetchError;
 use spiderred_core::net_source::CallerRights;
 use spiderred_store::CopyCounts;
 
@@ -24,7 +26,7 @@ mod harness_support;
 #[path = "support/name_server.rs"]
 mod name_server_support;
 
-use harness_support::{get_json, json_of, request, send, send_json};
+use harness_support::{get_json, send_json};
 use name_server_support::{Harness, address_of, ask, harness, lookup};
 
 const STEVENBLACK: &str = "stevenblack";
@@ -43,23 +45,37 @@ const LIST: &str = "# a test list\n\
                     ||example.org^\n\
                     @@||ok.example.org^\n";
 
-async fn upload_as(
-    h: &Harness,
-    id: &str,
-    content_type: Option<&str>,
-    body: Vec<u8>,
-) -> (StatusCode, Value) {
-    let mut builder = request("POST", &format!("/api/v1/block-lists/{id}/upload"));
-    if let Some(content_type) = content_type {
-        builder = builder.header(header::CONTENT_TYPE, content_type);
-    }
-    let response = send(&h.router, builder.body(Body::from(body)).unwrap()).await;
-    let status = response.status();
-    (status, json_of(response).await)
+/// The address a list is downloaded from.
+fn url_of(id: &str) -> &'static str {
+    blocklists::source(id).unwrap().url
 }
 
-async fn upload(h: &Harness, id: &str, text: &str) -> (StatusCode, Value) {
-    upload_as(h, id, Some("text/plain"), text.as_bytes().to_vec()).await
+/// Makes the fake web serve `text` as the list.
+fn serve(h: &Harness, id: &str, text: &str) {
+    h.fetch.set_answer(url_of(id), Ok(text.as_bytes().to_vec()));
+}
+
+/// What the service says about its downloads.
+async fn refresh_json(h: &Harness) -> Value {
+    let (status, lists) = get_json(&h.router, "/api/v1/block-lists").await;
+    assert_eq!(status, StatusCode::OK);
+    lists["refresh"].clone()
+}
+
+/// `POST /api/v1/block-lists/refresh`.
+async fn refresh(router: &axum::Router, force: bool) -> (StatusCode, Value) {
+    send_json(
+        router,
+        "POST",
+        "/api/v1/block-lists/refresh",
+        &json!({ "force": force }),
+    )
+    .await
+}
+
+async fn switch_on(h: &Harness, id: &str) {
+    let (status, body) = patch_list(h, id, &json!({ "enabled": true })).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 async fn patch_list(h: &Harness, id: &str, body: &Value) -> (StatusCode, Value) {
@@ -84,13 +100,13 @@ async fn list_json(h: &Harness, id: &str) -> Value {
         .clone()
 }
 
-/// Switches a list on, gives it `LIST` and lets the Blocker take it.
+/// Switches a list on, lets the service download `LIST` for it and lets the Blocker take it.
 async fn use_list(h: &mut Harness, id: &str, watch_only: bool) {
     let (status, body) =
         patch_list(h, id, &json!({ "enabled": true, "watchOnly": watch_only })).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let (status, body) = upload(h, id, LIST).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    serve(h, id, LIST);
+    h.app.fetch_lists_now(false).await;
     h.settle().await;
 }
 
@@ -156,22 +172,24 @@ async fn lists_the_whole_catalog_switched_off_and_waiting_for_a_copy() {
 
 #[tokio::test]
 async fn keeps_a_copy_and_says_how_big_it_is() {
-    let h = harness().await;
-    let (status, list) = upload(&h, STEVENBLACK, LIST).await;
-    assert_eq!(status, StatusCode::OK, "{list}");
+    let mut h = harness().await;
+    switch_on(&h, STEVENBLACK).await;
+    serve(&h, STEVENBLACK, LIST);
+
+    h.app.fetch_lists_now(false).await;
+
+    let list = list_json(&h, STEVENBLACK).await;
     assert_eq!(list["state"], "ready");
     assert_eq!(list["nameCount"], 3);
     assert_eq!(list["exceptionCount"], 1);
     assert!(list["updatedAt"].is_string());
-    // Sending a copy does not switch the list on.
-    assert_eq!(list["enabled"], false);
-    assert_eq!(list_json(&h, STEVENBLACK).await["nameCount"], 3);
+    assert_eq!(list["enabled"], true);
 }
 
 #[tokio::test]
 async fn calls_a_copy_old_after_thirty_days() {
-    let h = harness().await;
-    upload(&h, STEVENBLACK, LIST).await;
+    let mut h = harness().await;
+    use_list(&mut h, STEVENBLACK, false).await;
     h.move_clock_seconds(29 * 86_400);
     assert_eq!(list_json(&h, STEVENBLACK).await["state"], "ready");
     h.move_clock_seconds(2 * 86_400);
@@ -211,9 +229,15 @@ async fn blocks_nothing_while_no_copy_has_come() {
 #[tokio::test]
 async fn blocks_nothing_from_a_copy_that_is_not_switched_on() {
     let mut h = harness().await;
-    upload(&h, STEVENBLACK, LIST).await;
+    use_list(&mut h, STEVENBLACK, false).await;
+    assert_eq!(answer(&h, 1, "ads.example.com").await, BLOCKED);
+
+    let (status, _) = patch_list(&h, STEVENBLACK, &json!({ "enabled": false })).await;
+    assert_eq!(status, StatusCode::OK);
     h.settle().await;
-    assert_eq!(answer(&h, 1, "ads.example.com").await, PASSED);
+
+    assert_eq!(answer(&h, 2, "ads.example.com").await, PASSED);
+    assert_eq!(list_json(&h, STEVENBLACK).await["state"], "ready");
 }
 
 #[tokio::test]
@@ -261,13 +285,13 @@ async fn counts_what_a_list_blocked_once_a_minute() {
 async fn counts_each_list_on_its_own() {
     let mut h = harness().await;
     use_list(&mut h, STEVENBLACK, false).await;
-    patch_list(&h, HAGEZI, &json!({ "enabled": true })).await;
-    upload(
+    switch_on(&h, HAGEZI).await;
+    serve(
         &h,
         HAGEZI,
         "||other.example.net^\n0.0.0.0 more.example.net\n",
-    )
-    .await;
+    );
+    h.app.fetch_lists_now(false).await;
     h.settle().await;
 
     answer(&h, 1, "ads.example.com").await;
@@ -361,11 +385,10 @@ async fn takes_a_new_copy_in_place_of_the_old_one() {
     use_list(&mut h, STEVENBLACK, false).await;
     assert_eq!(answer(&h, 1, "ads.example.com").await, BLOCKED);
 
-    // The copy is told apart by its time, so a copy that comes in the same millisecond would not
-    // be read again. A real one comes days later.
-    h.move_clock_seconds(60);
-    let (status, _) = upload(&h, STEVENBLACK, "||newer.example.net^\n").await;
-    assert_eq!(status, StatusCode::OK);
+    // A copy is replaced when it is a week old.
+    h.move_clock_seconds(8 * 86_400);
+    serve(&h, STEVENBLACK, "||newer.example.net^\n");
+    h.app.fetch_lists_now(false).await;
     h.settle().await;
 
     assert_eq!(answer(&h, 2, "ads.example.com").await, PASSED);
@@ -377,70 +400,62 @@ async fn takes_a_new_copy_in_place_of_the_old_one() {
 async fn keeps_the_old_copy_when_a_bad_one_comes() {
     let mut h = harness().await;
     use_list(&mut h, STEVENBLACK, false).await;
-    h.move_clock_seconds(60);
+    h.move_clock_seconds(8 * 86_400);
+    serve(&h, STEVENBLACK, "<html><body>Not found</body></html>\n");
 
-    let (status, problem) = upload(&h, STEVENBLACK, "<html><body>Not found</body></html>\n").await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-    assert_eq!(
-        problem["type"], "urn:spiderred:problem:list-unusable",
-        "{problem}"
-    );
-    assert!(!problem["detail"].as_str().unwrap().is_empty());
+    h.app.fetch_lists_now(false).await;
     h.settle().await;
 
+    let refresh = refresh_json(&h).await;
+    let problems = refresh["problems"].as_array().unwrap();
+    assert_eq!(problems.len(), 1, "{refresh}");
+    assert_eq!(problems[0]["id"], STEVENBLACK);
+    assert!(
+        problems[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("does not look like a block list"),
+        "{refresh}"
+    );
     assert_eq!(answer(&h, 1, "ads.example.com").await, BLOCKED);
     assert_eq!(list_json(&h, STEVENBLACK).await["nameCount"], 3);
 }
 
 #[tokio::test]
-async fn refuses_a_list_without_a_single_name() {
-    let h = harness().await;
-    let (status, problem) = upload(&h, STEVENBLACK, "# nothing here\n\n").await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+async fn keeps_nothing_from_a_list_without_a_single_name() {
+    let mut h = harness().await;
+    switch_on(&h, STEVENBLACK).await;
+    serve(&h, STEVENBLACK, "# nothing here\n\n");
+
+    h.app.fetch_lists_now(false).await;
+
+    assert_eq!(
+        refresh_json(&h).await["problems"].as_array().unwrap().len(),
+        1
+    );
     assert_eq!(
         list_json(&h, STEVENBLACK).await["state"],
         "waitingForDownload"
     );
-}
-
-#[tokio::test]
-async fn refuses_a_body_that_is_not_plain_text() {
-    let h = harness().await;
-    let (status, problem) = upload_as(
-        &h,
-        STEVENBLACK,
-        Some("application/json"),
-        LIST.as_bytes().to_vec(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{problem}");
-    let (status, _) = upload_as(&h, STEVENBLACK, None, LIST.as_bytes().to_vec()).await;
-    assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
-    assert_eq!(
-        list_json(&h, STEVENBLACK).await["state"],
-        "waitingForDownload"
-    );
-}
-
-#[tokio::test]
-async fn takes_plain_text_with_a_character_set() {
-    let h = harness().await;
-    let (status, body) = upload_as(
-        &h,
-        STEVENBLACK,
-        Some("text/plain; charset=utf-8"),
-        LIST.as_bytes().to_vec(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 #[tokio::test]
 async fn refuses_a_list_over_sixteen_megabytes() {
-    let h = harness().await;
-    let big = vec![b'a'; MAX_LIST_BYTES + 1];
-    let (status, problem) = upload_as(&h, STEVENBLACK, Some("text/plain"), big).await;
-    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{problem}");
+    let mut h = harness().await;
+    switch_on(&h, STEVENBLACK).await;
+    h.fetch
+        .set_answer(url_of(STEVENBLACK), Ok(vec![b'a'; MAX_LIST_BYTES + 1]));
+
+    h.app.fetch_lists_now(false).await;
+
+    let refresh = refresh_json(&h).await;
+    assert!(
+        refresh["problems"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("bigger than SpiderRed takes"),
+        "{refresh}"
+    );
     assert_eq!(
         list_json(&h, STEVENBLACK).await["state"],
         "waitingForDownload"
@@ -450,8 +465,6 @@ async fn refuses_a_list_over_sixteen_megabytes() {
 #[tokio::test]
 async fn knows_no_list_that_is_not_in_the_catalog() {
     let h = harness().await;
-    let (status, _) = upload(&h, "my-own-list", LIST).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = patch_list(&h, "my-own-list", &json!({ "enabled": true })).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
@@ -464,7 +477,7 @@ async fn refuses_a_change_from_someone_who_is_not_an_administrator() {
     let (status, problem) = patch_list(&h, STEVENBLACK, &json!({ "enabled": true })).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
     assert_eq!(problem["type"], "urn:spiderred:problem:needs-admin");
-    let (status, problem) = upload(&h, STEVENBLACK, LIST).await;
+    let (status, problem) = refresh(&h.router, false).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
     assert_eq!(problem["type"], "urn:spiderred:problem:needs-admin");
 
@@ -472,15 +485,6 @@ async fn refuses_a_change_from_someone_who_is_not_an_administrator() {
     let (status, _) = get_json(&h.router, "/api/v1/block-lists").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(list_json(&h, STEVENBLACK).await["enabled"], false);
-}
-
-#[tokio::test]
-async fn does_not_read_the_body_of_someone_who_may_not_send_it() {
-    let h = harness().await;
-    h.source.set_caller_rights(CallerRights::Standard);
-    let big = vec![b'a'; MAX_LIST_BYTES + 1];
-    let (status, _) = upload_as(&h, STEVENBLACK, Some("text/plain"), big).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "no 413 before the 403");
 }
 
 #[tokio::test]
@@ -496,15 +500,9 @@ async fn needs_the_background_helper_for_a_change() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
     assert_eq!(problem["type"], "urn:spiderred:problem:needs-service");
 
-    let response = send(
-        &h.router,
-        request("POST", &format!("/api/v1/block-lists/{STEVENBLACK}/upload"))
-            .header(header::CONTENT_TYPE, "text/plain")
-            .body(Body::from(LIST))
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, problem) = refresh(&h.router, true).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(problem["type"], "urn:spiderred:problem:needs-service");
 
     // The lists can still be looked at.
     let (status, lists) = get_json(&h.router, "/api/v1/block-lists").await;
@@ -559,4 +557,209 @@ async fn never_asks_the_name_server_for_a_name_a_list_blocks() {
     );
     answer(&h, 3, "fine.example.com").await;
     assert_eq!(h.upstream.asked(), before + 1);
+}
+
+#[tokio::test]
+async fn downloads_only_the_lists_that_are_switched_on() {
+    let mut h = harness().await;
+    switch_on(&h, HAGEZI).await;
+    serve(&h, STEVENBLACK, LIST);
+    serve(&h, HAGEZI, LIST);
+
+    h.app.fetch_lists_now(false).await;
+
+    assert_eq!(h.fetch.requests(), [url_of(HAGEZI)]);
+    assert_eq!(list_json(&h, HAGEZI).await["state"], "ready");
+    assert_eq!(
+        list_json(&h, STEVENBLACK).await["state"],
+        "waitingForDownload"
+    );
+}
+
+#[tokio::test]
+async fn only_ever_calls_the_https_addresses_of_the_catalog() {
+    let mut h = harness().await;
+    for source in SOURCES {
+        switch_on(&h, source.id).await;
+        serve(&h, source.id, LIST);
+    }
+
+    h.app.fetch_lists_now(true).await;
+
+    let mut asked = h.fetch.requests();
+    asked.sort();
+    let mut catalog: Vec<String> = SOURCES.iter().map(|source| source.url.to_owned()).collect();
+    catalog.sort();
+    assert_eq!(asked, catalog);
+    assert!(
+        asked.iter().all(|url| url.starts_with("https://")),
+        "{asked:?}"
+    );
+}
+
+#[tokio::test]
+async fn leaves_a_copy_alone_until_it_is_a_week_old() {
+    let mut h = harness().await;
+    use_list(&mut h, STEVENBLACK, false).await;
+    assert_eq!(h.fetch.requests().len(), 1);
+
+    h.move_clock_seconds(6 * 86_400);
+    h.app.fetch_lists_now(false).await;
+    assert_eq!(h.fetch.requests().len(), 1, "a copy of six days is fresh");
+
+    h.move_clock_seconds(2 * 86_400);
+    h.app.fetch_lists_now(false).await;
+    assert_eq!(h.fetch.requests().len(), 2, "a copy of eight days is due");
+}
+
+#[tokio::test]
+async fn downloads_a_fresh_copy_again_when_asked_to_force_it() {
+    let mut h = harness().await;
+    use_list(&mut h, STEVENBLACK, false).await;
+
+    h.app.fetch_lists_now(true).await;
+
+    assert_eq!(h.fetch.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn says_what_went_wrong_for_each_list_and_goes_on_with_the_others() {
+    let mut h = harness().await;
+    switch_on(&h, STEVENBLACK).await;
+    switch_on(&h, HAGEZI).await;
+    switch_on(&h, "adguard-dns").await;
+    // No answer for the first, an error page for the second, a good list for the third.
+    h.fetch
+        .set_answer(url_of(STEVENBLACK), Err(FetchError::Unreachable));
+    h.fetch
+        .set_answer(url_of(HAGEZI), Err(FetchError::Status(404)));
+    serve(&h, "adguard-dns", LIST);
+
+    h.app.fetch_lists_now(false).await;
+
+    let refresh = refresh_json(&h).await;
+    assert_eq!(refresh["working"], false);
+    assert!(refresh["lastLookedAt"].is_string());
+    let problems = refresh["problems"].as_array().unwrap();
+    assert_eq!(problems.len(), 2, "{refresh}");
+    assert_eq!(problems[0]["id"], STEVENBLACK);
+    assert!(
+        problems[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Your internet may be down")
+    );
+    assert_eq!(problems[1]["id"], HAGEZI);
+    assert!(
+        problems[1]["message"]
+            .as_str()
+            .unwrap()
+            .contains("did not give us the list")
+    );
+    assert_eq!(list_json(&h, "adguard-dns").await["state"], "ready");
+}
+
+#[tokio::test]
+async fn clears_the_problems_when_the_next_look_goes_well() {
+    let mut h = harness().await;
+    switch_on(&h, STEVENBLACK).await;
+    h.app.fetch_lists_now(false).await;
+    assert_eq!(
+        refresh_json(&h).await["problems"].as_array().unwrap().len(),
+        1
+    );
+
+    serve(&h, STEVENBLACK, LIST);
+    h.app.fetch_lists_now(false).await;
+
+    assert!(
+        refresh_json(&h).await["problems"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn starts_a_download_when_a_list_is_switched_on_and_says_it_is_working() {
+    let mut h = harness().await;
+    assert_eq!(refresh_json(&h).await["working"], false);
+
+    switch_on(&h, STEVENBLACK).await;
+    assert_eq!(refresh_json(&h).await["working"], true);
+
+    serve(&h, STEVENBLACK, LIST);
+    h.app.fetch_lists_now(false).await;
+    assert_eq!(refresh_json(&h).await["working"], false);
+}
+
+#[tokio::test]
+async fn does_not_start_a_download_when_a_list_is_switched_off_or_only_changes_mode() {
+    let h = harness().await;
+    patch_list(&h, STEVENBLACK, &json!({ "watchOnly": true })).await;
+    assert_eq!(refresh_json(&h).await["working"], false);
+}
+
+#[tokio::test]
+async fn downloads_again_when_an_administrator_asks_for_it() {
+    let mut h = harness().await;
+    use_list(&mut h, STEVENBLACK, false).await;
+
+    let (status, lists) = refresh(&h.router, true).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{lists}");
+    assert_eq!(lists["refresh"]["working"], true);
+    assert_eq!(lists["items"].as_array().unwrap().len(), 3);
+
+    h.app.fetch_lists_now(true).await;
+    assert_eq!(h.fetch.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn takes_a_refresh_without_a_body_field() {
+    let h = harness().await;
+    let (status, lists) =
+        send_json(&h.router, "POST", "/api/v1/block-lists/refresh", &json!({})).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{lists}");
+}
+
+#[tokio::test]
+async fn has_no_way_left_to_send_a_copy_of_a_list() {
+    let h = harness().await;
+    let (status, _) = send_json(
+        &h.router,
+        "POST",
+        &format!("/api/v1/block-lists/{STEVENBLACK}/upload"),
+        &json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn stops_a_download_when_the_service_stops() {
+    let mut h = harness().await;
+    switch_on(&h, STEVENBLACK).await;
+    serve(&h, STEVENBLACK, LIST);
+    h.fetch.hold(true);
+    let shutdown = h.shutdown.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        shutdown.cancel();
+    });
+    // Frees the held download even when this test fails, so that it ends instead of hanging.
+    // A thread of its own, because the runtime is gone by then.
+    let fetch = Arc::clone(&h.fetch);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        fetch.hold(false);
+    });
+
+    let ended = tokio::time::timeout(Duration::from_secs(2), h.app.fetch_lists_now(false)).await;
+
+    assert!(
+        ended.is_ok(),
+        "the look must end when the service stops, whatever the download does"
+    );
+    assert_eq!(refresh_json(&h).await["working"], false);
+    h.fetch.hold(false);
 }

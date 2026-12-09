@@ -24,6 +24,7 @@ import type { RouterStatus } from './generated/RouterStatus'
 import type { Settings } from './generated/Settings'
 import type { TrafficList } from './generated/TrafficList'
 import type { UpdateBlockingRequest } from './generated/UpdateBlockingRequest'
+import type { RefreshBlockListsRequest } from './generated/RefreshBlockListsRequest'
 import type { UpdateBlockListRequest } from './generated/UpdateBlockListRequest'
 import type { UpdateDeviceRequest } from './generated/UpdateDeviceRequest'
 import type { UpdateRuleRequest } from './generated/UpdateRuleRequest'
@@ -253,9 +254,25 @@ export async function deleteRule(id: number): Promise<void> {
   await send(`/api/v1/rules/${id}`, { method: 'DELETE' })
 }
 
-/** The block lists of the catalog and what was chosen for each (ADR-033). */
-export async function getBlockLists(): Promise<BlockList[]> {
-  return (await request<BlockListList>('/api/v1/block-lists')).items
+/**
+ * The block lists of the catalog and what was chosen for each, and how the download of their
+ * copies is going (ADR-033).
+ */
+export function getBlockLists(): Promise<BlockListList> {
+  return request('/api/v1/block-lists')
+}
+
+/**
+ * Downloads the lists that are switched on now. With `force` every one of them again, otherwise
+ * only the ones that have no copy or whose copy is a week old. Needs a Windows administrator.
+ * The service answers at once and downloads in the background.
+ */
+export function refreshBlockLists(force: boolean): Promise<BlockListList> {
+  return request('/api/v1/block-lists/refresh', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ force } satisfies RefreshBlockListsRequest),
+  })
 }
 
 /** Switches a list on or off, or makes it only watch. Needs a Windows administrator. */

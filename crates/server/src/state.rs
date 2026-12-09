@@ -14,6 +14,7 @@ use crate::alert_log::AlertLog;
 use crate::blocking::BlockingHandle;
 use crate::clock::Clock;
 use crate::home_network::HomeNetwork;
+use crate::list_fetcher::ListsHandle;
 use crate::router::RouterHandle;
 use crate::zone::Zone;
 
@@ -54,6 +55,8 @@ pub(crate) struct AppState {
     pub local_addr: SocketAddr,
     /// How blocking is doing, and how to wake the task that applies the rules (ADR-030).
     pub blocking: BlockingHandle,
+    /// How the download of the block lists is going, and how to ask for one (ADR-033).
+    pub lists: ListsHandle,
     /// How the router connector is doing, and how to wake it (ADR-035).
     pub router: RouterHandle,
     /// Tells the home network from another one, and takes the person's word that a network is theirs.

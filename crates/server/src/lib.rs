@@ -23,6 +23,7 @@ mod history_routes;
 mod home_network;
 mod home_traffic;
 mod insight_routes;
+mod list_fetcher;
 mod list_routes;
 mod monitor;
 mod name_filter;

@@ -23,7 +23,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::json;
 use spiderred_core::api::{AdapterKind, BackendMode};
-use spiderred_core::fake::FakeNetSource;
+use spiderred_core::fake::{FakeHttpsFetch, FakeNetSource};
 use spiderred_core::lan::dns::{QueryType, RecordData, build_query, first_question, parse_message};
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{NeighborState, RawNeighbor, RawNetwork};
@@ -141,6 +141,10 @@ pub struct Harness {
     pub store: Arc<Store>,
     pub upstream: Upstream,
     pub now_ms: Arc<AtomicI64>,
+    /// Answers the downloads of the block lists.
+    pub fetch: Arc<FakeHttpsFetch>,
+    /// Cancelled to stop the app, as when the service stops.
+    pub shutdown: CancellationToken,
 }
 
 impl Harness {
@@ -199,6 +203,9 @@ pub async fn harness() -> Harness {
     config.time_zone = TimeZone::UTC.into();
     config.dns_upstream_addresses = vec![SocketAddr::from((Ipv4Addr::LOCALHOST, upstream.port))];
     config.dns_lookup_budget = Duration::from_millis(300);
+    let fetch = Arc::new(FakeHttpsFetch::new());
+    config.list_fetch = Some(Arc::clone(&fetch) as _);
+    let shutdown = CancellationToken::new();
     let clock_ms = Arc::clone(&now_ms);
     config.clock = Clock::from_fn(move || {
         Timestamp::from_millisecond(clock_ms.load(Ordering::SeqCst)).unwrap()
@@ -208,7 +215,7 @@ pub async fn harness() -> Harness {
         config,
         Arc::clone(&source) as _,
         Arc::clone(&store),
-        CancellationToken::new(),
+        shutdown.clone(),
     )
     .await
     .unwrap();
@@ -232,6 +239,8 @@ pub async fn harness() -> Harness {
         store,
         upstream,
         now_ms,
+        fetch,
+        shutdown,
     }
 }
 

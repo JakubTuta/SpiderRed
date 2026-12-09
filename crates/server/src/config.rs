@@ -1,7 +1,9 @@
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use spiderred_core::api::BackendMode;
+use spiderred_core::https_fetch::HttpsFetch;
 
 use crate::auth::ApiToken;
 use crate::clock::Clock;
@@ -66,6 +68,13 @@ pub struct ServerConfig {
     pub dns_upstream_addresses: Vec<SocketAddr>,
     /// How often the rules are looked at to see which of them apply now (ADR-030).
     pub blocking_interval: Duration,
+    /// Downloads the block lists (ADR-033). `None` where this backend cannot: the one inside the
+    /// desktop app, which cannot block anything either.
+    pub list_fetch: Option<Arc<dyn HttpsFetch>>,
+    /// How long after the start the lists that are switched on are looked at first.
+    pub list_first_look: Duration,
+    /// How often the lists that are switched on are looked at.
+    pub list_look_every: Duration,
     /// The time zone whose midnight starts a day of history, and that schedules follow.
     pub time_zone: Zone,
     /// The time history is booked at.
@@ -100,6 +109,9 @@ impl ServerConfig {
             dns_tcp_idle: Duration::from_secs(5),
             dns_upstream_addresses: Vec::new(),
             blocking_interval: Duration::from_secs(2),
+            list_fetch: None,
+            list_first_look: Duration::from_mins(1),
+            list_look_every: Duration::from_hours(6),
             time_zone: Zone::system(),
             clock: Clock::system(),
         }

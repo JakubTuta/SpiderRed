@@ -2,9 +2,10 @@
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, UdpSocket};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use crate::etw::dns_client::DnsAnswer;
+use crate::https_fetch::{FetchError, HttpsFetch, HttpsUrl};
 use crate::model::MacAddress;
 use crate::net_source::{
     CallerRights, DnsListener, HostFacts, NetSource, NetSourceError, ProgramBlockOutcome,
@@ -433,9 +434,127 @@ fn fake_failure() -> NetSourceError {
     }
 }
 
+/// What [`FakeHttpsFetch`] knows.
+#[derive(Default)]
+struct FetchState {
+    answers: HashMap<String, Result<Vec<u8>, FetchError>>,
+    requests: Vec<String>,
+    held: bool,
+}
+
+/// A scriptable [`HttpsFetch`] for tests: answers what was set for an address, and fails with
+/// [`FetchError::Unreachable`] for any other. Can be held, so a test sees a download that has not
+/// finished.
+#[derive(Default)]
+pub struct FakeHttpsFetch {
+    state: Mutex<FetchState>,
+    released: Condvar,
+}
+
+impl std::fmt::Debug for FakeHttpsFetch {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("FakeHttpsFetch")
+    }
+}
+
+impl FakeHttpsFetch {
+    /// A fetcher that knows no address.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn state(&self) -> MutexGuard<'_, FetchState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What `url` answers with from now on.
+    pub fn set_answer(&self, url: &str, answer: Result<Vec<u8>, FetchError>) {
+        self.state().answers.insert(url.to_owned(), answer);
+    }
+
+    /// Every address asked for, in order.
+    pub fn requests(&self) -> Vec<String> {
+        self.state().requests.clone()
+    }
+
+    /// Makes every download wait (`true`) until it is released (`false`).
+    pub fn hold(&self, hold: bool) {
+        self.state().held = hold;
+        if !hold {
+            self.released.notify_all();
+        }
+    }
+}
+
+impl HttpsFetch for FakeHttpsFetch {
+    fn get(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, FetchError> {
+        let mut state = self.state();
+        state.requests.push(url.to_owned());
+        while state.held {
+            state = self
+                .released
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        if HttpsUrl::parse(url).is_none() {
+            return Err(FetchError::NotHttps);
+        }
+        match state.answers.get(url) {
+            Some(Ok(body)) if body.len() > max_bytes => Err(FetchError::TooBig),
+            Some(answer) => answer.clone(),
+            None => Err(FetchError::Unreachable),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fetches_what_was_set_and_nothing_else() {
+        let fetch = FakeHttpsFetch::new();
+        fetch.set_answer("https://example.org/a", Ok(b"list".to_vec()));
+        fetch.set_answer("https://example.org/big", Ok(vec![0; 10]));
+        fetch.set_answer("https://example.org/error", Err(FetchError::Status(404)));
+
+        assert_eq!(
+            fetch.get("https://example.org/a", 100),
+            Ok(b"list".to_vec())
+        );
+        assert_eq!(
+            fetch.get("https://example.org/big", 5),
+            Err(FetchError::TooBig)
+        );
+        assert_eq!(
+            fetch.get("https://example.org/error", 100),
+            Err(FetchError::Status(404))
+        );
+        assert_eq!(
+            fetch.get("https://example.org/other", 100),
+            Err(FetchError::Unreachable)
+        );
+        assert_eq!(
+            fetch.get("http://example.org/a", 100),
+            Err(FetchError::NotHttps)
+        );
+        assert_eq!(fetch.requests().len(), 5);
+    }
+
+    #[test]
+    fn holds_a_download_until_it_is_released() {
+        let fetch = std::sync::Arc::new(FakeHttpsFetch::new());
+        fetch.set_answer("https://example.org/a", Ok(b"list".to_vec()));
+        fetch.hold(true);
+        let download = {
+            let fetch = std::sync::Arc::clone(&fetch);
+            std::thread::spawn(move || fetch.get("https://example.org/a", 100))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(!download.is_finished());
+        fetch.hold(false);
+        assert_eq!(download.join().unwrap(), Ok(b"list".to_vec()));
+    }
 
     #[test]
     fn opens_udp_and_tcp_on_the_same_free_port() {

@@ -1,4 +1,3 @@
-import { canDownloadLists } from '@/api/block-lists'
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { BlockList } from '@/api/generated/BlockList'
 import type { BlockListProblem } from '@/api/generated/BlockListProblem'
@@ -26,7 +25,6 @@ export function BlockListsCard({ status }: { status: BlockingStatus }) {
   const refresh = useBlockListRefresh()
   const updateNow = useUpdateListsNow()
   const canChange = status.canChange && status.state !== 'needsService'
-  const downloads = canDownloadLists()
   const nameServerOff = sensor.isSuccess && sensor.data.state === 'off'
   const working = (refresh.data?.working ?? false) || updateNow.isPending
   const problems = refresh.data?.problems ?? []
@@ -51,25 +49,18 @@ export function BlockListsCard({ status }: { status: BlockingStatus }) {
             counts what it would block and blocks nothing.
           </p>
         </div>
-        {downloads ? (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!canChange || working || !(lists.data?.some((list) => list.enabled) ?? false)}
-            onClick={() => {
-              updateNow.mutate()
-            }}
-          >
-            {working ? 'Updating…' : 'Update now'}
-          </Button>
-        ) : null}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!canChange || working || !(lists.data?.some((list) => list.enabled) ?? false)}
+          onClick={() => {
+            updateNow.mutate()
+          }}
+        >
+          {working ? 'Updating…' : 'Update now'}
+        </Button>
       </CardHeader>
       <CardContent className="space-y-3">
-        {!downloads ? (
-          <p role="note" className="text-sm text-muted-foreground">
-            Lists are downloaded by the SpiderRed app. Open the app on this PC to get them.
-          </p>
-        ) : null}
         {nameServerOff ? (
           <p role="note" className="text-sm text-muted-foreground">
             The home name server is off, so a list does nothing yet. Switch it on in Settings.
@@ -99,9 +90,9 @@ export function BlockListsCard({ status }: { status: BlockingStatus }) {
             </ul>
           )}
         </Query>
-        {downloads && lastLooked !== null ? (
+        {lastLooked !== null ? (
           <p className="text-xs text-muted-foreground">
-            The app last looked for new copies {timeAgo(lastLooked)}. It looks again every few
+            SpiderRed last looked for new copies {timeAgo(lastLooked)}. It looks again every few
             hours, and downloads a list when its copy is a week old.
           </p>
         ) : null}

@@ -23,7 +23,7 @@ SpiderRed is a Windows desktop app that shows ordinary people what happens on th
 3. **Own network only.** The app is for networks the user owns or administers.
 4. **Metadata, never payloads.** Store who talked to whom, when, how much. Never packet contents.
 5. **Local only.** No telemetry, no cloud, no accounts.
-6. **No new listener** beyond `127.0.0.1` and **no new outbound network call** without an ADR (ADR-011; the one call that exists is the version check of ADR-028).
+6. **No new listener** beyond `127.0.0.1` and **no new outbound network call** without an ADR (ADR-011; the two calls that exist are the version check of ADR-028, made by the app, and the block list download of ADR-033, made by the service).
 7. **OS APIs only.** No packet capture (pktmon, Npcap, WinDivert) without an ADR (ADR-003).
 8. **English only** in UI, docs, code and commits (ADR-004).
 
@@ -104,7 +104,7 @@ web/                               React app.
 - Anything that changes what is blocked (rules, pause, undo, lists) needs the sender to be a Windows administrator: 403 `needs-admin` otherwise, 422 `needs-service` in the in-process backend. Reading is open. The service finds the sender from the connection (ADR-030), so a handler that changes control takes the `Caller` extractor and calls `require_admin`.
 - Switching the home name server (`PATCH /api/v1/settings` with `dnsSensor`, either way) needs the same: it decides whether website and device rules work and opens a firewall rule. Other settings are open to every user.
 - A field that is written and never read back, such as the router password (`POST /api/v1/router/connect`, ADR-035), is never returned by any endpoint, never logged, and hidden from `Debug`. The answer says only what is saved. A route that makes SpiderRed talk to a router needs a Windows administrator to change it: 403 `needs-admin`, 422 `needs-service` in the in-process backend. A failed try answers 422 `router-refused` or `router-unreachable` and saves nothing.
-- The only request body that is not JSON is the copy of a block list, `POST /api/v1/block-lists/{id}/upload` (ADR-033). It is `text/plain`, at most 16 MiB, and the handler reads the body only after `require_admin` passed. Another content type is 415, a bigger body is 413, and text that is not a list is 422 `list-unusable`. A bad copy never replaces a good one.
+- An action on a whole collection is `POST /api/v1/<resource>/<verb>` with a small JSON body, for example `POST /api/v1/block-lists/refresh` with `{ "force": true }`. Work that takes a while answers 202 with the collection and goes on in the background, and the web app watches the collection until it is done. The block lists are downloaded by the service from the fixed addresses of the catalog (ADR-033): a request never carries an address or the text of a list, and it needs a Windows administrator.
 - Live updates: `GET /api/v1/events` (SSE). The web app reads it with `fetch`, because `EventSource` cannot send the header. Event names are `<resource>.changed`. Events carry no data (ADR-008).
 - **Every wire type is defined in `spiderred-core::api`** with `#[derive(Serialize, TS)]` and `#[serde(rename_all = "camelCase")]`. Generated TypeScript lands in `web/src/api/generated/`. Regenerate with `bun run gen:types`. Never hand-write API types in TypeScript and never edit generated files.
 - A new endpoint needs: DTO in `core::api`, route in `server`, an `oneshot` test in `crates/server/tests/`, a handler in `web/src/test/handlers.ts`, and a line in this section if it sets a new convention.

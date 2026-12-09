@@ -15,10 +15,12 @@ mod blocks;
 )]
 mod ffi;
 pub mod files;
+mod https;
 mod lan;
 mod primary;
 mod program_info;
 pub mod service;
 mod source;
 
+pub use https::WinHttpFetch;
 pub use source::{WinNetSource, remove_dns_firewall_rules};

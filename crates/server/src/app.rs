@@ -25,6 +25,7 @@ use crate::dns_sensor::DnsSensor;
 use crate::history_keeper::HistoryKeeper;
 use crate::home_network::HomeNetwork;
 use crate::home_traffic::HomeTrafficPoller;
+use crate::list_fetcher::ListFetcher;
 use crate::monitor::Monitor;
 use crate::name_filter;
 use crate::router::{RouterHandle, RouterPoller};
@@ -52,6 +53,7 @@ pub struct App {
     digest: DigestSender,
     dns: DnsSensor,
     blocker: Blocker,
+    lists: ListFetcher,
     alerts: broadcast::Sender<NewDeviceAlert>,
     shutdown: CancellationToken,
 }
@@ -91,6 +93,12 @@ impl App {
         };
         let (dns, dns_status, blocker, blocking) =
             name_server_and_blocker(&context, &live_rx).await;
+        let (lists, lists_handle) = ListFetcher::new(
+            Arc::clone(&store),
+            events.clone(),
+            Arc::clone(&blocking.wake),
+            &config,
+        );
         let state = AppState {
             live: live_rx.clone(),
             events: events.clone(),
@@ -108,6 +116,7 @@ impl App {
             source: Arc::clone(&source),
             local_addr,
             blocking,
+            lists: lists_handle,
             router: router_handle.clone(),
             home: Arc::clone(&home),
         };
@@ -152,6 +161,7 @@ impl App {
             digest,
             dns,
             blocker,
+            lists,
             alerts,
             shutdown,
         })
@@ -231,6 +241,12 @@ impl App {
         self.blocker.tick().await;
     }
 
+    /// Downloads the block lists that are switched on now, when they are due or with `force`.
+    /// For tests: the real server looks at them in the background.
+    pub async fn fetch_lists_now(&mut self, force: bool) {
+        self.lists.look(force, &self.shutdown).await;
+    }
+
     /// Serves until the shutdown token is cancelled, then stops the monitor and the sweeper.
     pub async fn serve(self, listener: TcpListener) -> Result<(), ServerError> {
         let Self {
@@ -243,6 +259,7 @@ impl App {
             digest,
             dns,
             blocker,
+            lists,
             alerts: _,
             shutdown,
         } = self;
@@ -254,6 +271,7 @@ impl App {
         let digest_task = tokio::spawn(digest.run(shutdown.clone()));
         let dns_task = tokio::spawn(dns.run(shutdown.clone()));
         let blocker_task = tokio::spawn(blocker.run(shutdown.clone()));
+        let lists_task = tokio::spawn(lists.run(shutdown.clone()));
 
         // The address each request came from is how the service finds out who sent it (ADR-030).
         let result = axum::serve(
@@ -273,6 +291,7 @@ impl App {
         let _ = digest_task.await;
         let _ = dns_task.await;
         let _ = blocker_task.await;
+        let _ = lists_task.await;
         result.map_err(ServerError::from)
     }
 }

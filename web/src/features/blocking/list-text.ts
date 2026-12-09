@@ -17,7 +17,7 @@ export function listBadge(list: BlockList): string {
 export function listCopyText(list: BlockList, now: Date = new Date()): string {
   if (list.updatedAt === null) {
     return list.enabled
-      ? 'No copy yet. The SpiderRed app downloads it, and that can take a few minutes.'
+      ? 'No copy yet. SpiderRed downloads it, and that can take a few minutes.'
       : 'Not downloaded. SpiderRed downloads it when you switch it on.'
   }
   const count = websitesCount(list.nameCount)
