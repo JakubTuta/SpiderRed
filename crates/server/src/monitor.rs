@@ -409,6 +409,10 @@ impl Monitor {
         };
         // Lookups expire by the real time, not by the history clock.
         let now = Timestamp::now();
+        let scope_of = |ip: IpAddr| match &self.network {
+            Some(net) => net.scope_of(ip),
+            None => ip_scope(ip),
+        };
         let names: Vec<String> = programs
             .iter()
             .map(|program| program.process.display_name())
@@ -417,7 +421,7 @@ impl Monitor {
             .iter()
             .zip(&names)
             .map(|(program, name)| {
-                let internet = ip_scope(program.remote) == IpScope::Internet;
+                let internet = scope_of(program.remote) == IpScope::Internet;
                 PcUse {
                     program: name,
                     website: if internet {

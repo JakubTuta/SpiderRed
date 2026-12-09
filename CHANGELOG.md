@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- A device at home that is reached through its public IPv6 address is no longer counted as the internet. SpiderRed now knows the IPv6 network of your adapter, so Activity shows such a device as a device at home and History does not add its traffic to the internet totals.
 - Two copies of SpiderRed that run at the same time (for example one built from source next to the installed one) no longer stop each other's reading of network use every minute. SpiderRed also says in its log when Windows dropped network events, and says only once that it cannot read network use without administrator rights.
 - SpiderRed forgets the addresses of a device that it has not seen for a week, and keeps the newest one. Phones and PCs get a new IPv6 address every day, so the list of addresses grew for ever and was read again every few seconds.
 - A device with an entry that was made by hand in the Windows neighbor table is no longer shown as online for good. Only a device that answers counts as online.

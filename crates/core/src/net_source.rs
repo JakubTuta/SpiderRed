@@ -4,12 +4,12 @@
 //! [`crate::fake::FakeNetSource`]. All methods block, so async code must call them through
 //! `spawn_blocking`.
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, TcpListener, UdpSocket};
 use std::time::Duration;
 
 use crate::api::AdapterKind;
 use crate::etw::dns_client::DnsAnswer;
-use crate::model::MacAddress;
+use crate::model::{IpScope, MacAddress, ip_scope};
 
 /// Failure while reading from the operating system.
 #[derive(Debug, thiserror::Error)]
@@ -367,6 +367,29 @@ pub struct RawNetwork {
     pub gateways: Vec<IpAddr>,
     /// DNS servers.
     pub dns_servers: Vec<IpAddr>,
+    /// The IPv6 networks on this adapter: an address of this PC in each, with its prefix length.
+    /// A public IPv6 address inside one of them belongs to a device at home, not to the internet.
+    pub ipv6_prefixes: Vec<(Ipv6Addr, u8)>,
+}
+
+impl RawNetwork {
+    /// Where `ip` lives, as seen from this network: like [`ip_scope`], but a public IPv6 address
+    /// that is in one of this adapter's own IPv6 networks is [`IpScope::Lan`].
+    pub fn scope_of(&self, ip: IpAddr) -> IpScope {
+        let scope = ip_scope(ip);
+        match ip {
+            IpAddr::V6(v6) if scope == IpScope::Internet && self.is_on_link_v6(v6) => IpScope::Lan,
+            _ => scope,
+        }
+    }
+
+    fn is_on_link_v6(&self, ip: Ipv6Addr) -> bool {
+        self.ipv6_prefixes.iter().any(|(own, len)| {
+            let len = u32::from((*len).min(128));
+            let mask = u128::MAX.checked_shl(128 - len).unwrap_or(0);
+            u128::from(*own) & mask == u128::from(ip) & mask
+        })
+    }
 }
 
 /// State of a neighbor-table entry.
@@ -486,4 +509,60 @@ pub struct RawConnection {
     pub pid: u32,
     /// Owning program.
     pub process: ProcessLabel,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn network(prefixes: &[(&str, u8)]) -> RawNetwork {
+        RawNetwork {
+            interface_index: 7,
+            adapter_name: "Ethernet".into(),
+            adapter_description: String::new(),
+            kind: AdapterKind::Ethernet,
+            mac: MacAddress::new([0, 1, 2, 3, 4, 5]),
+            local_ips: vec![],
+            ipv4_prefix_len: None,
+            gateways: vec![],
+            dns_servers: vec![],
+            ipv6_prefixes: prefixes
+                .iter()
+                .map(|(address, len)| (address.parse().unwrap(), *len))
+                .collect(),
+        }
+    }
+
+    fn scope(net: &RawNetwork, text: &str) -> IpScope {
+        net.scope_of(text.parse().unwrap())
+    }
+
+    #[test]
+    fn counts_a_public_ipv6_address_of_the_own_network_as_home() {
+        let net = network(&[("2001:db8:1:2::57", 64)]);
+        assert_eq!(scope(&net, "2001:db8:1:2::99"), IpScope::Lan);
+        assert_eq!(scope(&net, "2001:db8:1:3::99"), IpScope::Internet);
+        assert_eq!(scope(&net, "2606:4700::1111"), IpScope::Internet);
+    }
+
+    #[test]
+    fn keeps_the_scope_of_everything_else() {
+        let net = network(&[("2001:db8:1:2::57", 64)]);
+        assert_eq!(scope(&net, "192.168.1.5"), IpScope::Lan);
+        assert_eq!(scope(&net, "8.8.8.8"), IpScope::Internet);
+        assert_eq!(scope(&net, "ff02::fb"), IpScope::Multicast);
+        assert_eq!(scope(&net, "::1"), IpScope::Loopback);
+        assert_eq!(scope(&network(&[]), "2001:db8:1:2::99"), IpScope::Internet);
+    }
+
+    #[test]
+    fn copes_with_prefix_lengths_at_the_ends() {
+        let all = network(&[("2001:db8::1", 0)]);
+        assert_eq!(scope(&all, "2606:4700::1111"), IpScope::Lan);
+        let one = network(&[("2001:db8::1", 128)]);
+        assert_eq!(scope(&one, "2001:db8::1"), IpScope::Lan);
+        assert_eq!(scope(&one, "2001:db8::2"), IpScope::Internet);
+        let too_long = network(&[("2001:db8::1", 200)]);
+        assert_eq!(scope(&too_long, "2001:db8::2"), IpScope::Internet);
+    }
 }

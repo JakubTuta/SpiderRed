@@ -1,6 +1,6 @@
 //! Network adapters via `GetAdaptersAddresses`.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::NetSourceError;
@@ -26,6 +26,8 @@ pub(crate) struct Adapter {
     pub mac: Option<MacAddress>,
     pub ips: Vec<IpAddr>,
     pub ipv4_prefix_len: Option<u8>,
+    /// The IPv6 addresses of the adapter with the length of the network each is in.
+    pub ipv6_prefixes: Vec<(Ipv6Addr, u8)>,
     pub gateways: Vec<IpAddr>,
     pub dns_servers: Vec<IpAddr>,
     pub ipv4_metric: u32,
@@ -89,6 +91,7 @@ unsafe fn read_list(first: *const IP_ADAPTER_ADDRESSES_LH) -> Vec<Adapter> {
 unsafe fn read_adapter(node: &IP_ADAPTER_ADDRESSES_LH) -> Adapter {
     let mut ips = Vec::new();
     let mut ipv4_prefix_len = None;
+    let mut ipv6_prefixes = Vec::new();
     let mut unicast = node.FirstUnicastAddress;
     while !unicast.is_null() {
         // SAFETY: non-null entry of the node's unicast list (function contract).
@@ -97,6 +100,9 @@ unsafe fn read_adapter(node: &IP_ADAPTER_ADDRESSES_LH) -> Adapter {
         if let Some(ip) = unsafe { ip_from_socket_address(&entry.Address) } {
             if ip.is_ipv4() && ipv4_prefix_len.is_none() {
                 ipv4_prefix_len = Some(entry.OnLinkPrefixLength);
+            }
+            if let IpAddr::V6(v6) = ip {
+                ipv6_prefixes.push((v6, entry.OnLinkPrefixLength));
             }
             ips.push(ip);
         }
@@ -148,6 +154,7 @@ unsafe fn read_adapter(node: &IP_ADAPTER_ADDRESSES_LH) -> Adapter {
         mac,
         ips,
         ipv4_prefix_len,
+        ipv6_prefixes,
         gateways,
         dns_servers,
         ipv4_metric: node.Ipv4Metric,

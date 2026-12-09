@@ -260,6 +260,7 @@ mod tests {
             ipv4_prefix_len: prefix_len,
             gateways: vec![],
             dns_servers: vec![],
+            ipv6_prefixes: Vec::new(),
         }
     }
 

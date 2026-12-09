@@ -42,6 +42,7 @@ pub(crate) fn to_raw_network(adapter: &Adapter) -> Option<RawNetwork> {
         ipv4_prefix_len: adapter.ipv4_prefix_len,
         gateways: adapter.gateways.clone(),
         dns_servers: adapter.dns_servers.clone(),
+        ipv6_prefixes: adapter.ipv6_prefixes.clone(),
     })
 }
 
@@ -68,11 +69,20 @@ mod tests {
             ])),
             ips: vec![],
             ipv4_prefix_len: Some(24),
+            ipv6_prefixes: vec![],
             gateways: gateway.map(|g| g.parse().unwrap()).into_iter().collect(),
             dns_servers: vec![],
             ipv4_metric: metric,
             dhcp_enabled: true,
         }
+    }
+
+    #[test]
+    fn carries_the_ipv6_networks_of_the_adapter() {
+        let mut chosen = adapter(1, IF_TYPE_ETHERNET, true, Some("192.168.1.1"), 10);
+        chosen.ipv6_prefixes = vec![("2001:db8:1:2::57".parse().unwrap(), 64)];
+        let network = to_raw_network(&chosen).unwrap();
+        assert_eq!(network.ipv6_prefixes, chosen.ipv6_prefixes);
     }
 
     #[test]

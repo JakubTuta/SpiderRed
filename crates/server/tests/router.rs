@@ -60,6 +60,7 @@ fn network() -> RawNetwork {
         ipv4_prefix_len: Some(24),
         gateways: vec![GATEWAY.into()],
         dns_servers: vec![GATEWAY.into()],
+        ipv6_prefixes: Vec::new(),
     }
 }
 

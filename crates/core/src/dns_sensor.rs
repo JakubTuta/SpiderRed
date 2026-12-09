@@ -430,6 +430,7 @@ mod tests {
             ipv4_prefix_len: Some(24),
             gateways: vec![ip("192.168.1.1")],
             dns_servers: dns.iter().map(|text| ip(text)).collect(),
+            ipv6_prefixes: Vec::new(),
         }
     }
 

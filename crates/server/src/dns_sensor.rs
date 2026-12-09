@@ -983,5 +983,6 @@ fn empty_network() -> RawNetwork {
         ipv4_prefix_len: None,
         gateways: Vec::new(),
         dns_servers: Vec::new(),
+        ipv6_prefixes: Vec::new(),
     }
 }

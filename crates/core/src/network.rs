@@ -113,6 +113,7 @@ mod tests {
                 "192.168.1.1".parse().unwrap(),
                 "192.168.1.1".parse().unwrap(),
             ],
+            ipv6_prefixes: Vec::new(),
         }
     }
 

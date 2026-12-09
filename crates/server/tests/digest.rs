@@ -80,6 +80,7 @@ async fn harness_in(store: Arc<Store>, now: &str, zone: TimeZone) -> Harness {
         ipv4_prefix_len: Some(24),
         gateways: vec![ip("192.168.1.1")],
         dns_servers: vec![ip("192.168.1.1")],
+        ipv6_prefixes: Vec::new(),
     }));
     let time = Arc::new(AtomicI64::new(ms(now)));
     let clock_time = Arc::clone(&time);

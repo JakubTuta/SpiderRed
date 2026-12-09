@@ -1,6 +1,7 @@
 //! Turns raw TCP connections into the Activity list.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 
 use jiff::Timestamp;
 
@@ -29,10 +30,11 @@ pub fn build_connections(
         .map(|device| (device.id, device.name.as_str()))
         .collect();
 
+    let scope_of = |ip: IpAddr| net.map_or_else(|| ip_scope(ip), |net| net.scope_of(ip));
     let mut connections: Vec<Connection> = raw
         .iter()
         .filter(|c| c.state == TcpState::Established)
-        .filter(|c| matches!(ip_scope(c.remote_ip), IpScope::Lan | IpScope::Internet))
+        .filter(|c| matches!(scope_of(c.remote_ip), IpScope::Lan | IpScope::Internet))
         .map(|c| {
             let remote_address = c.remote_ip.to_string();
             let (remote_kind, remote_name) =
@@ -43,7 +45,7 @@ pub fn build_connections(
                     .and_then(|id| names.get(&id.0))
                 {
                     (RemoteKind::Device, (*name).to_owned())
-                } else if ip_scope(c.remote_ip) == IpScope::Lan {
+                } else if scope_of(c.remote_ip) == IpScope::Lan {
                     (
                         RemoteKind::LocalUnknown,
                         "Unknown device on your network".to_owned(),
@@ -144,6 +146,7 @@ mod tests {
             ipv4_prefix_len: Some(24),
             gateways: vec![],
             dns_servers: vec![],
+            ipv6_prefixes: Vec::new(),
         }
     }
 
@@ -159,6 +162,21 @@ mod tests {
         let result = build_connections(&rows, &[], None, &DnsCache::new(), Timestamp::MIN);
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].program, "a");
+    }
+
+    #[test]
+    fn takes_a_public_ipv6_address_of_the_own_network_for_a_device_at_home() {
+        let mut net = net();
+        net.ipv6_prefixes = vec![("2001:db8:1:2::57".parse().unwrap(), 64)];
+        let rows = [
+            raw("a", "2001:db8:1:2::99", TcpState::Established),
+            raw("b", "2001:db8:9::99", TcpState::Established),
+        ];
+
+        let result = build_connections(&rows, &[], Some(&net), &DnsCache::new(), Timestamp::MIN);
+
+        assert_eq!(result[0].remote_kind, RemoteKind::LocalUnknown);
+        assert_eq!(result[1].remote_kind, RemoteKind::Internet);
     }
 
     #[test]

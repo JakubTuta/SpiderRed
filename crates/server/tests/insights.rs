@@ -60,6 +60,7 @@ async fn harness() -> Harness {
         ipv4_prefix_len: Some(24),
         gateways: vec![ip("192.168.1.1")],
         dns_servers: vec![ip("192.168.1.1")],
+        ipv6_prefixes: Vec::new(),
     }));
     let store = Arc::new(Store::open_in_memory().unwrap());
     let mut config = ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap());
