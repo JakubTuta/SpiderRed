@@ -5,6 +5,7 @@
 //! module only says which lists exist and what a text of one means. A list that is too big, or
 //! that does not look like a list, is refused as a whole. It is never cut.
 
+use std::collections::HashSet;
 use std::net::IpAddr;
 
 use jiff::Timestamp;
@@ -186,9 +187,14 @@ pub fn parse(bytes: &[u8]) -> Result<ParsedList, ListError> {
     if bytes.len() > MAX_LIST_BYTES {
         return Err(ListError::TooBig);
     }
-    let mut blocked: Vec<String> = Vec::new();
-    let mut blocked_exact: Vec<String> = Vec::new();
-    let mut allowed: Vec<String> = Vec::new();
+    // A byte order mark in front of the first line is no part of it. A newline at the very end
+    // ends the last line; it does not start another.
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
+    // Sets, so that a name that a list repeats counts once.
+    let mut blocked: HashSet<String> = HashSet::new();
+    let mut blocked_exact: HashSet<String> = HashSet::new();
+    let mut allowed: HashSet<String> = HashSet::new();
     let mut skipped = 0_usize;
     for (index, raw) in bytes.split(|byte| *byte == b'\n').enumerate() {
         if index >= MAX_LIST_LINES {
@@ -202,7 +208,9 @@ pub fn parse(bytes: &[u8]) -> Result<ParsedList, ListError> {
             Line::Nothing => {}
             Line::Block(names) => blocked.extend(names),
             Line::BlockExact(names) => blocked_exact.extend(names),
-            Line::Allow(name) => allowed.push(name),
+            Line::Allow(name) => {
+                allowed.insert(name);
+            }
             Line::Skipped => skipped += 1,
         }
         if blocked.len() + blocked_exact.len() > MAX_LIST_NAMES || allowed.len() > MAX_LIST_NAMES {
@@ -216,8 +224,6 @@ pub fn parse(bytes: &[u8]) -> Result<ParsedList, ListError> {
     if skipped > kept {
         return Err(ListError::NotAList);
     }
-    let make =
-        |names: Vec<String>| NameSet::new(names).map_err(|NameSetTooBig| ListError::TooManyNames);
     let blocked = NameSet::with_exact(blocked, blocked_exact)
         .map_err(|NameSetTooBig| ListError::TooManyNames)?;
     if blocked.len() > MAX_LIST_NAMES {
@@ -225,7 +231,7 @@ pub fn parse(bytes: &[u8]) -> Result<ParsedList, ListError> {
     }
     Ok(ParsedList {
         blocked,
-        exceptions: make(allowed)?,
+        exceptions: NameSet::new(allowed).map_err(|NameSetTooBig| ListError::TooManyNames)?,
         skipped_lines: skipped,
     })
 }
@@ -487,6 +493,33 @@ mod tests {
     fn refuses_a_page_that_is_not_a_list() {
         let page = "<!DOCTYPE html>\n<html>\n<head><title>404</title></head>\n<body>\nNot found\nexample.com\n</body>\n</html>\n";
         assert_eq!(parse(page.as_bytes()), Err(ListError::NotAList));
+    }
+
+    #[test]
+    fn counts_lines_without_the_empty_end_after_the_last_newline() {
+        let at_the_limit = format!("a.example\n{}", "\n".repeat(MAX_LIST_LINES - 1));
+        assert_eq!(at_the_limit.lines().count(), MAX_LIST_LINES);
+        assert!(parse(at_the_limit.as_bytes()).is_ok());
+
+        let one_more = format!("a.example\n{}", "\n".repeat(MAX_LIST_LINES));
+        assert_eq!(parse(one_more.as_bytes()), Err(ListError::TooManyLines));
+    }
+
+    #[test]
+    fn counts_a_name_that_repeats_once() {
+        let text = "ads.example.com\n".repeat(MAX_LIST_NAMES + 1);
+
+        let list = parse(text.as_bytes()).unwrap();
+
+        assert_eq!(list.blocked.len(), 1);
+    }
+
+    #[test]
+    fn reads_the_first_line_after_a_byte_order_mark() {
+        let list = parsed("\u{feff}ads.example.com\ntracker.example.net\n");
+
+        assert!(list.blocked.covers("ads.example.com"));
+        assert_eq!(list.skipped_lines, 0);
     }
 
     #[test]

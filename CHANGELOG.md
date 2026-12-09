@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- Block lists are read more exactly. A name that a list repeats counts once towards the size limit, a list with a byte order mark in front still has its first line read, and a list with exactly the most lines allowed is no longer refused because of the newline at its end.
 - When the database cannot be read for a while, blocking now goes on with the rules it read last and keeps following the clock, so a timer or a schedule still ends. Before, every block stayed as it was until the database could be read again.
 - A block list copy that could not be read, for example because a virus scanner held the file, is tried again after a minute. Before, the list stayed out until a new copy was downloaded.
 - A block list that is saved twice at the same moment, or saved while the database refuses the write, can no longer end up with a copy that does not match its counts. Each copy now has its own file, and the database says which one is current.
