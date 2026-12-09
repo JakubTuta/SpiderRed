@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- SpiderRed forgets the addresses of a device that it has not seen for a week, and keeps the newest one. Phones and PCs get a new IPv6 address every day, so the list of addresses grew for ever and was read again every few seconds.
 - A device with an entry that was made by hand in the Windows neighbor table is no longer shown as online for good. Only a device that answers counts as online.
 - On a very big home network (more than 1,022 addresses, for example `10.0.0.0/16`) SpiderRed now still reaches the router when it is outside the 254 addresses around this PC, and the home name server answers every device of the network, not only those next to this PC. The Settings page says when a search asks only part of the network.
 - Switching **Search my network** off now stops asking devices for their names at once. Before, a search that was already looking up names went on for a few more seconds.

@@ -13,13 +13,14 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 use spiderred_core::api::{
     AdapterKind, DevicePresenceList, HistoryRange, HistoryResolution, NamedUsageList, Settings,
     UsageHistory,
 };
+use spiderred_core::devices::Sighting;
 use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::fake::FakeNetSource;
 use spiderred_core::history::{NameKind, Scope};
@@ -544,6 +545,38 @@ async fn counts_the_quiet_stretch_when_a_device_answers_again() {
     h.app.flush_history_now().await;
 
     assert_eq!(phone_online_seconds(&h).await, 30);
+}
+
+#[tokio::test]
+async fn forgets_old_addresses_of_devices_when_it_cleans_up() {
+    let mut h = harness().await;
+    let phone = |ips: &[&str]| Sighting {
+        mac: PHONE,
+        ips: ips.iter().map(|ip| ip.parse().unwrap()).collect(),
+        confirmed: true,
+        is_this_pc: false,
+    };
+    // An address from a month ago, and the one the phone has now.
+    let month_ago = Timestamp::now() - SignedDuration::from_hours(30 * 24);
+    h.store
+        .record_sightings(&[phone(&["192.168.1.99"])], month_ago)
+        .unwrap();
+    h.store
+        .record_sightings(&[phone(&["192.168.1.20"])], Timestamp::now())
+        .unwrap();
+
+    h.app.maintain_history_now().await;
+
+    let devices = h.store.list_devices().unwrap();
+    let ips: Vec<String> = devices
+        .iter()
+        .find(|device| device.mac == PHONE)
+        .unwrap()
+        .ips
+        .iter()
+        .map(|stored| stored.ip.to_string())
+        .collect();
+    assert_eq!(ips, ["192.168.1.20"]);
 }
 
 #[tokio::test]

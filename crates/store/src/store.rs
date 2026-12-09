@@ -19,6 +19,9 @@ use crate::lists::ListFiles;
 /// `last_seen` values are written at most this often per device and address.
 const LAST_SEEN_WRITE_INTERVAL_MS: i64 = 60_000;
 
+/// An address of a device is forgotten when it was not seen for this long: a week.
+const ADDRESS_KEPT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
 const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0001_init.sql")),
     M::up(include_str!("../migrations/0002_settings.sql")),
@@ -165,6 +168,23 @@ impl Store {
         }
         transaction.commit()?;
         Ok(inserted)
+    }
+
+    /// Forgets the addresses of devices that were not seen for [`ADDRESS_KEPT_MS`], except the
+    /// newest address of each device, so an offline device still shows where it was. Returns how
+    /// many were forgotten. Phones and PCs get a new IPv6 address every day, so without this the
+    /// list grows for ever and is read every few seconds.
+    pub fn forget_old_addresses(&self, now: Timestamp) -> Result<usize, StoreError> {
+        let before_ms = now.as_millisecond().saturating_sub(ADDRESS_KEPT_MS);
+        let connection = self.connection();
+        let forgotten = connection.execute(
+            "DELETE FROM device_ips WHERE last_seen_ms < ?1 AND EXISTS (\
+             SELECT 1 FROM device_ips newer WHERE newer.device_id = device_ips.device_id \
+             AND (newer.last_seen_ms > device_ips.last_seen_ms \
+             OR (newer.last_seen_ms = device_ips.last_seen_ms AND newer.ip > device_ips.ip)))",
+            [before_ms],
+        )?;
+        Ok(forgotten)
     }
 
     /// Saves what devices said about themselves, in one transaction. Each hint belongs to the
@@ -604,6 +624,62 @@ mod tests {
             confirmed,
             is_this_pc: false,
         }
+    }
+
+    #[test]
+    fn forgets_addresses_that_were_not_seen_for_a_week_but_keeps_the_newest_one() {
+        let store = Store::open_in_memory().unwrap();
+        let day = 86_400_000;
+        let now = ts(30 * day);
+        // The phone has an old address from a month ago and a new one from yesterday.
+        store
+            .record_sightings(&[sighting(PHONE, &["192.168.1.20"], true)], ts(0))
+            .unwrap();
+        store
+            .record_sightings(&[sighting(PHONE, &["fd00::1"], true)], ts(29 * day))
+            .unwrap();
+        // The laptop has not been seen for a month: its newest address stays.
+        store
+            .record_sightings(
+                &[sighting(PHONE_B, &["192.168.1.30", "192.168.1.31"], true)],
+                ts(day),
+            )
+            .unwrap();
+        store
+            .record_sightings(&[sighting(PHONE_B, &["192.168.1.31"], true)], ts(2 * day))
+            .unwrap();
+
+        let forgotten = store.forget_old_addresses(now).unwrap();
+
+        assert_eq!(forgotten, 2);
+        let devices = store.list_devices().unwrap();
+        let ips = |mac: MacAddress| -> Vec<String> {
+            devices
+                .iter()
+                .find(|device| device.mac == mac)
+                .unwrap()
+                .ips
+                .iter()
+                .map(|stored| stored.ip.to_string())
+                .collect()
+        };
+        assert_eq!(ips(PHONE), ["fd00::1"]);
+        assert_eq!(ips(PHONE_B), ["192.168.1.31"]);
+    }
+
+    #[test]
+    fn keeps_addresses_seen_within_the_week() {
+        let store = Store::open_in_memory().unwrap();
+        let day = 86_400_000;
+        store
+            .record_sightings(&[sighting(PHONE, &["192.168.1.20"], true)], ts(0))
+            .unwrap();
+        store
+            .record_sightings(&[sighting(PHONE, &["fd00::1"], true)], ts(3 * day))
+            .unwrap();
+
+        assert_eq!(store.forget_old_addresses(ts(6 * day)).unwrap(), 0);
+        assert_eq!(store.list_devices().unwrap()[0].ips.len(), 2);
     }
 
     #[test]

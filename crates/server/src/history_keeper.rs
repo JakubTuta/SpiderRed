@@ -1,5 +1,6 @@
 //! Keeps the history within its limits (ADR-022): deletes what is older than the user wants to
-//! keep and, if the database is still too big, the oldest day of history, again and again.
+//! keep and, if the database is still too big, the oldest day of history, again and again. It
+//! also forgets the addresses of devices that were not seen for a week.
 //!
 //! Runs once at the start, then every hour, and right away when the user changes how long
 //! history is kept.
@@ -7,6 +8,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use jiff::Timestamp;
 use spiderred_core::api::Settings;
 use spiderred_core::history::cutoffs;
 use spiderred_core::live::Resource;
@@ -85,6 +87,10 @@ impl HistoryKeeper {
             let before = store.used_bytes()?;
             let deleted = store.prune_history(&cut)?;
             store.trim_history(max_bytes)?;
+            let addresses = store.forget_old_addresses(Timestamp::now())?;
+            if addresses > 0 {
+                tracing::debug!(addresses, "forgot old device addresses");
+            }
             Ok((deleted, before, store.used_bytes()?))
         })
         .await;
