@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use jiff::Timestamp;
 
 use crate::api::{Connection, Device, RemoteKind};
+use crate::devices::clients_by_address;
 use crate::dns_cache::DnsCache;
 use crate::model::{IpScope, ip_scope};
 use crate::net_source::{RawConnection, RawNetwork, TcpState};
@@ -22,9 +23,10 @@ pub fn build_connections(
     lookups: &DnsCache,
     now: Timestamp,
 ) -> Vec<Connection> {
-    let by_address: HashMap<&str, &Device> = devices
+    let owners = clients_by_address(devices);
+    let names: HashMap<i64, &str> = devices
         .iter()
-        .flat_map(|device| device.ips.iter().map(move |ip| (ip.as_str(), device)))
+        .map(|device| (device.id, device.name.as_str()))
         .collect();
 
     let mut connections: Vec<Connection> = raw
@@ -36,8 +38,11 @@ pub fn build_connections(
             let (remote_kind, remote_name) =
                 if net.is_some_and(|n| n.local_ips.contains(&c.remote_ip)) {
                     (RemoteKind::ThisPc, "This PC".to_owned())
-                } else if let Some(device) = by_address.get(remote_address.as_str()) {
-                    (RemoteKind::Device, device.name.clone())
+                } else if let Some(name) = owners
+                    .get(&c.remote_ip.to_canonical())
+                    .and_then(|id| names.get(&id.0))
+                {
+                    (RemoteKind::Device, (*name).to_owned())
                 } else if ip_scope(c.remote_ip) == IpScope::Lan {
                     (
                         RemoteKind::LocalUnknown,
@@ -182,6 +187,22 @@ mod tests {
             (RemoteKind::Internet, "Internet")
         );
         assert_eq!(result[3].remote_kind, RemoteKind::ThisPc);
+    }
+
+    #[test]
+    fn names_an_address_after_the_online_device_that_has_it() {
+        let mut online = device("New phone", "192.168.1.20");
+        online.id = 2;
+        let mut offline = device("Old phone", "192.168.1.20");
+        offline.id = 3;
+        offline.online = false;
+        // The device list puts online devices first.
+        let devices = [online, offline];
+        let rows = [raw("a", "192.168.1.20", TcpState::Established)];
+
+        let result = build_connections(&rows, &devices, None, &DnsCache::new(), Timestamp::MIN);
+
+        assert_eq!(result[0].remote_name, "New phone");
     }
 
     #[test]

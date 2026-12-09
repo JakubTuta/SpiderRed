@@ -2,7 +2,7 @@
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use jiff::Timestamp;
 
@@ -307,6 +307,36 @@ fn sort_key(device: &Device) -> (u8, Reverse<Timestamp>, Vec<IpAddr>, String) {
     (group, Reverse(recency), addresses, device.mac.clone())
 }
 
+/// Which device each address belongs to, to turn "who asked" into a device. An address of an
+/// online device wins over an old address of an offline one. This PC also owns the loopback
+/// addresses, because it can use its own name server.
+pub fn clients_by_address(devices: &[Device]) -> HashMap<IpAddr, DeviceId> {
+    let mut by_address = HashMap::new();
+    for device in devices
+        .iter()
+        .filter(|device| device.online)
+        .chain(devices.iter().filter(|device| !device.online))
+    {
+        for text in &device.ips {
+            if let Ok(address) = text.parse::<IpAddr>() {
+                by_address
+                    .entry(address.to_canonical())
+                    .or_insert(DeviceId(device.id));
+            }
+        }
+    }
+    // The loopback addresses are this PC's, unless a device really has one of them.
+    if let Some(pc) = devices.iter().find(|device| device.is_this_pc) {
+        for address in [
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            IpAddr::V6(Ipv6Addr::LOCALHOST),
+        ] {
+            by_address.entry(address).or_insert(DeviceId(pc.id));
+        }
+    }
+    by_address
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,6 +351,45 @@ mod tests {
 
     fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
+    }
+
+    fn listed(id: i64, name: &str, ips: &[&str], online: bool) -> Device {
+        Device {
+            id,
+            mac: format!("02:00:00:00:00:{id:02x}"),
+            other_macs: Vec::new(),
+            name: name.to_owned(),
+            user_name: None,
+            discovered_name: None,
+            model: None,
+            vendor: None,
+            kind: DeviceKind::Phone,
+            is_router: false,
+            is_this_pc: false,
+            uses_private_address: false,
+            online,
+            ips: ips.iter().map(|text| (*text).to_owned()).collect(),
+            first_seen: Timestamp::MIN,
+            last_seen: Timestamp::MIN,
+            link: None,
+        }
+    }
+
+    #[test]
+    fn maps_an_address_to_the_online_device_that_has_it() {
+        let mut pc = listed(1, "This PC", &["192.168.1.10"], true);
+        pc.is_this_pc = true;
+        let old = listed(2, "Old phone", &["192.168.1.23"], false);
+        let phone = listed(3, "Phone", &["192.168.1.23", "fe80::1%12"], true);
+        let map = clients_by_address(&[old.clone(), pc.clone(), phone.clone()]);
+        assert_eq!(map.get(&ip("192.168.1.23")), Some(&DeviceId(3)));
+        assert_eq!(map.get(&ip("192.168.1.10")), Some(&DeviceId(1)));
+        assert_eq!(
+            map.get(&ip("127.0.0.1")),
+            Some(&DeviceId(1)),
+            "this PC asks itself"
+        );
+        assert_eq!(map.get(&ip("192.168.1.99")), None);
     }
 
     fn net() -> RawNetwork {

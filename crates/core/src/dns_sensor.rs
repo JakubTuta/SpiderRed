@@ -276,36 +276,6 @@ impl LookupTally {
     }
 }
 
-/// Which device each address belongs to, to turn "who asked" into a device. An address of an
-/// online device wins over an old address of an offline one. This PC also owns the loopback
-/// addresses, because it can use its own name server.
-pub fn clients_by_address(devices: &[Device]) -> HashMap<IpAddr, DeviceId> {
-    let mut by_address = HashMap::new();
-    for device in devices
-        .iter()
-        .filter(|device| device.online)
-        .chain(devices.iter().filter(|device| !device.online))
-    {
-        for text in &device.ips {
-            if let Ok(address) = text.parse::<IpAddr>() {
-                by_address
-                    .entry(address.to_canonical())
-                    .or_insert(DeviceId(device.id));
-            }
-        }
-    }
-    // The loopback addresses are this PC's, unless a device really has one of them.
-    if let Some(pc) = devices.iter().find(|device| device.is_this_pc) {
-        for address in [
-            IpAddr::V4(Ipv4Addr::LOCALHOST),
-            IpAddr::V6(std::net::Ipv6Addr::LOCALHOST),
-        ] {
-            by_address.entry(address).or_insert(DeviceId(pc.id));
-        }
-    }
-    by_address
-}
-
 /// Which devices ask through the sensor, from who asked in the last 24 hours.
 ///
 /// `asked` holds the devices that asked for anything, `encrypted` those that asked for the name
@@ -822,23 +792,6 @@ mod tests {
         waiting.finish(phone);
         waiting.finish(phone);
         assert!(waiting.is_empty());
-    }
-
-    #[test]
-    fn maps_an_address_to_the_online_device_that_has_it() {
-        let mut pc = device(1, "This PC", &["192.168.1.10"], true);
-        pc.is_this_pc = true;
-        let old = device(2, "Old phone", &["192.168.1.23"], false);
-        let phone = device(3, "Phone", &["192.168.1.23", "fe80::1%12"], true);
-        let map = clients_by_address(&[pc, old, phone]);
-        assert_eq!(map.get(&ip("192.168.1.23")), Some(&DeviceId(3)));
-        assert_eq!(map.get(&ip("192.168.1.10")), Some(&DeviceId(1)));
-        assert_eq!(
-            map.get(&ip("127.0.0.1")),
-            Some(&DeviceId(1)),
-            "this PC asks itself"
-        );
-        assert_eq!(map.get(&ip("192.168.1.99")), None);
     }
 
     #[test]

@@ -18,7 +18,7 @@ use spiderred_core::blocklists;
 use spiderred_core::control::desired::{DesiredPrograms, desired_programs};
 use spiderred_core::control::known_paths::KnownPaths;
 use spiderred_core::control::{changes, guard};
-use spiderred_core::dns_sensor::clients_by_address;
+use spiderred_core::devices::clients_by_address;
 use spiderred_core::filter::{DnsFilter, Hit, NameList, NameSet, name_rules};
 use spiderred_core::live::{LiveState, Resource};
 use spiderred_core::net_source::{NetSource, ProgramBlockStatus};
