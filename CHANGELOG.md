@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- One device that sends oversized messages to the home name server can no longer slow down the lookups of every other device.
 - A program block works again after the program's file comes back. If the file was missing when you blocked the program, for example during an update, SpiderRed never asked Windows again. It now tries again every minute.
 - SpiderRed no longer searches a network that is not yours. It remembers your home router. On another network, for example at a hotel or an office, nothing is searched and the Devices and Settings pages say so, with a button **This is my network** for a network that is yours too. The first network you use SpiderRed on is taken as home.
 - Routers that print a 32-bit byte counter as a negative number (above 2 GB) are now read correctly, so the whole-home speed does not drop out for them. SpiderRed also builds the device list less often while it searches the network, and checks the size of the Windows connection table before it reads it.

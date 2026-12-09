@@ -42,6 +42,13 @@ use crate::name_filter::FilterLink;
 /// The biggest UDP lookup that is read. Devices send 512 bytes, or about 1232 with EDNS.
 const UDP_QUERY_BYTES: usize = 4096;
 
+/// What Windows reports when a datagram does not fit the buffer (`WSAEMSGSIZE`). The datagram is
+/// gone, so the next read is a new one.
+const WSAEMSGSIZE: i32 = 10040;
+
+/// A device that keeps sending datagrams that are too big is mentioned in the log this often.
+const OVERSIZED_LOG_EVERY: Duration = Duration::from_secs(60);
+
 /// The biggest answer that is read from a name server.
 const ANSWER_BYTES: usize = 65_535;
 
@@ -655,6 +662,8 @@ fn serve(
 async fn udp_loop(socket: Arc<UdpSocket>, shared: Arc<Shared>, cancel: CancellationToken) {
     let mut buffer = vec![0_u8; UDP_QUERY_BYTES];
     let mut tasks = JoinSet::new();
+    let mut oversized = 0_u64;
+    let mut oversized_logged: Option<Instant> = None;
     loop {
         tokio::select! {
             () = cancel.cancelled() => break,
@@ -674,6 +683,15 @@ async fn udp_loop(socket: Arc<UdpSocket>, shared: Arc<Shared>, cancel: Cancellat
                 }
                 // Windows reports an earlier "port unreachable" on the next read. Not a failure.
                 Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {}
+                // A datagram too big for any lookup. It is dropped, and the next read is not delayed:
+                // one device must not slow the others down.
+                Err(error) if error.raw_os_error() == Some(WSAEMSGSIZE) => {
+                    oversized += 1;
+                    if oversized_logged.is_none_or(|at| at.elapsed() >= OVERSIZED_LOG_EVERY) {
+                        tracing::warn!(oversized, "the DNS sensor dropped datagrams that were too big");
+                        oversized_logged = Some(Instant::now());
+                    }
+                }
                 Err(error) => {
                     tracing::warn!(%error, "the DNS sensor could not read a lookup");
                     sleep(Duration::from_millis(100)).await;

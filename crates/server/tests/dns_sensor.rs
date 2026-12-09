@@ -445,6 +445,32 @@ async fn answers_server_failure_when_no_name_server_answers() {
 }
 
 #[tokio::test]
+async fn keeps_answering_while_a_device_sends_datagrams_that_are_too_big() {
+    let mut h = harness().await;
+    turn_on(&mut h).await;
+    let target = sensor_port(&h);
+
+    // On Windows a datagram bigger than the buffer makes the read fail. The sensor must go on
+    // with the next datagram at once: the operating system keeps only a few in its buffer, and a
+    // lookup that comes while the buffer is full is lost.
+    let noisy = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    for _ in 0..40 {
+        noisy.send_to(&[0_u8; 6000], target).await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    let started = std::time::Instant::now();
+    let answer = ask(target, &lookup(0x2222, "www.example.com")).await;
+
+    assert!(answer.is_some(), "the lookup is answered");
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "the answer took {:?}: a datagram that is too big must not cost the others time",
+        started.elapsed()
+    );
+}
+
+#[tokio::test]
 async fn ignores_what_is_not_a_lookup() {
     let mut h = harness().await;
     turn_on(&mut h).await;
