@@ -144,6 +144,35 @@ async fn answers_every_name_of_the_blocked_device_with_no_and_leaves_the_others_
 }
 
 #[tokio::test]
+async fn follows_the_blocked_device_to_the_address_it_has_now() {
+    let mut h = harness().await;
+    block_phone(&mut h, "enforce").await;
+    // The router gives the phone another address.
+    let new_at = Ipv4Addr::new(127, 0, 0, 3);
+    let later = h.now_ms.load(Ordering::SeqCst) + 60_000;
+    h.store
+        .record_sightings(
+            &[Sighting {
+                mac: PHONE,
+                ips: vec![new_at.into()],
+                confirmed: true,
+                is_this_pc: false,
+            }],
+            Timestamp::from_millisecond(later).unwrap(),
+        )
+        .unwrap();
+    h.app.poll_now().await;
+    h.settle().await;
+
+    let answer = ask_from(new_at, h.sensor_port(), &lookup(3, "video.example.org", 1)).await;
+    assert_eq!(
+        address_of(&answer),
+        Some(Ipv4Addr::UNSPECIFIED),
+        "the phone is still blocked at its new address"
+    );
+}
+
+#[tokio::test]
 async fn lets_an_always_allow_rule_free_a_website_for_the_blocked_device() {
     let mut h = harness().await;
     block_phone(&mut h, "enforce").await;

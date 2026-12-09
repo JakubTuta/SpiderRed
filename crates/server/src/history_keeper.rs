@@ -111,3 +111,73 @@ impl HistoryKeeper {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use jiff::tz::TimeZone;
+    use spiderred_core::api::HistoryResolution;
+    use spiderred_core::history::HistoryBuffer;
+
+    use super::*;
+    use crate::auth::ApiToken;
+
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const NOW: &str = "2026-12-20T12:00:00Z";
+
+    fn day_rows(store: &Store) -> usize {
+        store
+            .usage_rows(HistoryResolution::Day, 0, i64::MAX)
+            .unwrap()
+            .len()
+    }
+
+    #[tokio::test]
+    async fn cleans_up_at_once_when_the_days_to_keep_change() {
+        let now: Timestamp = NOW.parse().unwrap();
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let mut buffer = HistoryBuffer::new();
+        buffer.add_watch(
+            now.checked_sub(jiff::SignedDuration::from_hours(20 * 24))
+                .unwrap(),
+            Duration::from_secs(60),
+        );
+        store.record_history(&buffer.drain(&TimeZone::UTC)).unwrap();
+        assert_eq!(day_rows(&store), 1, "twenty days old, the default keeps 30");
+
+        let mut config = ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap());
+        config.clock = Clock::from_fn(move || now);
+        config.time_zone = TimeZone::UTC.into();
+        // An hour is far away: only the start and the change of days can clean up in this test.
+        config.history_maintenance_interval = Duration::from_hours(1);
+        let (settings, watched) = watch::channel(Settings::default());
+        let (events, mut heard) = broadcast::channel(8);
+        let keeper = HistoryKeeper::new(Arc::clone(&store), watched, events, &config);
+        let shutdown = CancellationToken::new();
+        let task = tokio::spawn(keeper.run(shutdown.clone()));
+
+        // The cleanup at the start removes the minute rows of that old reading and says so.
+        let started = tokio::time::timeout(Duration::from_secs(2), heard.recv()).await;
+        assert!(matches!(started, Ok(Ok(Resource::History))), "{started:?}");
+        assert_eq!(day_rows(&store), 1, "the default keeps 30 days");
+
+        settings.send_modify(|settings| settings.history_days = 7);
+        for _ in 0..200 {
+            if day_rows(&store) == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            day_rows(&store),
+            0,
+            "twenty days is more than the week kept now"
+        );
+        let told = tokio::time::timeout(Duration::from_secs(2), heard.recv()).await;
+        assert!(matches!(told, Ok(Ok(Resource::History))), "{told:?}");
+
+        shutdown.cancel();
+        task.await.unwrap();
+    }
+}

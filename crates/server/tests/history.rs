@@ -286,6 +286,85 @@ async fn writes_nothing_twice() {
     assert_eq!(usage(&h, HistoryResolution::Minute, Scope::Watch), once);
 }
 
+#[tokio::test]
+async fn keeps_history_it_could_not_write_and_writes_it_with_the_next_flush() {
+    let mut h = harness().await;
+    // The first reading only starts the clock.
+    h.source
+        .set_program_traffic(Some(vec![program("early", "93.184.216.34", 5, 5)]));
+    h.app.poll_now().await;
+
+    h.advance(2);
+    h.source
+        .set_program_traffic(Some(vec![program("chrome", "93.184.216.34", 100, 2_000)]));
+    h.app.poll_now().await;
+    h.store.refuse_writes(true).unwrap();
+    h.app.flush_history_now().await;
+    h.store.refuse_writes(false).unwrap();
+    assert_eq!(
+        usage(&h, HistoryResolution::Minute, Scope::Pc),
+        (0, 0, 0),
+        "nothing could be written"
+    );
+
+    h.advance(2);
+    h.source
+        .set_program_traffic(Some(vec![program("chrome", "93.184.216.34", 10, 300)]));
+    h.app.poll_now().await;
+    h.app.flush_history_now().await;
+
+    let (received, sent, measured) = usage(&h, HistoryResolution::Minute, Scope::Pc);
+    assert_eq!(
+        (received, sent, measured),
+        (2_300, 110, 4_000),
+        "the minute that failed is written with the next one"
+    );
+}
+
+#[tokio::test]
+async fn drops_the_oldest_unwritten_history_after_an_hour_without_a_database() {
+    let mut h = harness().await;
+    h.source
+        .set_program_traffic(Some(vec![program("early", "93.184.216.34", 0, 0)]));
+    h.app.poll_now().await;
+    h.store.refuse_writes(true).unwrap();
+    // 62 minutes in which nothing can be written, 1,000 bytes in each.
+    for _ in 0..62 {
+        h.advance(2);
+        h.source
+            .set_program_traffic(Some(vec![program("chrome", "93.184.216.34", 0, 1_000)]));
+        h.app.poll_now().await;
+        h.app.flush_history_now().await;
+    }
+    h.store.refuse_writes(false).unwrap();
+    h.app.flush_history_now().await;
+
+    let (received, _, measured) = usage(&h, HistoryResolution::Minute, Scope::Pc);
+    assert_eq!(
+        (received, measured),
+        (60_000, 120_000),
+        "the newest 60 batches are kept and the 2 oldest are gone"
+    );
+}
+
+#[tokio::test]
+async fn counts_no_time_when_the_clock_goes_backwards_and_goes_on_after() {
+    let mut h = harness().await;
+    h.advance(5);
+    h.app.poll_now().await;
+    h.advance(-3600);
+    h.app.poll_now().await;
+    h.advance(5);
+    h.app.poll_now().await;
+    h.app.flush_history_now().await;
+
+    assert_eq!(
+        usage(&h, HistoryResolution::Day, Scope::Watch).2,
+        10_000,
+        "5 seconds before the jump back, nothing for the jump, 5 seconds after it"
+    );
+}
+
 async fn patch_settings(h: &Harness, body: &serde_json::Value) {
     let request = Request::builder()
         .method("PATCH")

@@ -791,6 +791,127 @@ mod tests {
         task.await.unwrap();
     }
 
+    /// The router answers and is the home router, so a search starts.
+    fn at_home(rig: &Rig) {
+        router_answers_with(&rig.source, HOME_ROUTER);
+        rig.store
+            .set_home_gateway(HOME_ROUTER, Timestamp::now())
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn gives_up_when_five_probes_in_a_row_fail() {
+        let mut rig = rig(true);
+        at_home(&rig);
+        // The router answers (the first probe), then the adapter is gone.
+        rig.source.fail_arp_probes_after(1);
+
+        rig.sweeper.sweep_once(&CancellationToken::new()).await;
+
+        let probed = rig.source.probed().len();
+        assert!(
+            probed < 30,
+            "the search must stop after a few failures, not go through all 254 addresses: {probed}"
+        );
+        let ended = sent(&mut rig.updates)
+            .into_iter()
+            .filter_map(|update| match update {
+                DiscoveryUpdate::Ended { completed, .. } => Some(completed),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(ended, [false], "the search ended and says it was cut short");
+    }
+
+    #[tokio::test]
+    async fn stops_between_two_probes_when_the_server_shuts_down() {
+        let mut rig = rig(true);
+        at_home(&rig);
+        rig.sweeper.probe_spacing = Duration::from_millis(40);
+        let shutdown = CancellationToken::new();
+        let token = shutdown.clone();
+        let mut updates = rig.updates;
+        let source = Arc::clone(&rig.source);
+        let mut sweeper = rig.sweeper;
+        let task = tokio::spawn(async move { sweeper.sweep_once(&token).await });
+        while !matches!(updates.recv().await, Some(DiscoveryUpdate::Started)) {}
+
+        shutdown.cancel();
+
+        tokio::time::timeout(Duration::from_secs(1), task)
+            .await
+            .expect("the search must stop at once")
+            .unwrap();
+        assert!(
+            source.probed().len() < 100,
+            "most of the 254 addresses were not asked"
+        );
+        let last = std::iter::from_fn(|| updates.try_recv().ok()).last();
+        assert!(matches!(
+            last,
+            Some(DiscoveryUpdate::Ended {
+                completed: false,
+                ..
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn does_not_search_when_the_network_cannot_be_read_or_is_not_there() {
+        let mut rig = rig(true);
+        at_home(&rig);
+
+        rig.source.set_failing(true);
+        rig.sweeper.sweep_once(&CancellationToken::new()).await;
+        rig.source.set_failing(false);
+        rig.source.set_network(None);
+        rig.sweeper.sweep_once(&CancellationToken::new()).await;
+
+        assert!(sent(&mut rig.updates).is_empty());
+        assert!(rig.source.probed().is_empty());
+    }
+
+    #[tokio::test]
+    async fn says_the_router_does_not_share_at_once_when_it_never_did() {
+        let mut rig = rig(true);
+
+        rig.sweeper.publish_wan(None).await;
+
+        assert!(matches!(
+            sent(&mut rig.updates).as_slice(),
+            [DiscoveryUpdate::Traffic(TrafficReport::Unavailable)]
+        ));
+        assert!(rig.wan.borrow().is_none());
+    }
+
+    #[tokio::test]
+    async fn needs_two_searches_without_the_router_before_it_counts_as_gone() {
+        let mut rig = rig(true);
+        rig.sweeper.publish_wan(Some(endpoint())).await;
+
+        rig.sweeper.publish_wan(None).await;
+        assert!(
+            rig.wan.borrow().is_some(),
+            "one lost answer does not flip the screen"
+        );
+        rig.sweeper.publish_wan(Some(endpoint())).await;
+        rig.sweeper.publish_wan(None).await;
+        assert!(
+            rig.wan.borrow().is_some(),
+            "the count starts again after the router answered"
+        );
+
+        rig.sweeper.publish_wan(None).await;
+
+        assert!(rig.wan.borrow().is_none());
+        assert!(
+            sent(&mut rig.updates).iter().any(|update| matches!(
+                update,
+                DiscoveryUpdate::Traffic(TrafficReport::Unavailable)
+            ))
+        );
+    }
+
     #[tokio::test]
     async fn searches_when_search_is_switched_on() {
         let rig = rig(false);

@@ -15,8 +15,10 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, header};
 use http_body_util::BodyExt;
+use jiff::Timestamp;
 use serde_json::{Value, json};
 use spiderred_core::api::AdapterKind;
+use spiderred_core::devices::Sighting;
 use spiderred_core::discovery::allowed_udp_target;
 use spiderred_core::fake::FakeNetSource;
 use spiderred_core::lan::dns::parse_message;
@@ -657,6 +659,51 @@ async fn ignores_descriptions_that_are_broken_or_too_big() {
     assert_eq!(
         device(&devices(&h).await, PRINTER)["name"],
         "Unnamed device"
+    );
+}
+
+#[tokio::test]
+async fn does_not_ask_a_device_again_soon_when_its_description_could_not_be_read() {
+    let mut h = harness("192.168.1.1").await;
+    install_upnp(&h.source, "http://192.168.1.32:49152/desc.xml");
+    h.source
+        .set_tcp_responder(|_, _| Some(b"not http at all".to_vec()));
+    search_on(&h).await;
+    h.app.sweep_now().await;
+    h.app.sweep_now().await;
+
+    assert_eq!(
+        h.source.tcp_sent().len(),
+        1,
+        "a device that cannot be read is not asked on every search"
+    );
+}
+
+#[tokio::test]
+async fn names_a_saved_device_that_does_not_answer_the_search_but_describes_itself() {
+    let mut h = harness("192.168.1.1").await;
+    // The printer was seen before and is saved. It sleeps now, so nobody answers for it.
+    h.source.set_arp_replies(HashMap::new());
+    h.store
+        .record_sightings(
+            &[Sighting {
+                mac: PRINTER,
+                ips: vec![PRINTER_IP.into()],
+                confirmed: true,
+                is_this_pc: false,
+            }],
+            Timestamp::now(),
+        )
+        .unwrap();
+    h.app.poll_now().await;
+    install_upnp(&h.source, "http://192.168.1.32:49152/desc.xml");
+    search_on(&h).await;
+    h.app.sweep_now().await;
+
+    assert_eq!(
+        device(&devices(&h).await, PRINTER)["name"],
+        "Office Printer",
+        "the name goes to the saved device that has this address"
     );
 }
 

@@ -41,6 +41,7 @@ fn bearer() -> String {
 const PC: MacAddress = MacAddress::new([0x74, 0x56, 0x3c, 0xe5, 0xcb, 0xbe]);
 const ROUTER: MacAddress = MacAddress::new([0x54, 0xdb, 0xa2, 0x92, 0x15, 0xa0]);
 const PHONE: MacAddress = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x01]);
+const LAPTOP: MacAddress = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x02]);
 
 fn ip(text: &str) -> IpAddr {
     text.parse().unwrap()
@@ -205,6 +206,34 @@ async fn devices_lists_router_this_pc_and_others_in_order() {
     assert_eq!(items[1]["isThisPc"], true);
     assert_eq!(items[2]["usesPrivateAddress"], true);
     assert_eq!(items[2]["ips"], json!(["192.168.1.20"]));
+}
+
+#[tokio::test]
+async fn keeps_the_last_answers_while_windows_cannot_be_read_and_moves_on_after() {
+    let mut h = harness().await;
+    h.source.set_failing(true);
+    h.app.poll_now().await;
+
+    let (_, devices) = get_json(&h.router, "/api/v1/devices").await;
+    assert_eq!(devices["items"].as_array().unwrap().len(), 3);
+    let (_, connections) = get_json(&h.router, "/api/v1/connections").await;
+    assert_eq!(connections["items"].as_array().unwrap().len(), 2);
+
+    h.source.set_failing(false);
+    h.source.set_neighbors(vec![
+        neighbor("192.168.1.1", ROUTER, NeighborState::Reachable),
+        neighbor("192.168.1.20", PHONE, NeighborState::Reachable),
+        neighbor("192.168.1.21", LAPTOP, NeighborState::Reachable),
+    ]);
+    h.app.poll_now().await;
+
+    let (status, devices) = get_json(&h.router, "/api/v1/devices").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        devices["items"].as_array().unwrap().len(),
+        4,
+        "the laptop that came while nothing could be read is found now"
+    );
 }
 
 #[tokio::test]

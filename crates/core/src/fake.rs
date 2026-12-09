@@ -28,6 +28,7 @@ struct State {
     program_files: Vec<ProgramFile>,
     arp_replies: HashMap<Ipv4Addr, MacAddress>,
     probed: Vec<Ipv4Addr>,
+    arp_fails_after: Option<usize>,
     udp_responder: Option<UdpResponder>,
     udp_sent: Vec<UdpQuery>,
     tcp_responder: Option<TcpResponder>,
@@ -99,6 +100,12 @@ impl FakeNetSource {
     /// Sets which addresses answer an ARP probe, and with which hardware address.
     pub fn set_arp_replies(&self, replies: HashMap<Ipv4Addr, MacAddress>) {
         self.state().arp_replies = replies;
+    }
+
+    /// Makes every ARP probe after the first `count` fail, like a network adapter that went away
+    /// in the middle of a search. Failed probes are listed in [`Self::probed`] too.
+    pub fn fail_arp_probes_after(&self, count: usize) {
+        self.state().arp_fails_after = Some(count);
     }
 
     /// Every address that was probed so far, in order.
@@ -258,7 +265,13 @@ impl NetSource for FakeNetSource {
     fn arp_probe(&self, target: Ipv4Addr) -> Result<Option<MacAddress>, NetSourceError> {
         let mut state = self.state();
         Self::check(&state)?;
+        let failing = state
+            .arp_fails_after
+            .is_some_and(|count| state.probed.len() >= count);
         state.probed.push(target);
+        if failing {
+            return Err(NetSourceError::Other("fake failure".to_owned()));
+        }
         Ok(state.arp_replies.get(&target).copied())
     }
 
