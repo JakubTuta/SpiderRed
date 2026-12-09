@@ -3724,6 +3724,7 @@ dependencies = [
  "serde_json",
  "spiderred-core",
  "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

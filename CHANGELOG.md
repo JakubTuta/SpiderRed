@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- One damaged rule in the database no longer stops every other rule from working. SpiderRed leaves it out, notes it in its log and keeps blocking with the rest.
 - When the home name server blocks a website, or cannot get an answer, its reply now carries the extra record that modern resolvers expect when they sent one. Before, some resolvers treated the reply as coming from a broken server and retried or went to another one.
 - One device that opens many idle connections to the home name server can no longer lock every other device out of connections. Each device may keep four open.
 - A name server that is slow or gone no longer holds up the lookups of every device at home. The home name server now asks the next name server after 0.4 seconds, takes the first answer, and gives up after 2 seconds. Before, it asked them one after the other for 1.5 seconds each, which is longer than many devices wait.

@@ -19,6 +19,7 @@ rusqlite_migration.workspace = true
 serde_json.workspace = true
 spiderred-core.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true

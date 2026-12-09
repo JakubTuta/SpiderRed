@@ -19,9 +19,21 @@ use crate::store::Store;
 /// Unclean starts older than this are forgotten.
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
-const RULE_COLUMNS: &str = "id, kind, program, device_id, action, mode, timing, until_ms, days, \
-                            start_minute, end_minute, enabled, created_ms, blocked_lookups, \
-                            would_block_lookups";
+/// `SELECT` of every column of a rule, with `$tail` after it. A macro and not a function, so that
+/// the statement is one fixed text and no SQL is put together at run time.
+macro_rules! select_rules {
+    ($tail:literal) => {
+        concat!(
+            "SELECT id, kind, program, device_id, action, mode, timing, until_ms, days, ",
+            "start_minute, end_minute, enabled, created_ms, blocked_lookups, ",
+            "would_block_lookups FROM rules ",
+            $tail
+        )
+    };
+}
+
+const ALL_RULES: &str = select_rules!("ORDER BY id DESC");
+const ONE_RULE: &str = select_rules!("WHERE id = ?1");
 
 /// What came of making a rule.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,16 +94,14 @@ impl Store {
     /// Every rule, newest first. `in_effect` is `false`: whether a rule applies now is for the
     /// caller to work out.
     pub fn list_rules(&self) -> Result<Vec<Rule>, StoreError> {
-        read_rules(&self.connection(), "ORDER BY id DESC", params![])
+        read_rules(&self.connection(), ALL_RULES, params![])
     }
 
     /// One rule, or `None` when there is no such rule.
     pub fn rule(&self, id: i64) -> Result<Option<Rule>, StoreError> {
-        Ok(
-            read_rules(&self.connection(), "WHERE id = ?1", params![id])?
-                .into_iter()
-                .next(),
-        )
+        Ok(read_rules(&self.connection(), ONE_RULE, params![id])?
+            .into_iter()
+            .next())
     }
 
     /// Whether any rule is about the device: a rule for the websites it asks for, or one that
@@ -185,7 +195,7 @@ impl Store {
             text,
             Some(&UndoAction::RemoveRule { id }),
         )?;
-        let rule = read_rules(&transaction, "WHERE id = ?1", params![id])?
+        let rule = read_rules(&transaction, ONE_RULE, params![id])?
             .into_iter()
             .next()
             .ok_or_else(|| StoreError::Corrupt("a new rule is missing".to_owned()))?;
@@ -207,7 +217,7 @@ impl Store {
     ) -> Result<Option<UpdatedRule>, StoreError> {
         let mut connection = self.connection();
         let transaction = connection.transaction()?;
-        let Some(before) = read_rules(&transaction, "WHERE id = ?1", params![id])?
+        let Some(before) = read_rules(&transaction, ONE_RULE, params![id])?
             .into_iter()
             .next()
         else {
@@ -256,7 +266,7 @@ impl Store {
     ) -> Result<Option<Rule>, StoreError> {
         let mut connection = self.connection();
         let transaction = connection.transaction()?;
-        let Some(rule) = read_rules(&transaction, "WHERE id = ?1", params![id])?
+        let Some(rule) = read_rules(&transaction, ONE_RULE, params![id])?
             .into_iter()
             .next()
         else {
@@ -818,14 +828,15 @@ fn rule_row(row: &Row<'_>) -> rusqlite::Result<RuleRow> {
     })
 }
 
+/// Reads rules with `sql`, one of the `select_rules!` statements. A row that cannot be understood
+/// is left out and logged: one bad rule must not take every other rule with it.
 fn read_rules(
     connection: &Connection,
-    tail: &str,
+    sql: &str,
     parameters: impl rusqlite::Params,
 ) -> Result<Vec<Rule>, StoreError> {
     let rows = {
-        let mut statement =
-            connection.prepare_cached(&format!("SELECT {RULE_COLUMNS} FROM rules {tail}"))?;
+        let mut statement = connection.prepare_cached(sql)?;
         statement
             .query_map(parameters, rule_row)?
             .collect::<Result<Vec<_>, _>>()?
@@ -839,12 +850,19 @@ fn read_rules(
             names.entry(id).or_default().push(name);
         }
     }
-    rows.into_iter()
-        .map(|row| {
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
             let names = names.remove(&row.id).unwrap_or_default();
-            rule_from_row(&row, names)
+            match rule_from_row(&row, names) {
+                Ok(rule) => Some(rule),
+                Err(error) => {
+                    tracing::warn!(%error, rule = row.id, "a rule cannot be read; it is left out");
+                    None
+                }
+            }
         })
-        .collect()
+        .collect())
 }
 
 fn rule_from_row(row: &RuleRow, names: Vec<String>) -> Result<Rule, StoreError> {
@@ -1002,6 +1020,29 @@ mod tests {
             mode: RuleMode::Enforce,
             timing: RuleTiming::Always,
         }
+    }
+
+    #[test]
+    fn leaves_out_a_rule_it_cannot_read_and_keeps_the_others() {
+        let store = store_with_two_phones();
+        let (first, _) = created(store.create_rule(&program("chrome"), ts(1), "a").unwrap());
+        let (second, _) = created(store.create_rule(&device(2), ts(2), "b").unwrap());
+        // A time that is no time at all, as a hand-edited or damaged file could hold.
+        store
+            .connection()
+            .execute(
+                "UPDATE rules SET created_ms = ?1 WHERE id = ?2",
+                params![i64::MAX, first.id],
+            )
+            .unwrap();
+
+        let rules = store.list_rules().unwrap();
+
+        assert_eq!(
+            rules.iter().map(|rule| rule.id).collect::<Vec<_>>(),
+            [second.id]
+        );
+        assert!(store.rule(first.id).unwrap().is_none());
     }
 
     #[test]
@@ -1168,7 +1209,7 @@ mod tests {
 
         assert!(!done.unwrap());
         assert!(
-            read_rules(&transaction, "WHERE id = ?1", params![9_999])
+            read_rules(&transaction, ONE_RULE, params![9_999])
                 .unwrap()
                 .is_empty()
         );
