@@ -826,6 +826,38 @@ mod tests {
     }
 
     #[test]
+    fn saves_nothing_of_a_batch_when_a_later_part_of_it_cannot_be_written() {
+        let store = store_with_two_phones();
+        // The last thing a batch writes is the time devices were online.
+        store
+            .connection()
+            .execute_batch("DROP TABLE presence_history")
+            .unwrap();
+
+        let saved = store.record_history(&batch_of(
+            "2026-12-02T10:05:10Z",
+            &[pc_use("chrome", Some("example.com"), 1_000)],
+            &[DeviceId(1)],
+        ));
+
+        assert!(saved.is_err());
+        assert!(
+            store
+                .usage_rows(HistoryResolution::Minute, 0, i64::MAX)
+                .unwrap()
+                .is_empty(),
+            "the numbers written before the failure are taken back"
+        );
+        assert!(
+            store
+                .top_names(NameKind::Program, HistoryResolution::Day, 0, i64::MAX, 10)
+                .unwrap()
+                .is_empty(),
+            "so are the names"
+        );
+    }
+
+    #[test]
     fn adds_new_numbers_to_the_ones_already_saved_at_every_resolution() {
         let store = store_with_two_phones();
         store

@@ -123,6 +123,7 @@ The budget is about **2% of one CPU core and 150 MB of memory** for the backend 
 |---|---|
 | `cargo test -p spiderred-store --test soak` | Runs with every `cargo test`. Three days, minute by minute: row counts stay bounded, totals are exact after pruning |
 | `cargo test --release -p spiderred-store --test soak -- --ignored --nocapture` | A year of a busy home (30 programs, 3 000 websites, 20 devices). Prints the database size and how long each History view takes to read. Takes about 8 minutes |
+| `cargo test --release -p spiderred-core --lib -- --ignored judges_fast` | Times one lookup against three block lists of 400 000 names each. Must stay far below a millisecond (about 2 µs on the development PC) |
 | `bun run soak` (`--minutes N`, default 30) | Builds and runs `spiderred-service` in the console with a scratch database, samples CPU and memory every 10 seconds, reads back the history it recorded, and exits 1 when a budget is broken |
 | `cargo llvm-cov --workspace --summary-only` and `bun run --cwd web test --coverage` | Coverage by hand, to find code no test reaches. The first needs `cargo install cargo-llvm-cov`. There is no coverage gate and neither is part of `check` |
 

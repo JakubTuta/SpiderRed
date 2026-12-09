@@ -704,17 +704,55 @@ mod tests {
         assert!(parse_message(&[0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]).is_none());
     }
 
+    /// Calls every function that reads a packet of a device. None may panic, and an answer that
+    /// is built must be a well-formed answer to the same lookup.
+    fn read_every_way(bytes: &[u8]) {
+        let _ = parse_message(bytes);
+        let _ = first_question(bytes);
+        let mut copy = bytes.to_vec();
+        let _ = set_id(&mut copy, 0xBEEF);
+        let header = parse_header(bytes);
+        for answer in [servfail_for(bytes), blocked_answer(bytes)]
+            .into_iter()
+            .flatten()
+        {
+            let reply = parse_header(&answer).expect("an answer has a header");
+            let asked = header.expect("an answer is only made for a packet with a header");
+            assert!(reply.is_response, "{bytes:?}");
+            assert_eq!(reply.id, asked.id, "{bytes:?}");
+            assert_eq!(first_question(&answer), first_question(bytes), "{bytes:?}");
+        }
+    }
+
     #[test]
-    fn does_not_panic_on_pseudo_random_bytes() {
-        let mut seed = 0x1234_5678_u32;
-        for length in 0..200 {
-            let bytes: Vec<u8> = (0..length)
-                .map(|_| {
-                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                    seed.to_be_bytes()[0]
-                })
-                .collect();
-            let _ = parse_message(&bytes);
+    fn does_not_panic_when_any_function_reads_random_or_damaged_packets() {
+        let mut seed = 0x0bad_cafe_u32;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            seed.to_be_bytes()[0]
+        };
+        for length in 0..300 {
+            let bytes: Vec<u8> = (0..length).map(|_| next()).collect();
+            read_every_way(&bytes);
+        }
+        // Real lookups, with and without the extension record, cut short and changed byte by byte.
+        let valid = [
+            query(7, "www.example.com"),
+            build_query(7, "www.example.com", QueryType::A, true).unwrap(),
+            query(7, &"a".repeat(60)),
+        ];
+        for packet in valid {
+            read_every_way(&packet);
+            for end in 0..packet.len() {
+                read_every_way(&packet[..end]);
+            }
+            for place in 0..packet.len() {
+                for value in [0x00, 0x01, 0x7F, 0x80, 0xC0, 0xFF, next()] {
+                    let mut damaged = packet.clone();
+                    damaged[place] = value;
+                    read_every_way(&damaged);
+                }
+            }
         }
     }
 

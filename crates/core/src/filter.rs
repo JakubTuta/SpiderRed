@@ -1079,4 +1079,42 @@ mod tests {
         assert!(everything.covers("a.b.example"));
         assert!(!NameSet::default().covers("a.example"));
     }
+
+    /// Three big lists (ADR-033 allows a few million names in all), and how long a lookup takes.
+    /// Run by hand: `cargo test -p spiderred-core --release -- --ignored judges_fast`. Every
+    /// lookup of every device goes through `judge`, so it must stay far below a millisecond.
+    #[test]
+    #[ignore = "a timing check, run by hand"]
+    fn judges_fast_with_three_lists_of_four_hundred_thousand_names() {
+        let names = |list: usize| {
+            (0..400_000).map(move |n| format!("host{n}.list{list}-domain{}.example", n % 5_000))
+        };
+        let lists: Vec<NameList> = (0..3)
+            .map(|index| NameList {
+                id: Arc::from(format!("list{index}")),
+                watch_only: false,
+                blocked: Arc::new(NameSet::new(names(index)).unwrap()),
+                exceptions: Arc::new(NameSet::default()),
+            })
+            .collect();
+        let filter = DnsFilter::new(clients(), Vec::new(), lists);
+
+        let lookups = [
+            "host7.list1-domain7.example",
+            "www.not-on-any-list.example.com",
+            "deep.sub.domain.of.a.long.name.not.blocked.example.org",
+        ];
+        let rounds = 20_000_u32;
+        let started = std::time::Instant::now();
+        let mut blocked = 0_u32;
+        for _ in 0..rounds {
+            for name in lookups {
+                blocked += u32::from(filter.judge(client(20), name).is_blocked());
+            }
+        }
+        let each = started.elapsed() / (rounds * 3);
+        assert_eq!(blocked, rounds, "only the first name is on a list");
+        println!("one lookup takes {each:?}");
+        assert!(each < std::time::Duration::from_micros(200), "{each:?}");
+    }
 }
