@@ -145,8 +145,8 @@ function DeviceForm({ device, onClose }: { device: Device; onClose: () => void }
       {notAsking ? (
         <p role="note" className="text-sm font-medium">
           {device.name} does not ask this PC for names right now, so this block does nothing yet.
-          Set the device to use this PC for names first. The steps are in the Name lookups setup.{' '}
-          <GlossaryTip term="device-name-server" />
+          Set the device to use this PC for names first. The steps are in Settings, under Home name
+          server. <GlossaryTip term="device-name-server" />
         </p>
       ) : null}
 
@@ -171,7 +171,7 @@ function DeviceForm({ device, onClose }: { device: Device; onClose: () => void }
       {nameServerOff ? (
         <p role="note" className="text-sm text-muted-foreground">
           The home name server is off. A block only works for devices that ask this PC for names, so
-          it does nothing until you switch the name server on, on the Name lookups page.
+          it does nothing until you switch the name server on in Settings.
         </p>
       ) : (
         <p role="note" className="text-sm text-muted-foreground">

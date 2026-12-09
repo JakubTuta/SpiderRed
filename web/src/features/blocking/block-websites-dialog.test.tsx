@@ -171,6 +171,7 @@ describe('BlockWebsitesDialog', () => {
   it('says when the home name server is off, and not when it is on', async () => {
     const { dialog } = await open({ names: ['ads.example.com'] })
     expect(await within(dialog).findByText(/The home name server is off/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/switch the name server on in Settings/)).toBeInTheDocument()
   })
 
   it('states the limit when the home name server is on', async () => {

@@ -83,7 +83,9 @@ describe('BlockListsCard', () => {
     renderWithProviders(<BlockingPage />)
 
     expect(
-      await screen.findByText(/The home name server is off, so a list does nothing yet/),
+      await screen.findByText(
+        /The home name server is off, so a list does nothing yet\. Switch it on in Settings\./,
+      ),
     ).toBeInTheDocument()
   })
 

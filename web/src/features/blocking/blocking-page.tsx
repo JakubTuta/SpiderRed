@@ -81,7 +81,7 @@ export function BlockingPage() {
                     title="Websites"
                     rules={all.filter((rule) => rule.subject.kind === 'websites')}
                     status={current}
-                    empty="No website is blocked. Press Block websites… to add one, or press Block… next to a name on the Name lookups page."
+                    empty="No website is blocked. Press Block websites… to add one."
                     actions={
                       <BlockWebsitesDialog label="Block websites…" ariaLabel="Block websites" />
                     }

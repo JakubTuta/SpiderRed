@@ -293,8 +293,7 @@ function WebsitesForm({
       {nameServerOff ? (
         <p role="note" className="text-sm text-muted-foreground">
           The home name server is off. A rule about websites only works for devices that ask this PC
-          for names, so it does nothing until you switch the name server on, on the Name lookups
-          page.
+          for names, so it does nothing until you switch the name server on in Settings.
         </p>
       ) : (
         <p role="note" className="text-sm text-muted-foreground">
