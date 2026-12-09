@@ -1,6 +1,5 @@
 //! The Windows Service (ADR-020): its work, and the commands that install and remove it.
 
-use std::fs::{File, OpenOptions};
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -17,9 +16,10 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
+use crate::log_file::RotatingLog;
 use crate::{DEV_ORIGIN, net_source};
 
-/// The log is emptied at start when it has grown past this many bytes.
+/// The log is moved aside when it passes this many bytes, at start and while running.
 const LOG_LIMIT: u64 = 5 * 1024 * 1024;
 
 /// Registers the service and starts it. Only from a folder that the system and administrators
@@ -116,7 +116,12 @@ pub(crate) fn move_data(from: &Path) -> anyhow::Result<()> {
 
 async fn serve(data_dir: &Path, stop: StopSignal) -> anyhow::Result<()> {
     let db_path = data_dir.join("spiderred.db");
-    let store = Arc::new(Store::open(&db_path).context("could not open the database")?);
+    // Opening runs the migrations, which can take a while on a large database.
+    let store = tokio::task::spawn_blocking(move || Store::open(&db_path))
+        .await
+        .context("the database task failed")?
+        .context("could not open the database")?;
+    let store = Arc::new(store);
 
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
@@ -165,7 +170,9 @@ async fn serve(data_dir: &Path, stop: StopSignal) -> anyhow::Result<()> {
 fn start_logging(data_dir: &Path) -> anyhow::Result<()> {
     let logs = data_dir.join("logs");
     create_private_folder(&logs).context("could not prepare the log folder")?;
-    let file = open_log(&logs.join("service.log"))?;
+    let path = logs.join("service.log");
+    let file = RotatingLog::open(&path, LOG_LIMIT)
+        .with_context(|| format!("could not open {}", path.display()))?;
     // A second start in the same process (tests) finds a logger already set. That is fine.
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
@@ -175,19 +182,4 @@ fn start_logging(data_dir: &Path) -> anyhow::Result<()> {
         .with_writer(Mutex::new(file))
         .try_init();
     Ok(())
-}
-
-/// Opens the log for adding to the end. Starts it over when it is too big.
-fn open_log(path: &Path) -> anyhow::Result<File> {
-    let too_big = std::fs::metadata(path).is_ok_and(|meta| meta.len() > LOG_LIMIT);
-    let mut options = OpenOptions::new();
-    options.create(true);
-    if too_big {
-        options.write(true).truncate(true);
-    } else {
-        options.append(true);
-    }
-    options
-        .open(path)
-        .with_context(|| format!("could not open {}", path.display()))
 }

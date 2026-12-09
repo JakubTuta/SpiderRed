@@ -11,6 +11,7 @@
 mod console;
 #[cfg(windows)]
 mod legacy;
+mod log_file;
 #[cfg(windows)]
 mod service_mode;
 
