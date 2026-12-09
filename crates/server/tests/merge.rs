@@ -241,11 +241,7 @@ async fn answers_404_for_a_device_that_does_not_exist() {
 async fn answers_422_for_the_same_device_and_for_one_that_was_merged_already() {
     let h = harness().await;
     let list = devices(&h).await;
-    let (a, b, router) = (
-        id_of(&list, PHONE_A),
-        id_of(&list, PHONE_B),
-        id_of(&list, ROUTER),
-    );
+    let (a, b) = (id_of(&list, PHONE_A), id_of(&list, PHONE_B));
 
     let same = send(&h, post_merge(a, &json!({ "otherId": a }))).await;
     assert_eq!(same.status(), StatusCode::UNPROCESSABLE_ENTITY);
@@ -259,8 +255,37 @@ async fn answers_422_for_the_same_device_and_for_one_that_was_merged_already() {
             .status(),
         StatusCode::OK
     );
-    let again = send(&h, post_merge(router, &json!({ "otherId": b }))).await;
+    let again = send(&h, post_merge(a, &json!({ "otherId": b }))).await;
     assert_eq!(again.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        devices(&h).await["items"].as_array().unwrap().len(),
+        4,
+        "nothing changed"
+    );
+}
+
+#[tokio::test]
+async fn refuses_to_combine_the_router_or_this_pc_with_another_device() {
+    let h = harness().await;
+    let list = devices(&h).await;
+    let (a, router, pc) = (
+        id_of(&list, PHONE_A),
+        id_of(&list, ROUTER),
+        id_of(&list, PC),
+    );
+
+    for (id, other) in [(a, router), (router, a), (a, pc), (pc, a), (router, pc)] {
+        let response = send(&h, post_merge(id, &json!({ "otherId": other }))).await;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let problem = json_of(response).await;
+        assert!(
+            problem["detail"]
+                .as_str()
+                .unwrap()
+                .contains("router and this PC"),
+            "{problem}"
+        );
+    }
     assert_eq!(
         devices(&h).await["items"].as_array().unwrap().len(),
         4,

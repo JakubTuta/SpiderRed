@@ -43,6 +43,8 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- Your router and this PC can no longer be combined with another device, and an undo no longer puts a rule back on a device that has since become the router or this PC. A rule that would be one over the limit is refused when it is saved, not only before.
+- Whether somebody may combine two devices that have rules is now decided in the same step that combines them, so a rule made a moment earlier cannot slip through.
 - One device that sends oversized messages to the home name server can no longer slow down the lookups of every other device.
 - A program block works again after the program's file comes back. If the file was missing when you blocked the program, for example during an update, SpiderRed never asked Windows again. It now tries again every minute.
 - SpiderRed no longer searches a network that is not yours. It remembers your home router. On another network, for example at a hotel or an office, nothing is searched and the Devices and Settings pages say so, with a button **This is my network** for a network that is yours too. The first network you use SpiderRed on is taken as home.

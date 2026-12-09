@@ -193,8 +193,6 @@ async fn create_rule(
     let now = state.clock.now();
     let request = rules::normalize(&request, now)?;
     refuse_unblockable_device(&state, &request.subject)?;
-    let counts = with_store(&state.store, spiderred_store::Store::rule_counts).await?;
-    rules::check_room(counts, &request.subject)?;
 
     let label = changes::subject_label(
         &request.subject,
@@ -222,6 +220,7 @@ async fn create_rule(
         CreateOutcome::DeviceHasRule => {
             Err(ApiError::invalid_rule(&RuleError::DeviceHasRule.detail()))
         }
+        CreateOutcome::NoRoom(error) => Err(error.into()),
     }
 }
 
@@ -421,7 +420,18 @@ async fn undo_change(
     caller.require_admin(&state)?;
     let Path(id) = id?;
     let now = state.clock.now();
-    let outcome = with_store(&state.store, move |store| store.undo_change(id, now)).await?;
+    let protected: Vec<DeviceId> = state
+        .live
+        .borrow()
+        .devices
+        .iter()
+        .filter(|device| device.is_router || device.is_this_pc)
+        .map(|device| DeviceId(device.id))
+        .collect();
+    let outcome = with_store(&state.store, move |store| {
+        store.undo_change(id, now, &protected)
+    })
+    .await?;
     match outcome {
         UndoOutcome::Undone { .. } => {
             announce(&state);

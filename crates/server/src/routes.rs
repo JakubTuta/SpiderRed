@@ -277,27 +277,42 @@ async fn merge_device(
     ApiJson(request): ApiJson<MergeDeviceRequest>,
 ) -> Result<Json<Device>, ApiError> {
     let Path(id) = id?;
-    // Combining two devices moves the rules of one to the other, so it changes what is blocked.
-    // Only a Windows administrator may do that. Without a rule it is only a name.
     let other_id = request.other_id;
-    let has_rules = with_store(&state.store, move |store| {
-        Ok(store.device_has_rules(DeviceId(id))? || store.device_has_rules(DeviceId(other_id))?)
+    {
+        // The router and this PC are what the rest of SpiderRed stands on: a rule that moved onto
+        // one of them could cut the whole home or SpiderRed itself. A device that is not in the
+        // list is for the store to report.
+        let live = state.live.borrow();
+        let find = |wanted: i64| live.devices.iter().find(|device| device.id == wanted);
+        if let (Some(first), Some(second)) = (find(id), find(other_id))
+            && [first, second]
+                .iter()
+                .any(|device| device.is_router || device.is_this_pc)
+        {
+            return Err(ApiError::cannot_merge(
+                "Your router and this PC cannot be combined with another device.",
+            ));
+        }
+    }
+    // Combining two devices moves the rules of one to the other, so it changes what is blocked.
+    // Only a Windows administrator may do that, and the store looks at the rules in the same
+    // transaction as the merge. Without a rule it is only a name.
+    let admin = caller.require_admin(&state).is_ok();
+    let outcome = with_store(&state.store, move |store| {
+        store.merge_devices(DeviceId(id), DeviceId(other_id), admin)
     })
     .await?;
-    if has_rules {
-        caller.require_admin(&state)?;
-    }
-    let store = std::sync::Arc::clone(&state.store);
-    let outcome = tokio::task::spawn_blocking(move || {
-        store.merge_devices(DeviceId(id), DeviceId(request.other_id))
-    })
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "merge task failed");
-        ApiError::internal()
-    })??;
-    let merged = match outcome {
-        MergeOutcome::Merged(device) => *device,
+    let (merged, rules_moved) = match outcome {
+        MergeOutcome::Merged {
+            device,
+            rules_moved,
+        } => (*device, rules_moved),
+        MergeOutcome::NeedsAdmin => {
+            return Err(caller
+                .require_admin(&state)
+                .err()
+                .unwrap_or_else(ApiError::needs_admin));
+        }
         MergeOutcome::UnknownDevice => {
             return Err(ApiError::not_found("There is no device with this id."));
         }
@@ -311,7 +326,7 @@ async fn merge_device(
     // Ask the monitor to republish without the merged entry, and answer with the result.
     state.refresh.notify_one();
     let live = state.live.borrow().clone();
-    if has_rules {
+    if rules_moved {
         let name_of = |device_id: i64| {
             live.devices
                 .iter()

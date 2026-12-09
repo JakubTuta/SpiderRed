@@ -46,12 +46,19 @@ const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 /// What came of asking to merge two devices.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MergeOutcome {
-    /// The second device is now part of the first. This is the first device as it is now.
-    Merged(Box<StoredDevice>),
+    /// The second device is now part of the first.
+    Merged {
+        /// The first device as it is now.
+        device: Box<StoredDevice>,
+        /// The rules of the second device moved to the first.
+        rules_moved: bool,
+    },
     /// One of the two devices does not exist.
     UnknownDevice,
     /// Both exist, but they are the same device or one was merged into another before.
     NotMergeable,
+    /// A device has a rule, and only an administrator may move rules.
+    NeedsAdmin,
 }
 
 /// The device database. Cheap to share: wrap in an `Arc`.
@@ -258,13 +265,18 @@ impl Store {
     /// The kept device keeps its own name, or takes the other one's if it has none. It starts
     /// at the earlier first sighting and ends at the later last one. Everything happens in one
     /// transaction. There is no way back yet.
+    ///
+    /// Moving rules changes what is blocked, so when either device has a rule and `admin` is
+    /// `false` nothing happens and the answer is [`MergeOutcome::NeedsAdmin`]. The rules are
+    /// looked at inside the transaction, so a rule made a moment ago counts.
     pub fn merge_devices(
         &self,
         keep: DeviceId,
         other: DeviceId,
+        admin: bool,
     ) -> Result<MergeOutcome, StoreError> {
         let mut connection = self.connection();
-        {
+        let rules_moved = {
             let transaction = connection.transaction()?;
             let read = |id: DeviceId| -> Result<Option<MergeRow>, rusqlite::Error> {
                 transaction
@@ -288,6 +300,11 @@ impl Store {
             };
             if keep == other || kept.merged || absorbed.merged {
                 return Ok(MergeOutcome::NotMergeable);
+            }
+            let rules_moved =
+                control::has_rules(&transaction, keep)? || control::has_rules(&transaction, other)?;
+            if rules_moved && !admin {
+                return Ok(MergeOutcome::NeedsAdmin);
             }
 
             transaction.execute(
@@ -340,11 +357,15 @@ impl Store {
                 params![keep.0, other.0],
             )?;
             transaction.commit()?;
-        }
+            rules_moved
+        };
         let merged = read_devices(&connection, Some(keep))?.into_iter().next();
-        Ok(merged.map_or(MergeOutcome::UnknownDevice, |device| {
-            MergeOutcome::Merged(Box::new(device))
-        }))
+        Ok(
+            merged.map_or(MergeOutcome::UnknownDevice, |device| MergeOutcome::Merged {
+                device: Box::new(device),
+                rules_moved,
+            }),
+        )
     }
 
     /// Sets or clears the user's name for a device. `Ok(None)` means no such device.
@@ -1202,7 +1223,7 @@ mod tests {
 
     fn merged(outcome: MergeOutcome) -> StoredDevice {
         match outcome {
-            MergeOutcome::Merged(device) => *device,
+            MergeOutcome::Merged { device, .. } => *device,
             other => panic!("expected a merge, got {other:?}"),
         }
     }
@@ -1210,7 +1231,7 @@ mod tests {
     #[test]
     fn merges_two_devices_into_one() {
         let store = store_with_two_phones();
-        let outcome = store.merge_devices(DeviceId(2), DeviceId(3)).unwrap();
+        let outcome = store.merge_devices(DeviceId(2), DeviceId(3), true).unwrap();
 
         let device = merged(outcome);
         assert_eq!(device.id, DeviceId(2));
@@ -1234,7 +1255,7 @@ mod tests {
         store
             .rename_device(DeviceId(3), Some(&name("Anna phone")))
             .unwrap();
-        let device = merged(store.merge_devices(DeviceId(2), DeviceId(3)).unwrap());
+        let device = merged(store.merge_devices(DeviceId(2), DeviceId(3), true).unwrap());
         assert_eq!(
             device.user_name.as_deref(),
             Some("Anna phone"),
@@ -1248,7 +1269,7 @@ mod tests {
         store
             .rename_device(DeviceId(3), Some(&name("Dropped")))
             .unwrap();
-        let device = merged(store.merge_devices(DeviceId(2), DeviceId(3)).unwrap());
+        let device = merged(store.merge_devices(DeviceId(2), DeviceId(3), true).unwrap());
         assert_eq!(device.user_name.as_deref(), Some("Kept"));
     }
 
@@ -1273,7 +1294,7 @@ mod tests {
             )
             .unwrap();
 
-        let device = merged(store.merge_devices(DeviceId(2), DeviceId(3)).unwrap());
+        let device = merged(store.merge_devices(DeviceId(2), DeviceId(3), true).unwrap());
         let name_of = |source| {
             device
                 .details
@@ -1297,7 +1318,7 @@ mod tests {
     #[test]
     fn later_sightings_of_the_merged_address_update_the_kept_device() {
         let store = store_with_two_phones();
-        store.merge_devices(DeviceId(2), DeviceId(3)).unwrap();
+        store.merge_devices(DeviceId(2), DeviceId(3), true).unwrap();
 
         let inserted = store
             .record_sightings(&[sighting(PHONE_B, &["192.168.1.99"], true)], ts(200_000))
@@ -1319,7 +1340,7 @@ mod tests {
     #[test]
     fn hints_for_the_merged_address_land_on_the_kept_device() {
         let store = store_with_two_phones();
-        store.merge_devices(DeviceId(2), DeviceId(3)).unwrap();
+        store.merge_devices(DeviceId(2), DeviceId(3), true).unwrap();
         store
             .record_hints(
                 &[(PHONE_B, hint(HintSource::Dns, Some("phone"), None))],
@@ -1341,8 +1362,8 @@ mod tests {
         store
             .record_sightings(&[sighting(PHONE_C, &["192.168.1.22"], true)], ts(6_000))
             .unwrap();
-        store.merge_devices(DeviceId(3), DeviceId(4)).unwrap();
-        let device = merged(store.merge_devices(DeviceId(2), DeviceId(3)).unwrap());
+        store.merge_devices(DeviceId(3), DeviceId(4), true).unwrap();
+        let device = merged(store.merge_devices(DeviceId(2), DeviceId(3), true).unwrap());
 
         assert_eq!(
             device.other_macs.len(),
@@ -1357,25 +1378,29 @@ mod tests {
     fn refuses_to_merge_what_cannot_be_merged() {
         let store = store_with_two_phones();
         assert_eq!(
-            store.merge_devices(DeviceId(2), DeviceId(2)).unwrap(),
+            store.merge_devices(DeviceId(2), DeviceId(2), true).unwrap(),
             MergeOutcome::NotMergeable
         );
         assert_eq!(
-            store.merge_devices(DeviceId(2), DeviceId(99)).unwrap(),
+            store
+                .merge_devices(DeviceId(2), DeviceId(99), true)
+                .unwrap(),
             MergeOutcome::UnknownDevice
         );
         assert_eq!(
-            store.merge_devices(DeviceId(99), DeviceId(2)).unwrap(),
+            store
+                .merge_devices(DeviceId(99), DeviceId(2), true)
+                .unwrap(),
             MergeOutcome::UnknownDevice
         );
-        store.merge_devices(DeviceId(2), DeviceId(3)).unwrap();
+        store.merge_devices(DeviceId(2), DeviceId(3), true).unwrap();
         assert_eq!(
-            store.merge_devices(DeviceId(1), DeviceId(3)).unwrap(),
+            store.merge_devices(DeviceId(1), DeviceId(3), true).unwrap(),
             MergeOutcome::NotMergeable,
             "device 3 was merged already"
         );
         assert_eq!(
-            store.merge_devices(DeviceId(3), DeviceId(1)).unwrap(),
+            store.merge_devices(DeviceId(3), DeviceId(1), true).unwrap(),
             MergeOutcome::NotMergeable
         );
     }
@@ -1384,14 +1409,16 @@ mod tests {
     fn a_failed_merge_changes_nothing() {
         let store = store_with_two_phones();
         let before = store.list_devices().unwrap();
-        store.merge_devices(DeviceId(2), DeviceId(99)).unwrap();
+        store
+            .merge_devices(DeviceId(2), DeviceId(99), true)
+            .unwrap();
         assert_eq!(store.list_devices().unwrap(), before);
     }
 
     #[test]
     fn a_merged_entry_cannot_be_renamed() {
         let store = store_with_two_phones();
-        store.merge_devices(DeviceId(2), DeviceId(3)).unwrap();
+        store.merge_devices(DeviceId(2), DeviceId(3), true).unwrap();
         let name = DeviceName::parse("Nope").unwrap();
         assert_eq!(store.rename_device(DeviceId(3), Some(&name)).unwrap(), None);
     }

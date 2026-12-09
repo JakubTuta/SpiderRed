@@ -10,7 +10,7 @@ use spiderred_core::api::{
 };
 use spiderred_core::control::changes::{self, RuleSnapshot, UndoAction};
 use spiderred_core::control::limits::MAX_CHANGES;
-use spiderred_core::control::rules::RuleCounts;
+use spiderred_core::control::rules::{self, RuleCounts, RuleError};
 use spiderred_core::model::DeviceId;
 
 use crate::error::StoreError;
@@ -39,6 +39,8 @@ pub enum CreateOutcome {
     ProgramHasRule,
     /// There is a rule that blocks the whole internet of this device already.
     DeviceHasRule,
+    /// There are as many rules as are allowed.
+    NoRoom(RuleError),
 }
 
 /// What came of changing a rule.
@@ -95,25 +97,12 @@ impl Store {
     /// Whether any rule is about the device: a rule for the websites it asks for, or one that
     /// blocks all of its internet.
     pub fn device_has_rules(&self, device: DeviceId) -> Result<bool, StoreError> {
-        exists(
-            &self.connection(),
-            "SELECT 1 FROM rules WHERE device_id = ?1",
-            device.0,
-        )
+        has_rules(&self.connection(), device)
     }
 
     /// How many rules there are.
     pub fn rule_counts(&self) -> Result<RuleCounts, StoreError> {
-        let (total, programs, devices): (i64, i64, i64) = self.connection().query_row(
-            "SELECT COUNT(*), COUNT(program), COALESCE(SUM(kind = 'device'), 0) FROM rules",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )?;
-        Ok(RuleCounts {
-            total: usize::try_from(total).unwrap_or(usize::MAX),
-            programs: usize::try_from(programs).unwrap_or(usize::MAX),
-            devices: usize::try_from(devices).unwrap_or(usize::MAX),
-        })
+        counts_in(&self.connection())
     }
 
     /// Adds what the name filter did since the last time to the rules, in one transaction. Each
@@ -143,6 +132,9 @@ impl Store {
     ) -> Result<CreateOutcome, StoreError> {
         let mut connection = self.connection();
         let transaction = connection.transaction()?;
+        if let Err(error) = rules::check_room(counts_in(&transaction)?, &request.subject) {
+            return Ok(CreateOutcome::NoRoom(error));
+        }
         match &request.subject {
             RuleSubject::Program { program } => {
                 let taken = transaction
@@ -334,7 +326,15 @@ impl Store {
     /// Takes back the change `id`, which must be the newest one that can be undone, and writes
     /// that to the list of changes. A change that cannot be taken back any more is marked so
     /// and the next one becomes the newest.
-    pub fn undo_change(&self, id: i64, now: Timestamp) -> Result<UndoOutcome, StoreError> {
+    ///
+    /// `protected` are the devices that must never get a rule that blocks all of their
+    /// internet: the router and this PC. A rule for one of them is not put back.
+    pub fn undo_change(
+        &self,
+        id: i64,
+        now: Timestamp,
+        protected: &[DeviceId],
+    ) -> Result<UndoOutcome, StoreError> {
         let mut connection = self.connection();
         let transaction = connection.transaction()?;
         let row: Option<(String, Option<String>)> = transaction
@@ -355,7 +355,7 @@ impl Store {
         }
         let action: UndoAction = serde_json::from_str(&undo)
             .map_err(|error| StoreError::Corrupt(format!("an undo is not readable: {error}")))?;
-        let done = apply_undo(&transaction, &action)?;
+        let done = apply_undo(&transaction, &action, protected)?;
         transaction.execute("UPDATE changes SET undo = NULL WHERE id = ?1", [id])?;
         let outcome = if done {
             add_change(&transaction, now, &changes::undone(&text), None)?;
@@ -537,7 +537,11 @@ pub(crate) fn add_change(
 }
 
 /// Does what an undo says. `false` when it cannot be done any more.
-fn apply_undo(transaction: &Transaction<'_>, action: &UndoAction) -> Result<bool, StoreError> {
+fn apply_undo(
+    transaction: &Transaction<'_>,
+    action: &UndoAction,
+    protected: &[DeviceId],
+) -> Result<bool, StoreError> {
     match action {
         UndoAction::RemoveRule { id } => {
             // A rule that is gone already is as good as removed.
@@ -546,6 +550,10 @@ fn apply_undo(transaction: &Transaction<'_>, action: &UndoAction) -> Result<bool
         }
         UndoAction::RestoreRule { rule } => {
             if exists(transaction, "SELECT 1 FROM rules WHERE id = ?1", rule.id)? {
+                return Ok(false);
+            }
+            // Rules were made since, so there may be no room for this one any more.
+            if rules::check_room(counts_in(transaction)?, &rule.subject).is_err() {
                 return Ok(false);
             }
             match &rule.subject {
@@ -572,7 +580,8 @@ fn apply_undo(transaction: &Transaction<'_>, action: &UndoAction) -> Result<bool
                 }
                 RuleSubject::Websites { .. } => {}
                 RuleSubject::Device { device_id } => {
-                    if !device_exists(transaction, *device_id)?
+                    if protected.contains(&DeviceId(*device_id))
+                        || !device_exists(transaction, *device_id)?
                         || device_has_rule(transaction, *device_id)?
                     {
                         return Ok(false);
@@ -606,6 +615,28 @@ fn apply_undo(transaction: &Transaction<'_>, action: &UndoAction) -> Result<bool
             Ok(true)
         }
     }
+}
+
+/// Whether any rule is about the device: a rule for all of its internet or for its websites.
+pub(crate) fn has_rules(connection: &Connection, device: DeviceId) -> Result<bool, StoreError> {
+    exists(
+        connection,
+        "SELECT 1 FROM rules WHERE device_id = ?1",
+        device.0,
+    )
+}
+
+fn counts_in(connection: &Connection) -> Result<RuleCounts, StoreError> {
+    let (total, programs, devices): (i64, i64, i64) = connection.query_row(
+        "SELECT COUNT(*), COUNT(program), COALESCE(SUM(kind = 'device'), 0) FROM rules",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    Ok(RuleCounts {
+        total: usize::try_from(total).unwrap_or(usize::MAX),
+        programs: usize::try_from(programs).unwrap_or(usize::MAX),
+        devices: usize::try_from(devices).unwrap_or(usize::MAX),
+    })
 }
 
 fn exists(connection: &Connection, sql: &str, id: i64) -> Result<bool, StoreError> {
@@ -995,7 +1026,7 @@ mod tests {
             store.create_rule(&device(99), ts(6_000), "Who?").unwrap(),
             CreateOutcome::UnknownDevice
         );
-        store.undo_change(change_id, ts(7_000)).unwrap();
+        store.undo_change(change_id, ts(7_000), &[]).unwrap();
         assert!(store.rule(rule.id).unwrap().is_none());
     }
 
@@ -1007,7 +1038,7 @@ mod tests {
         assert!(!store.device_has_rules(DeviceId(2)).unwrap());
         let newest = store.newest_undoable_change().unwrap().unwrap();
         assert!(matches!(
-            store.undo_change(newest, ts(3)).unwrap(),
+            store.undo_change(newest, ts(3), &[]).unwrap(),
             UndoOutcome::Undone { .. }
         ));
         assert_eq!(store.rule(rule.id).unwrap(), Some(rule));
@@ -1018,17 +1049,151 @@ mod tests {
         let store = store_with_two_phones();
         created(store.create_rule(&device(1), ts(1), "a").unwrap());
         created(store.create_rule(&device(2), ts(2), "b").unwrap());
-        store.merge_devices(DeviceId(1), DeviceId(2)).unwrap();
+        store.merge_devices(DeviceId(1), DeviceId(2), true).unwrap();
         let rules = store.list_rules().unwrap();
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0].subject, RuleSubject::Device { device_id: 1 });
     }
 
     #[test]
+    fn a_standard_user_cannot_merge_devices_that_have_rules() {
+        let store = store_with_two_phones();
+        created(store.create_rule(&device(2), ts(1), "b").unwrap());
+
+        assert_eq!(
+            store
+                .merge_devices(DeviceId(1), DeviceId(2), false)
+                .unwrap(),
+            crate::MergeOutcome::NeedsAdmin
+        );
+
+        let rules = store.list_rules().unwrap();
+        assert_eq!(rules[0].subject, RuleSubject::Device { device_id: 2 });
+        assert!(
+            store
+                .merge_devices(DeviceId(2), DeviceId(1), false)
+                .unwrap()
+                == crate::MergeOutcome::NeedsAdmin,
+            "also when the device with the rule is the one that is kept"
+        );
+    }
+
+    #[test]
+    fn a_standard_user_can_merge_devices_that_have_no_rules() {
+        let store = store_with_two_phones();
+
+        let outcome = store
+            .merge_devices(DeviceId(1), DeviceId(2), false)
+            .unwrap();
+
+        assert!(matches!(
+            outcome,
+            crate::MergeOutcome::Merged {
+                rules_moved: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn says_when_a_merge_moved_rules() {
+        let store = store_with_two_phones();
+        created(store.create_rule(&device(2), ts(1), "b").unwrap());
+
+        let outcome = store.merge_devices(DeviceId(1), DeviceId(2), true).unwrap();
+
+        assert!(matches!(
+            outcome,
+            crate::MergeOutcome::Merged {
+                rules_moved: true,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn refuses_a_rule_when_there_are_as_many_as_are_allowed() {
+        let store = store_with_two_phones();
+        for number in 0..spiderred_core::control::limits::MAX_PROGRAM_RULES {
+            created(
+                store
+                    .create_rule(&program(&format!("program{number}")), ts(1), "a")
+                    .unwrap(),
+            );
+        }
+
+        let outcome = store
+            .create_rule(&program("one-too-many"), ts(2), "a")
+            .unwrap();
+
+        assert!(matches!(
+            outcome,
+            CreateOutcome::NoRoom(RuleError::TooManyProgramRules)
+        ));
+        assert_eq!(
+            store.rule_counts().unwrap().programs,
+            spiderred_core::control::limits::MAX_PROGRAM_RULES
+        );
+    }
+
+    #[test]
+    fn does_not_put_a_rule_back_when_there_is_no_room_for_it_any_more() {
+        let store = store_with_two_phones();
+        for number in 0..spiderred_core::control::limits::MAX_PROGRAM_RULES {
+            created(
+                store
+                    .create_rule(&program(&format!("program{number}")), ts(1), "a")
+                    .unwrap(),
+            );
+        }
+        let snapshot = RuleSnapshot {
+            id: 9_999,
+            subject: RuleSubject::Program {
+                program: "chrome".to_owned(),
+            },
+            action: RuleAction::Block,
+            mode: RuleMode::Enforce,
+            timing: RuleTiming::Always,
+            enabled: true,
+            created_at: ts(1),
+        };
+        let mut connection = store.connection();
+        let transaction = connection.transaction().unwrap();
+
+        let done = apply_undo(
+            &transaction,
+            &UndoAction::RestoreRule { rule: snapshot },
+            &[],
+        );
+
+        assert!(!done.unwrap());
+        assert!(
+            read_rules(&transaction, "WHERE id = ?1", params![9_999])
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn does_not_put_back_a_rule_for_a_device_that_must_never_be_blocked() {
+        let store = store_with_two_phones();
+        let (rule, _) = created(store.create_rule(&device(2), ts(1), "b").unwrap());
+        store.delete_rule(rule.id, ts(2), "Removed.").unwrap();
+        let undo = store.newest_undoable_change().unwrap().unwrap();
+
+        // Device 2 became the router, or this PC, after the rule was removed.
+        assert_eq!(
+            store.undo_change(undo, ts(3), &[DeviceId(2)]).unwrap(),
+            UndoOutcome::NotUndoable
+        );
+        assert_eq!(store.rule(rule.id).unwrap(), None);
+    }
+
+    #[test]
     fn merging_moves_the_device_rule_of_the_other_device() {
         let store = store_with_two_phones();
         created(store.create_rule(&device(2), ts(1), "b").unwrap());
-        store.merge_devices(DeviceId(1), DeviceId(2)).unwrap();
+        store.merge_devices(DeviceId(1), DeviceId(2), true).unwrap();
         let rules = store.list_rules().unwrap();
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0].subject, RuleSubject::Device { device_id: 1 });
@@ -1101,7 +1266,7 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(
-            store.undo_change(change_id, ts(2)).unwrap(),
+            store.undo_change(change_id, ts(2), &[]).unwrap(),
             UndoOutcome::Undone {
                 text: "Blocked chrome.".to_owned()
             }
@@ -1127,7 +1292,7 @@ mod tests {
         assert!(store.rule(rule.id).unwrap().is_none());
         let id = store.newest_undoable_change().unwrap().unwrap();
         assert!(matches!(
-            store.undo_change(id, ts(3)).unwrap(),
+            store.undo_change(id, ts(3), &[]).unwrap(),
             UndoOutcome::Undone { .. }
         ));
         assert_eq!(store.rule(rule.id).unwrap(), Some(rule));
@@ -1151,7 +1316,7 @@ mod tests {
             .unwrap()
             .unwrap();
         store
-            .undo_change(updated.change_id.unwrap(), ts(3))
+            .undo_change(updated.change_id.unwrap(), ts(3), &[])
             .unwrap();
         assert_eq!(store.rule(rule.id).unwrap(), Some(rule));
     }
@@ -1165,11 +1330,11 @@ mod tests {
             .record_change(ts(3), "Paused blocking for 1 hour.")
             .unwrap();
         assert_eq!(
-            store.undo_change(first, ts(4)).unwrap(),
+            store.undo_change(first, ts(4), &[]).unwrap(),
             UndoOutcome::NotUndoable
         );
         assert_eq!(
-            store.undo_change(99, ts(4)).unwrap(),
+            store.undo_change(99, ts(4), &[]).unwrap(),
             UndoOutcome::UnknownChange
         );
         let list = store.list_changes().unwrap();
@@ -1181,7 +1346,7 @@ mod tests {
                 .can_undo
         );
         assert!(matches!(
-            store.undo_change(second, ts(5)).unwrap(),
+            store.undo_change(second, ts(5), &[]).unwrap(),
             UndoOutcome::Undone { .. }
         ));
         // Now the first one is the newest that can be undone.
@@ -1206,15 +1371,15 @@ mod tests {
         let removal = store.list_changes().unwrap()[1].id;
         // The newest one that can be undone is "again": take that back first.
         assert_eq!(
-            store.undo_change(removal, ts(4)).unwrap(),
+            store.undo_change(removal, ts(4), &[]).unwrap(),
             UndoOutcome::NotUndoable
         );
         let newest = store.newest_undoable_change().unwrap().unwrap();
-        store.undo_change(newest, ts(5)).unwrap();
+        store.undo_change(newest, ts(5), &[]).unwrap();
         // The removal can come back now that the program is free.
         let removal = store.newest_undoable_change().unwrap().unwrap();
         assert!(matches!(
-            store.undo_change(removal, ts(6)).unwrap(),
+            store.undo_change(removal, ts(6), &[]).unwrap(),
             UndoOutcome::Undone { .. }
         ));
     }
@@ -1239,7 +1404,7 @@ mod tests {
             .unwrap();
         let removal = store.newest_undoable_change().unwrap().unwrap();
         assert_eq!(
-            store.undo_change(removal, ts(3)).unwrap(),
+            store.undo_change(removal, ts(3), &[]).unwrap(),
             UndoOutcome::NotUndoable
         );
         // It is not offered again, and the one before it is the newest now.
@@ -1346,7 +1511,7 @@ mod tests {
                 .create_rule(&websites(&["b.com"], Some(1)), ts(2), "made")
                 .unwrap(),
         );
-        store.merge_devices(DeviceId(1), DeviceId(2)).unwrap();
+        store.merge_devices(DeviceId(1), DeviceId(2), true).unwrap();
         let moved = store.rule(rule.id).unwrap().unwrap();
         assert!(matches!(
             moved.subject,

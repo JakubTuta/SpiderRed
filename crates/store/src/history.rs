@@ -941,7 +941,7 @@ mod tests {
                 &[DeviceId(1), DeviceId(2), DeviceId(99)],
             ))
             .unwrap();
-        store.merge_devices(DeviceId(1), DeviceId(2)).unwrap();
+        store.merge_devices(DeviceId(1), DeviceId(2), true).unwrap();
         // A later sighting of the merged entry's id lands on the device that stayed.
         store
             .record_history(&batch_of("2026-12-02T10:06:10Z", &[], &[DeviceId(2)]))
@@ -969,7 +969,7 @@ mod tests {
             &[DeviceId(1), DeviceId(2)],
         );
         store.record_history(&buffer.drain(&TimeZone::UTC)).unwrap();
-        store.merge_devices(DeviceId(1), DeviceId(2)).unwrap();
+        store.merge_devices(DeviceId(1), DeviceId(2), true).unwrap();
         let minute = at("2026-12-02T10:05:00Z").as_millisecond();
         let rows = store
             .presence_rows(HistoryResolution::Minute, minute, minute)
@@ -1475,7 +1475,7 @@ mod tests {
                 ],
             ))
             .unwrap();
-        store.merge_devices(phone, same_phone).unwrap();
+        store.merge_devices(phone, same_phone, true).unwrap();
         store
             .record_history(&lookups_batch(
                 "2026-12-02T10:06:10Z",

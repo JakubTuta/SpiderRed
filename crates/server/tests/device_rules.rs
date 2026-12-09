@@ -255,6 +255,36 @@ async fn says_the_device_in_plain_words_and_can_undo_the_rule() {
 }
 
 #[tokio::test]
+async fn does_not_put_a_rule_back_on_a_device_that_has_become_the_router() {
+    let mut h = harness().await;
+    let rule = block_phone(&mut h, "enforce").await;
+    let (status, _) = send_empty(&h.router, "DELETE", &format!("/api/v1/rules/{rule}")).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    // The router's address now answers with the phone's hardware address.
+    h.source.set_neighbors(vec![RawNeighbor {
+        mac: PHONE,
+        ..router_neighbor()
+    }]);
+    h.app.poll_now().await;
+    h.settle().await;
+    let (_, changes) = get_json(&h.router, "/api/v1/changes").await;
+    let change = changes["items"][0]["id"].as_i64().unwrap();
+
+    let (status, problem) = send_json(
+        &h.router,
+        "POST",
+        &format!("/api/v1/changes/{change}/undo"),
+        &json!({}),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    assert_eq!(problem_type(&problem), "urn:spiderred:problem:cannot-undo");
+    let (_, rules) = get_json(&h.router, "/api/v1/rules").await;
+    assert!(rules["items"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn refuses_to_block_the_router_and_this_pc() {
     let h = harness().await;
     let (_, devices) = get_json(&h.router, "/api/v1/devices").await;
