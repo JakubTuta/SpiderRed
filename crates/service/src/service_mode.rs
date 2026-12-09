@@ -2,14 +2,16 @@
 
 use std::fs::{File, OpenOptions};
 use std::net::Ipv4Addr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
 use spiderred_core::api::BackendMode;
-use spiderred_server::{ApiToken, ENDPOINT_FILE, Endpoint, ServerConfig};
+use spiderred_server::{ApiToken, ENDPOINT_FILE, Endpoint, ServerConfig, data_dir_beside};
 use spiderred_store::Store;
-use spiderred_winnet::files::{Readers, create_private_folder, write_file};
+use spiderred_winnet::files::{
+    Readers, check_install_is_locked, create_private_folder, is_trusted_folder, write_file,
+};
 use spiderred_winnet::service::{self, StopSignal};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -20,9 +22,12 @@ use crate::{DEV_ORIGIN, net_source};
 /// The log is emptied at start when it has grown past this many bytes.
 const LOG_LIMIT: u64 = 5 * 1024 * 1024;
 
-/// Registers the service and starts it.
+/// Registers the service and starts it. Only from a folder that the system and administrators
+/// alone can change: the service runs as the system, so whoever can replace its program file
+/// gets the system.
 pub(crate) fn install() -> anyhow::Result<()> {
     let executable = std::env::current_exe().context("could not find this program")?;
+    require_locked_install(&executable)?;
     service::install(&executable).context("could not install the service")?;
     tracing::info!("the service is installed and started");
     Ok(())
@@ -37,6 +42,16 @@ pub(crate) fn uninstall() -> anyhow::Result<()> {
         tracing::warn!(%error, "could not remove the firewall rules of the DNS sensor");
     }
     Ok(())
+}
+
+/// Refuses a program file or folder that other accounts could change. A debug build, which is
+/// never shipped, runs from the build folder that its developer can change, so it skips this.
+fn require_locked_install(executable: &Path) -> anyhow::Result<()> {
+    if cfg!(debug_assertions) {
+        return Ok(());
+    }
+    check_install_is_locked(executable)
+        .context("the install folder can be changed by other accounts, so the service does not run")
 }
 
 /// Stops the service.
@@ -54,16 +69,13 @@ pub(crate) fn run() -> anyhow::Result<()> {
     .context("could not start as a service (Windows starts this command by itself)")
 }
 
-/// Where the service keeps its data: `%ProgramData%\SpiderRed`.
-fn data_dir() -> anyhow::Result<PathBuf> {
-    let base =
-        std::env::var_os("ProgramData").context("Windows did not say where ProgramData is")?;
-    Ok(PathBuf::from(base).join("SpiderRed"))
-}
-
 /// The service's whole life, until Windows asks it to stop.
 fn work(stop: StopSignal) -> anyhow::Result<()> {
-    let data_dir = data_dir()?;
+    let executable = std::env::current_exe().context("could not find this program")?;
+    // Checked at every start, not only at install: the service never runs from a program file
+    // that others could have replaced.
+    require_locked_install(&executable)?;
+    let data_dir = data_dir_beside(&executable).context("could not find the data folder")?;
     create_private_folder(&data_dir).context("could not prepare the data folder")?;
     start_logging(&data_dir)?;
     tracing::info!(
@@ -81,6 +93,25 @@ fn work(stop: StopSignal) -> anyhow::Result<()> {
         Err(error) => tracing::error!(error = %format!("{error:#}"), "the service failed"),
     }
     result
+}
+
+/// Moves the data of an earlier version from `from` into the data folder of this install, unless
+/// this install already has a database or `from` is not a folder that the system, an
+/// administrator or the current account owns (any user may have made a folder in
+/// `%ProgramData%`, and the service reads what it finds as the system). The installer calls this
+/// before the service starts. A failure is only reported: the service then starts with an empty
+/// database and the old data stays where it was.
+pub(crate) fn move_data(from: &Path) -> anyhow::Result<()> {
+    let executable = std::env::current_exe().context("could not find this program")?;
+    let data_dir = data_dir_beside(&executable).context("could not find the data folder")?;
+    create_private_folder(&data_dir).context("could not prepare the data folder")?;
+    let trusted = |folder: &Path| is_trusted_folder(folder).unwrap_or(false);
+    if crate::legacy::move_data(from, &data_dir, trusted)
+        .context("could not move the data of an earlier version")?
+    {
+        tracing::info!("moved the data of an earlier version into the install folder");
+    }
+    Ok(())
 }
 
 async fn serve(data_dir: &Path, stop: StopSignal) -> anyhow::Result<()> {

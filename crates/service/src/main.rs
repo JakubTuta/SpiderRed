@@ -2,13 +2,15 @@
 //!
 //! Without a command it runs in the console, for browser development (`bun run dev:server`)
 //! and for tests. As `spiderred-service.exe service` it is the Windows Service that Windows
-//! starts (ADR-020). `install`, `uninstall` and `stop` are what the installer calls.
+//! starts (ADR-020). `install`, `uninstall`, `stop` and `move-data` are what the installer calls.
 //!
 //! Either way it writes `endpoint.json` (port and API token, ADR-019) while it runs. The
 //! desktop app runs the same server in-process when the service is not there.
 #![forbid(unsafe_code)]
 
 mod console;
+#[cfg(windows)]
+mod legacy;
 #[cfg(windows)]
 mod service_mode;
 
@@ -47,6 +49,12 @@ enum Command {
     Uninstall,
     /// Stop the Windows Service if it is running. Needs administrator rights.
     Stop,
+    /// Move the data of an earlier version from a folder into this install. The installer calls
+    /// this before it starts the service.
+    MoveData {
+        /// The folder that holds the earlier version's `spiderred.db`.
+        from: PathBuf,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
@@ -79,6 +87,7 @@ fn run_command(command: &Command) -> anyhow::Result<()> {
         Command::Install => service_mode::install(),
         Command::Uninstall => service_mode::uninstall(),
         Command::Stop => service_mode::stop(),
+        Command::MoveData { from } => service_mode::move_data(from),
     }
 }
 

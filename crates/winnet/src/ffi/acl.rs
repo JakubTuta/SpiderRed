@@ -7,6 +7,7 @@ use std::path::Path;
 
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, HANDLE, HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::{
+    ConvertSecurityDescriptorToStringSecurityDescriptorW,
     ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW, SDDL_REVISION_1,
     SE_FILE_OBJECT, SetNamedSecurityInfoW,
 };
@@ -21,7 +22,7 @@ use windows::Win32::Storage::FileSystem::{
     FILE_SHARE_NONE,
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-use windows::core::{BOOL, PCWSTR};
+use windows::core::{BOOL, PCWSTR, PWSTR};
 
 use crate::files::FileError;
 
@@ -163,6 +164,68 @@ pub(crate) fn create_new_folder(path: &Path, sddl: &str) -> Result<bool, FileErr
         Err(error) if error.code() == ERROR_ALREADY_EXISTS.to_hresult() => Ok(false),
         Err(error) => Err(os("CreateDirectoryW", &error)),
     }
+}
+
+/// Who may do what with `path`, as SDDL text such as `D:PAI(A;;FA;;;SY)(A;;FA;;;BA)`. Only the
+/// discretionary access list is asked for. Aliases and rights are in the system's own words, so
+/// the text does not depend on the language of Windows.
+///
+/// This follows a link to what it points at, so ask about links first.
+pub(crate) fn dacl_sddl(path: &Path) -> Result<String, FileError> {
+    let wide = wide_nul(path.as_os_str());
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `wide` is a NUL-terminated UTF-16 path that outlives the call; `descriptor` is a
+    // valid out pointer and the other out pointers are not asked for. On success the system
+    // allocates `descriptor`.
+    let status = unsafe {
+        GetNamedSecurityInfoW(
+            PCWSTR(wide.as_ptr()),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            None,
+            None,
+            &raw mut descriptor,
+        )
+    };
+    if status.is_err() {
+        return Err(FileError::Os {
+            operation: "GetNamedSecurityInfoW",
+            code: status.0,
+        });
+    }
+    let descriptor = SecurityDescriptor(descriptor);
+
+    let mut text = PWSTR::null();
+    // SAFETY: `descriptor.0` is a valid descriptor; `text` is a valid out pointer. On success the
+    // system allocates the string, which is freed below with `LocalFree`.
+    unsafe {
+        ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            descriptor.0,
+            SDDL_REVISION_1,
+            DACL_SECURITY_INFORMATION,
+            &raw mut text,
+            None,
+        )
+    }
+    .map_err(|error| {
+        os(
+            "ConvertSecurityDescriptorToStringSecurityDescriptorW",
+            &error,
+        )
+    })?;
+    // SAFETY: on success `text` points to a NUL-terminated UTF-16 string that nothing else frees.
+    let result = unsafe { text.to_string() };
+    // SAFETY: `text` was allocated by the system with `LocalAlloc` semantics and is freed exactly
+    // once, here. `result` is a copy.
+    unsafe {
+        LocalFree(Some(HLOCAL(text.0.cast())));
+    }
+    result.map_err(|_| FileError::Os {
+        operation: "ConvertSecurityDescriptorToStringSecurityDescriptorW",
+        code: 0,
+    })
 }
 
 /// Whether the owner of `path` is the system, the administrators group, or the account this

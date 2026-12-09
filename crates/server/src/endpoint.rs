@@ -3,12 +3,24 @@
 //! The file holds the port and the API token (ADR-019). Who may read it is decided by the file's
 //! permissions, so whoever writes it must set them.
 
+use std::path::{Path, PathBuf};
+
 use serde_json::{Value, json};
 
 use crate::auth::{ApiToken, TokenError};
 
 /// Name of the file, next to the database.
 pub const ENDPOINT_FILE: &str = "endpoint.json";
+
+/// Name of the folder inside the install folder that holds the service's data (ADR-037).
+pub const DATA_FOLDER: &str = "data";
+
+/// The service's data folder when its program is `executable`: `data` beside it. The desktop app
+/// looks for `endpoint.json` there, and the service keeps everything there.
+#[must_use]
+pub fn data_dir_beside(executable: &Path) -> Option<PathBuf> {
+    executable.parent().map(|folder| folder.join(DATA_FOLDER))
+}
 
 /// Why an endpoint file could not be read.
 #[derive(Debug, thiserror::Error)]
@@ -65,6 +77,14 @@ impl Endpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_the_data_in_a_folder_beside_the_program() {
+        let folder = PathBuf::from("apps").join("SpiderRed");
+        let program = folder.join("spiderred-service.exe");
+        assert_eq!(data_dir_beside(&program), Some(folder.join("data")));
+        assert_eq!(data_dir_beside(Path::new("")), None);
+    }
 
     #[test]
     fn reads_back_what_it_wrote() {

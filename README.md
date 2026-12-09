@@ -102,7 +102,7 @@ To switch the daily look off, turn off **Check for new versions** in **Settings*
 
 ### Removing it
 
-Open Windows **Settings**, then **Apps**, find **SpiderRed** and choose **Uninstall**. This removes the app and the background helper. The uninstaller has a box to delete the information SpiderRed saved (the device names you chose, the list of devices it has seen, and your history). Tick it to remove everything.
+Open Windows **Settings**, then **Apps**, find **SpiderRed** and choose **Uninstall**. This removes the app and the background helper. The uninstaller has a box to delete the information SpiderRed saved (the device names you chose, the list of devices it has seen, and your history). Tick it to remove everything. SpiderRed keeps this information in a folder called `data` inside the folder you installed it in, and nowhere else.
 
 ## Questions
 

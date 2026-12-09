@@ -95,7 +95,7 @@ The welcome shows once for each Windows user. The flag is `spiderred.welcome.v1`
 |---|---|
 | Desktop app, backend inside the app (debug builds, or no service) | `%LOCALAPPDATA%\dev.spiderred.app\spiderred.db` (Tauri app local data dir) |
 | `spiderred-service` in the console (`bun run dev:server`) | `--db <path>`, default `%LOCALAPPDATA%\SpiderRed\spiderred.db` |
-| Windows Service | `%ProgramData%\SpiderRed\spiderred.db`, readable by SYSTEM and administrators only |
+| Windows Service | `<install folder>\data\spiderred.db` (ADR-037), readable by SYSTEM and administrators only |
 
 Delete the file to reset all data. The service also keeps `logs\service.log` and `endpoint.json` (port and token) in its folder.
 
@@ -143,7 +143,7 @@ The installed app talks to a Windows Service called `SpiderRed` (ADR-020). Debug
 | `spiderred-service.exe stop` | Stops it |
 | `sc query SpiderRed` | State of the service |
 
-The installer runs these. To try the service without the installer, build it (`cargo build --release -p spiderred-service`) and run `install` from an elevated shell: Windows then runs that exact file, so run `uninstall` before you move or rebuild it. Its log is `%ProgramData%\SpiderRed\logs\service.log` (set `RUST_LOG=debug` in the machine environment for more).
+The installer runs these. To try the service without the installer, build it (`cargo build -p spiderred-service`) and run `install` from an elevated shell: Windows then runs that exact file, so run `uninstall` before you move or rebuild it. Its data and log are in `data\` beside the file (`data\logs\service.log`; set `RUST_LOG=debug` in the machine environment for more). A debug build skips the check that the install folder is closed to other accounts (ADR-037); a release build refuses to run from a folder that users can change, so try that one only through the installer (`bun run smoke:install`).
 
 Per-program data (ETW, ADR-021) needs the rights of the service. To work on it without installing, run `bun run dev:server` from an **elevated** shell. Name lookups (DNS-Client) work without elevation, bytes per program (Kernel-Network) do not.
 
@@ -208,7 +208,7 @@ Not yet tried: the same from the app's real window (WebView2), a program started
 
 ## Block lists
 
-ADR-033. The catalog and the reader are pure code in `crates/core/src/blocklists.rs`. The service keeps a copy as `blocklists/<id>.txt` beside its database (`C:\ProgramData\SpiderRed\blocklists` for the installed service) and a row in `block_lists`. The `Blocker` reads the copies of the lists that are on into the name filter, again only when a new copy arrives. The desktop app downloads (`apps/desktop/src/block_lists.rs`): five minutes after it starts, then every six hours, and when the window asks (`refresh_block_lists`). It uses only the addresses of the catalog.
+ADR-033. The catalog and the reader are pure code in `crates/core/src/blocklists.rs`. The service keeps a copy as `blocklists/<id>.txt` beside its database (`<install folder>\data\blocklists` for the installed service) and a row in `block_lists`. The `Blocker` reads the copies of the lists that are on into the name filter, again only when a new copy arrives. The desktop app downloads (`apps/desktop/src/block_lists.rs`): five minutes after it starts, then every six hours, and when the window asks (`refresh_block_lists`). It uses only the addresses of the catalog.
 
 Tests need no network and no rights:
 
@@ -226,7 +226,7 @@ Tried on 2026-12-04 with the installed service: the three catalog addresses were
 To try it for real, with the service and the home name server on (see **DNS sensor** above):
 
 1. In the app, open **Blocking**, and switch a list on. The copy arrives within a minute or two: its card shows how many websites it has.
-2. Open `C:\ProgramData\SpiderRed\blocklists\<id>.txt` (from an elevated shell), and take any name from it.
+2. Open `<install folder>\data\blocklists\<id>.txt` (from an elevated shell), and take any name from it.
 3. `nslookup <that name> <this PC's address>` must answer `0.0.0.0`. A name that is not on the list must answer as before.
 4. Press **Only watch** on the card: the same question must answer as before, and the card counts it a minute later.
 
@@ -287,9 +287,18 @@ The build writes what it adds to `tauri.conf.json` into `target/build-overlay.js
 ```powershell
 bun run smoke:install                       # uses target/release/bundle/nsis
 bun run smoke:install --installer <path>
+bun run smoke:install --dir D:\SpiderRedSmoke   # the install folder; its name must contain "smoke"
 ```
 
-It installs the installer quietly, waits for the service, asks `/api/v1/health` with the token from `endpoint.json` (expects mode `service`, and 401 without the token), checks that the data folder is closed to ordinary users, checks that neither program needs `VCRUNTIME140.dll`, then uninstalls and checks that the service is gone. It **changes this PC** and needs an **elevated** shell. It refuses to run when SpiderRed is already installed, unless you pass `--force` (then it replaces that install and removes it at the end, data included). The release workflow runs it on a clean GitHub runner. It passed on the author's PC on 2026-12-04. The uninstaller keeps the data folder unless its box is ticked, and a quiet uninstall does not tick it, so the script removes the folder itself at the end.
+It installs the installer quietly into a folder on the D: drive (or the system drive when there is none), and checks, in this order (ADR-037):
+
+- the service runs from that folder and answers `/api/v1/health` with the token from `endpoint.json` (mode `service`, and 401 without the token); neither program needs `VCRUNTIME140.dll`
+- the install folder is owned by the administrators and closed to other accounts, `data` is closed further, `endpoint.json` is readable by signed-in users
+- as a standard user (a `runas /trustlevel:0x20000` token): cannot add a file, change or delete the service program, list `data` or read the database; can still read the program and `endpoint.json`
+- the data of an earlier version in `%ProgramData%\SpiderRed` moved in; an update keeps `data`; an install into another folder takes it along; a folder with other files is refused and left alone
+- an uninstall keeps `data`, and an uninstall with the box ticked deletes it and the folder
+
+It **changes this PC**, deletes the folders it uses (and `%ProgramData%\SpiderRed`), and needs an **elevated** shell. It refuses to run when SpiderRed is installed, unless you pass `--force`: it then uninstalls that installation first, data included. The release workflow runs it on a clean runner.
 
 ## Releasing
 
@@ -378,7 +387,7 @@ The CLI may write `from "cn"`; change it to `from "@/lib/utils"` (see CLAUDE.md,
 - **`link.exe` not found:** install the MSVC build tools (see Requirements).
 - **Tauri build fails with "frontendDist doesn't exist":** run `bun run --cwd web build` once. Tauri's compile-time context needs `web/dist`.
 - **Every request answers 401:** the token changed because the backend restarted, or the page does not go through the Vite proxy. Open the UI at `http://localhost:5173`, not at the backend's own port.
-- **The installed app shows no program details, or the service is not running:** run `sc query SpiderRed` and read `%ProgramData%\SpiderRed\logs\service.log`. If the service is missing, run the installer again. If it fails to start, the log says why (a locked database, a bad folder permission). The app still works without it: `GET /api/v1/health` says `inProcess` then.
+- **The installed app shows no program details, or the service is not running:** run `sc query SpiderRed` and read `<install folder>\data\logs\service.log` (from an elevated shell). If the service is missing, run the installer again. If it fails to start, the log says why (a locked database, a bad folder permission). A service that stops at once with no log line may have refused to run because its install folder is open to other accounts: run `icacls <install folder>` and compare with ADR-037, or install again. The app still works without it: `GET /api/v1/health` says `inProcess` then.
 - **A trace session named `SpiderRed` is stuck** (`logman query -ets` lists it after the backend stopped, or the backend says it cannot start it): stop it with `logman stop SpiderRed -ets`. The backend also stops a stale one by itself when it starts.
 - **Port 47821 in use:** another `spiderred-service` is running. Pass `--port` or stop it.
 - **Devices list is short:** the neighbor table only holds devices this PC talked to recently. Turn on Settings, "Search my network", to sweep the subnet (ADR-015). A search takes about two minutes because Windows waits about 3 seconds for each address that does not answer. After the sweep the namer asks mDNS (multicast), NetBIOS (UDP 137) and the router's DNS (reverse lookups). A device that never shows a name probably does not answer those; check with Wireshark (`udp.port in {53 137 1900 5353} or http`). Every destination must be inside your own subnet or one of the two multicast groups. Whole-home use needs the router's UPnP to be on; if the Overview says the router does not share it, check the router settings for "UPnP" and look for a `POST` to the router in Wireshark.

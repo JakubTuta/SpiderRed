@@ -38,5 +38,5 @@ pub use app::{App, run};
 pub use auth::{ApiToken, TokenError};
 pub use clock::Clock;
 pub use config::{HISTORY_MAX_BYTES, ServerConfig, ServerError};
-pub use endpoint::{ENDPOINT_FILE, Endpoint, EndpointError};
+pub use endpoint::{DATA_FOLDER, ENDPOINT_FILE, Endpoint, EndpointError, data_dir_beside};
 pub use spiderred_core::alerts::{AlertDevice, NewDeviceAlert, ToastText};

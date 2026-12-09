@@ -61,10 +61,10 @@ The local API listens on `127.0.0.1` only. There is no account, no cloud and no 
 Every request needs a random 256-bit token that is new at each start (ADR-019). Web pages are turned away by checks on the `Host` and `Origin` headers. The token is never logged and never put in a web address.
 
 **The helper has few rights.**
-The Windows Service runs as the system but keeps only one basic privilege, one that every ordinary program has too (ADR-020). Its folder `C:\ProgramData\SpiderRed` is readable by the system and by administrators only. The one file that other users may read is `endpoint.json`, which holds the port and the token.
+The Windows Service runs as the system but keeps only one basic privilege, one that every ordinary program has too (ADR-020). Its program and its data live in the install folder, which you may choose. The installer closes that folder: only the system and administrators can change it, and other accounts can only read and run what is in it. So nobody else can replace the program that runs as the system (ADR-037). The service checks this every time it starts and does not run when the folder is open to others. Its data is in the `data` folder inside, readable by the system and by administrators only. The one file that other users may read is `endpoint.json`, which holds the port and the token.
 
 **It does not trust a folder or a listener it did not make.**
-The service creates its data folder with the permissions already set. A folder it finds there is used only when it is a real folder, not a link, and owned by the system or an administrator. Anything else is moved aside and replaced. The desktop app sends the token only to the process that is the SpiderRed service (ADR-029).
+The service creates its data folder with the permissions already set. A folder it finds there is used only when it is a real folder, not a link, and owned by the system or an administrator. A link is removed and replaced, anything else is refused. When an earlier version kept its data in `%ProgramData%`, the installer moves it in once, and only from a folder that the system or an administrator owns. The desktop app sends the token only to the process that is the SpiderRed service (ADR-029).
 
 **Updates are signed.**
 A new version is installed only when you press Install, and only when its signature matches the public key inside the app. The app also refuses an installer that is not from this project's GitHub releases. A GitHub account taken over on its own cannot push an update without the signing key (ADR-028).
@@ -106,7 +106,8 @@ Before the first public release the design was read through for what a second ac
 | Found | Fixed by |
 |---|---|
 | The service needed `VCRUNTIME140.dll`, so on a PC without it the service never started. | Static link of the runtime. Checked in the installer test. |
-| Another user could create `C:\ProgramData\SpiderRed` (or a link in its place) first, and the service, running as the system, would write through it. | The folder is created with permissions in one step and checked before use (ADR-029). |
+| A folder chosen in the installer, for example on another drive, let every signed-in user change `spiderred-service.exe`, which runs as the system. | The installer closes the install folder, and the service refuses to start from a folder that others can change (ADR-037). Tested with a standard user's token. |
+| Another user could create the data folder (or a link in its place) first, and the service, running as the system, would write through it. | The data folder is inside the closed install folder, is made with its permissions in one step, and is checked before use (ADR-029, ADR-037). |
 | The desktop app trusted any `endpoint.json`, and sent the token to whatever listened on that port. | The app checks that the listener is the service (ADR-029). |
 | An update would have turned off "start with Windows". | The uninstaller step is skipped during an update. |
 | A web dependency (`cn`) was not used. | Removed. |

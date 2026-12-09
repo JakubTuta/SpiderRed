@@ -8,7 +8,7 @@ use spiderred_core::lan::http::{
     HttpUrl, JsonMethod, Response, authorized_get_request, authorized_json_request,
     authorized_text_request, parse_response,
 };
-use spiderred_server::{ApiToken, ENDPOINT_FILE, Endpoint};
+use spiderred_server::{ApiToken, ENDPOINT_FILE, Endpoint, data_dir_beside};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -41,10 +41,11 @@ impl From<Endpoint> for Connection {
     }
 }
 
-/// Where the service writes its `endpoint.json`: `%ProgramData%\SpiderRed`.
+/// Where the service writes its `endpoint.json`: in the `data` folder beside this program, because
+/// the service is installed in the same folder (ADR-037).
 fn service_endpoint_path() -> Option<PathBuf> {
-    let base = std::env::var_os("ProgramData")?;
-    Some(PathBuf::from(base).join("SpiderRed").join(ENDPOINT_FILE))
+    let executable = std::env::current_exe().ok()?;
+    Some(data_dir_beside(&executable)?.join(ENDPOINT_FILE))
 }
 
 /// The backend service, if it is installed and answering.

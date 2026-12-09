@@ -236,7 +236,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-020: The backend runs as a Windows Service
 
-**Status:** Accepted (2026-12-02). Supersedes the per-user installer of ADR-014 and amends ADR-002 (the backend no longer always runs inside the desktop app). Amended by ADR-029 (the data folder and the service are checked before they are trusted).
+**Status:** Accepted (2026-12-02). Supersedes the per-user installer of ADR-014 and amends ADR-002 (the backend no longer always runs inside the desktop app). Amended by ADR-029 (the data folder and the service are checked before they are trusted). The data folder and the log are now inside the install folder (ADR-037).
 
 **Context.** Bytes per program and the websites a program talks to come from Event Tracing for Windows (ETW, M2). Starting a trace session needs administrator rights. Asking for them every time the window opens is wrong for a tray app, and running the whole window elevated is worse. A Windows Service starts with Windows, runs without a window, and can hold the rights the trace needs. ADR-019 supplies the token that keeps other programs from using it.
 
@@ -488,7 +488,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 ## ADR-029: The data folder and the service are checked before they are trusted
 
-**Status:** Accepted (2026-12-03). Amends ADR-020 (how the service prepares its folder and how the desktop app finds the service) and ADR-019 (where the token is sent).
+**Status:** Accepted (2026-12-03). Amends ADR-020 (how the service prepares its folder and how the desktop app finds the service) and ADR-019 (where the token is sent). The part about `%ProgramData%` is superseded by ADR-037; the check of the listener before the token is sent stands.
 
 **Context.** M6's review of the security design found two trust gaps on a PC with more than one account. They matter now that other people install the app.
 
@@ -689,3 +689,36 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - Most homes will not use it: many routers have no API on the home network, and the one that exists is Halny's. It is the frame for the next connectors (FRITZ!Box, MikroTik, OpenWrt, TP-Link, Orange Funbox, Netgear, ASUS in the parking lot of the roadmap), each with its own fixture.
 - A wrong guess of the usual password costs one refused try, and the page says what happened.
 - The author could not try it. A person with a Halny that answers on the API port is asked to report what happens.
+
+---
+
+## ADR-037: The data lives in the install folder, and the install folder is closed
+
+**Status:** Accepted (2026-12-09). Supersedes the `%ProgramData%` folder of ADR-029 and the data and log paths of ADR-020. Amends ADR-020 (the installer).
+
+**Context.**
+
+- The service ran as `LocalSystem` with its data in `%ProgramData%\SpiderRed`, where every user may make folders. ADR-029 added code to survive a squatted folder.
+- The installer never set permissions on the install folder. `Program Files` is closed to standard users, but the wizard lets the person pick any folder. A folder on a data drive inherits "Authenticated Users: Modify" from the drive root, so any account could replace `spiderred-service.exe`, which runs as the system. Seen on a real install in `D:\SpiderRed`: a basic-user token (`runas /trustlevel:0x20000`) wrote a file there.
+- The person asked for everything to live in the folder chosen in the wizard.
+
+**Decision.**
+
+- **The installer closes the install folder before it copies a file** (`NSIS_HOOK_PREINSTALL`). Owner: Administrators. Protected DACL: SYSTEM and Administrators full control, Users read and run, all inherited. Entries already inside get the same (`icacls /reset /T /C /L`, which does not follow links), except `data`. SIDs, not names, so it works in every Windows language.
+- **Only an empty folder or an earlier SpiderRed is taken.** A folder with other files aborts the install before anything is changed, because the reset would change who may use those files.
+- **The installer hands everything to the Administrators once more after copying** (`icacls /setowner`, before the service is installed). Files the installer makes belong to the account that runs it, and an owner can always rewrite the permission list, so the start check below would be right to refuse them. Found by the installer test, in which the service did not start.
+- **All data is in `<install folder>\data\`:** database, logs, block list copies, `endpoint.json`. `data` is SYSTEM and Administrators only. `endpoint.json` also grants read to interactive users; they reach it without rights on `data` through the bypass-traverse privilege, as before.
+- **Service and desktop find it as `data` beside their own executable** (`spiderred_server::data_dir_beside`). No registry value or environment variable.
+- **The service checks the lock at every start, and `install` checks it too.** The folder and `spiderred-service.exe` must be owned by SYSTEM, Administrators or TrustedInstaller, and no other account may hold a right that changes them (write, append, delete, change permissions, take ownership). The DACL is read as SDDL text and parsed in safe Rust (`winnet::files::check_install_is_locked`); a right it cannot read counts as a right to change. The check fails closed. Debug builds, which are never shipped, skip it so that `cargo build` plus `install` still works for a developer.
+- **Data of earlier versions moves in once.** `spiderred-service.exe move-data <folder>` moves the database, its write-ahead files and the list copies from `%ProgramData%\SpiderRed`, and from the `data` folder of the previous install when the folder changed. It copies under a temporary name, renames with the database last, and cleans the old folder afterwards. It does nothing when the new data already has a database, or when the source is not a real folder owned by a trusted account (any user may have made a folder in `%ProgramData%`). The installer runs it after copying files and before the service starts.
+- **Update keeps `data`; uninstall removes it only when "Delete the application data" is ticked.** The template removes `$INSTDIR` non-recursively, so `data` survives an update. The hook removes it, and then the folder, when asked.
+- **The squatting code of ADR-029 shrinks.** The owner check stays for the folder the service finds, a link is removed and replaced, and anything else is refused. The `.untrusted-<time>` rename is gone: nothing but an administrator can put a folder inside a closed install folder.
+- **The in-process backend keeps its database in `%LOCALAPPDATA%`** (desktop fallback, `bun run dev`). A standard user cannot write to the install folder.
+
+**Consequences.**
+
+- The privilege escalation is closed for every install folder, not only `Program Files`. `bun run smoke:install` checks it with a standard-user token, in a folder on a data drive.
+- A person who picks a folder with other files gets a message and picks another.
+- Moving the install folder moves the data with it. The installer then removes the program files it had put in the old folder, because the registry no longer points there and nothing could uninstall them. The old folder goes too unless something else is inside.
+- Starting the service from a folder that someone later opened up fails with exit code 1 and a line in no log (the folder is not trusted for a log either). The installer reports the same problem at install time.
+- The copy of the per-user database of the first M2 builds is dropped: it was never released.

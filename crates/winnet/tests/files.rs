@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use spiderred_winnet::files::{Readers, create_private_folder, write_file};
+use spiderred_winnet::files::{
+    FileError, Readers, check_install_is_locked, create_private_folder, write_file,
+};
 
 /// `FILE_ATTRIBUTE_REPARSE_POINT`: set on junctions and symbolic links.
 const REPARSE_POINT: u32 = 0x400;
@@ -175,19 +177,92 @@ fn replaces_a_junction_without_touching_what_it_points_at() {
 }
 
 #[test]
-fn moves_a_file_in_the_way_aside() {
+fn refuses_a_file_in_the_way_and_leaves_it_alone() {
     let parent = TempFolder::new("in-the-way");
     let folder = parent.0.join("data");
     std::fs::write(&folder, b"not a folder").unwrap();
 
-    create_private_folder(&folder).unwrap();
+    assert!(matches!(
+        create_private_folder(&folder),
+        Err(FileError::Unsafe)
+    ));
+    assert_eq!(std::fs::read(&folder).unwrap(), b"not a folder");
+}
 
-    assert!(folder.is_dir());
-    let aside: Vec<_> = std::fs::read_dir(&parent.0)
-        .unwrap()
-        .flatten()
-        .filter(|entry| entry.file_name().to_string_lossy().contains(".untrusted-"))
-        .collect();
-    assert_eq!(aside.len(), 1);
-    assert_eq!(std::fs::read(aside[0].path()).unwrap(), b"not a folder");
+/// What the installer does to the install folder (`apps/desktop/windows/hooks.nsh`; keep the two
+/// in step): the administrators own it, only the system and administrators may change it, users
+/// may read and run, and what is already inside gets the same.
+fn close_like_the_installer(folder: &Path) {
+    let run = |arguments: &[&str]| {
+        let output = Command::new("icacls").args(arguments).output().unwrap();
+        assert!(output.status.success(), "icacls {arguments:?} failed");
+    };
+    let folder_text = folder.to_str().unwrap();
+    run(&[folder_text, "/setowner", "*S-1-5-32-544", "/T", "/C", "/L"]);
+    run(&[
+        folder_text,
+        "/inheritance:r",
+        "/grant:r",
+        "*S-1-5-18:(OI)(CI)F",
+        "*S-1-5-32-544:(OI)(CI)F",
+        "*S-1-5-32-545:(OI)(CI)RX",
+    ]);
+    run(&[&format!("{folder_text}\\*"), "/reset", "/T", "/C", "/L"]);
+}
+
+fn put_a_program_in(folder: &Path) -> PathBuf {
+    let program = folder.join("spiderred-service.exe");
+    std::fs::write(&program, b"program").unwrap();
+    program
+}
+
+#[test]
+fn accepts_an_install_folder_closed_like_the_installer_closes_it() {
+    let folder = TempFolder::new("install-closed");
+    let program = put_a_program_in(&folder.0);
+    close_like_the_installer(&folder.0);
+
+    check_install_is_locked(&program).unwrap();
+}
+
+#[test]
+fn refuses_an_install_folder_that_any_user_can_change() {
+    let folder = TempFolder::new("install-open");
+    let program = put_a_program_in(&folder.0);
+    // The folder inherits what the temporary folder gives: this user may change it.
+    let Err(FileError::NotLocked { who, .. }) = check_install_is_locked(&program) else {
+        panic!("an open folder was accepted");
+    };
+    assert!(!who.is_empty());
+
+    // The same folder with "Authenticated Users: Modify", as a folder on a data drive gets it.
+    close_like_the_installer(&folder.0);
+    let status = Command::new("icacls")
+        .arg(&folder.0)
+        .args(["/grant", "*S-1-5-11:(OI)(CI)M"])
+        .output()
+        .unwrap();
+    assert!(status.status.success());
+    assert!(matches!(
+        check_install_is_locked(&program),
+        Err(FileError::NotLocked { .. })
+    ));
+}
+
+#[test]
+fn refuses_a_program_file_that_a_user_can_change_in_a_closed_folder() {
+    let folder = TempFolder::new("install-file");
+    let program = put_a_program_in(&folder.0);
+    close_like_the_installer(&folder.0);
+    let status = Command::new("icacls")
+        .arg(&program)
+        .args(["/grant", "*S-1-5-32-545:(M)"])
+        .output()
+        .unwrap();
+    assert!(status.status.success());
+
+    assert!(matches!(
+        check_install_is_locked(&program),
+        Err(FileError::NotLocked { .. })
+    ));
 }
