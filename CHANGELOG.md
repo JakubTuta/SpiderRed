@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- Keeping the history under its size limit no longer freezes SpiderRed for a while on a large history. Cleaning up used to read every row of every history table for each day it removed.
 - Device names found by a network search are no longer lost when saving fails for a moment. They are kept and saved with the next try.
 - **Delete history** no longer lets a little of the deleted history come back. If it ran while SpiderRed was saving the last minute, that minute was written after the delete.
 - A connection to a device that took over another device's address is now named after the device that is online. Before, the Activity page could show the name of an old device that once had the same address.

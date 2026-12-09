@@ -47,6 +47,41 @@ const HISTORY_TABLES: [&str; 5] = [
     "sensor_history",
 ];
 
+/// The resolutions of history, finest first.
+const RESOLUTIONS: [HistoryResolution; 3] = [
+    HistoryResolution::Minute,
+    HistoryResolution::Hour,
+    HistoryResolution::Day,
+];
+
+/// Deletes the rows of one table and resolution that start before `?2`. `resolution` is the
+/// first column of every primary key, so this is a range search and not a scan of the table.
+fn delete_older_sql(table: &str) -> String {
+    format!("DELETE FROM {table} WHERE resolution = ?1 AND bucket_ms < ?2")
+}
+
+/// The oldest bucket of one table and resolution, by the same key.
+fn oldest_sql(table: &str) -> String {
+    format!("SELECT MIN(bucket_ms) FROM {table} WHERE resolution = ?1")
+}
+
+/// The start of the oldest bucket in all history, or `None` when there is none.
+fn oldest_bucket(connection: &Connection) -> Result<Option<i64>, rusqlite::Error> {
+    let mut oldest: Option<i64> = None;
+    for table in HISTORY_TABLES {
+        let mut statement = connection.prepare_cached(&oldest_sql(table))?;
+        for resolution in RESOLUTIONS {
+            let found: Option<i64> =
+                statement.query_row([resolution.as_str()], |row| row.get(0))?;
+            oldest = match (oldest, found) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+        }
+    }
+    Ok(oldest)
+}
+
 /// The most time one device can be online in a bucket. A day is allowed 25 hours, because a day
 /// when the clocks go back is that long.
 const CAP_ONLINE_MS: &str = "CASE resolution WHEN 'minute' THEN 60000 \
@@ -449,7 +484,7 @@ impl Store {
         ] {
             for table in HISTORY_TABLES {
                 deleted += transaction.execute(
-                    &format!("DELETE FROM {table} WHERE resolution = ?1 AND bucket_ms < ?2"),
+                    &delete_older_sql(table),
                     params![resolution.as_str(), before_ms],
                 )?;
             }
@@ -461,31 +496,25 @@ impl Store {
 
     /// While the database holds more than `max_bytes`, deletes the oldest day of history. Stops
     /// when it is small enough or when there is no history left. Devices are never touched.
+    /// The store is free for other calls between two days.
     pub fn trim_history(&self, max_bytes: u64) -> Result<(), StoreError> {
-        let mut connection = self.connection();
         for _ in 0..MAX_TRIM_STEPS {
+            let mut connection = self.connection();
             if used_bytes(&connection)? <= max_bytes {
                 return Ok(());
             }
-            let oldest: Option<i64> = connection.query_row(
-                "SELECT MIN(oldest) FROM (\
-                 SELECT MIN(bucket_ms) AS oldest FROM usage_history \
-                 UNION ALL SELECT MIN(bucket_ms) FROM name_history \
-                 UNION ALL SELECT MIN(bucket_ms) FROM presence_history \
-                 UNION ALL SELECT MIN(bucket_ms) FROM lookup_history \
-                 UNION ALL SELECT MIN(bucket_ms) FROM sensor_history)",
-                [],
-                |row| row.get(0),
-            )?;
-            let Some(oldest) = oldest else {
+            let Some(oldest) = oldest_bucket(&connection)? else {
                 return Ok(());
             };
+            let before_ms = oldest.saturating_add(DAY_MS);
             let transaction = connection.transaction()?;
             for table in HISTORY_TABLES {
-                transaction.execute(
-                    &format!("DELETE FROM {table} WHERE bucket_ms < ?1"),
-                    [oldest.saturating_add(DAY_MS)],
-                )?;
+                for resolution in RESOLUTIONS {
+                    transaction.execute(
+                        &delete_older_sql(table),
+                        params![resolution.as_str(), before_ms],
+                    )?;
+                }
             }
             forget_unused_names(&transaction)?;
             transaction.commit()?;
@@ -710,6 +739,43 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    /// What SQLite says it does for `sql`, one line per step.
+    fn plan(connection: &Connection, sql: &str) -> String {
+        let mut statement = connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap();
+        let values: Vec<rusqlite::types::Value> = (0..statement.parameter_count())
+            .map(|n| {
+                if n == 0 {
+                    "minute".to_owned().into()
+                } else {
+                    0_i64.into()
+                }
+            })
+            .collect();
+        let rows = statement
+            .query_map(rusqlite::params_from_iter(values), |row| {
+                row.get::<_, String>(3)
+            })
+            .unwrap();
+        rows.map(Result::unwrap).collect::<Vec<_>>().join("; ")
+    }
+
+    #[test]
+    fn prunes_and_trims_by_the_primary_key_and_never_scans_a_history_table() {
+        let store = Store::open_in_memory().unwrap();
+        let connection = store.connection();
+        for table in HISTORY_TABLES {
+            for sql in [oldest_sql(table), delete_older_sql(table)] {
+                let plan = plan(&connection, &sql);
+                assert!(
+                    plan.contains("SEARCH") && !plan.contains("SCAN"),
+                    "{sql} runs as: {plan}"
+                );
+            }
+        }
+    }
 
     const PHONE: MacAddress = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x01]);
     const PHONE_B: MacAddress = MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x02]);
