@@ -97,14 +97,21 @@ function WizardSteps({ onDone }: { onDone: () => void }) {
         {last ? (
           <Button onClick={onDone}>Done</Button>
         ) : (
-          <Button
-            disabled={!ready}
-            onClick={() => {
-              setIndex(index + 1)
-            }}
-          >
-            Next
-          </Button>
+          <>
+            {ready ? null : (
+              <Button variant="outline" onClick={onDone}>
+                Finish later
+              </Button>
+            )}
+            <Button
+              disabled={!ready}
+              onClick={() => {
+                setIndex(index + 1)
+              }}
+            >
+              Next
+            </Button>
+          </>
         )}
       </DialogFooter>
     </>
@@ -178,6 +185,7 @@ function TurnOn({ status }: { status: DnsSensorStatus }) {
           <p role="status" className="font-medium">
             {statusSentence(status)}
           </p>
+          {status.state === 'needsService' ? <NoHelper /> : null}
           {tips.length > 0 ? (
             <List>
               {tips.map((tip) => (
@@ -212,16 +220,31 @@ function TurnOn({ status }: { status: DnsSensorStatus }) {
   )
 }
 
+/** Said when the background helper is not running: the way on is outside this window. */
+function NoHelper() {
+  return (
+    <p>
+      SpiderRed&apos;s background helper is not running, so this cannot work yet. Restart SpiderRed.
+      If it does not help, run the installer again. You can leave now and come back later.
+    </p>
+  )
+}
+
 function TellRouter({ status }: { status: DnsSensorStatus }) {
   const [stuck, setStuck] = useState(false)
   const address = status.address ?? 'this PC'
-  const backup = status.backup ?? 'your router'
+  const backup = status.backup ?? "your router's address"
 
   return (
     <>
       <p>Now tell your router to send devices to this PC. You do this once, in the router.</p>
       <ol className="list-decimal space-y-2 pl-5">
-        <li>Open your router&apos;s settings page in a browser. Your router is at {backup}.</li>
+        <li>
+          Open your router&apos;s settings page in a browser.{' '}
+          {status.backup === null
+            ? 'Its address is often on a sticker on the router.'
+            : `Your router is at ${status.backup}.`}
+        </li>
         <li>
           Find the DHCP settings. Look for a line called &quot;DNS server&quot;.{' '}
           <GlossaryTip term="dhcp" />

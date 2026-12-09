@@ -71,6 +71,49 @@ describe('the setup steps', () => {
     expect(fake.settings.dnsSensor).toBe(false)
   })
 
+  it('says what to do, and lets the person leave, when the helper is not running', async () => {
+    fake.settings = { ...fake.settings, dnsSensor: true }
+    fake.lookups.status = { ...fake.lookups.status, state: 'needsService' }
+    const user = userEvent.setup()
+    const onOpenChange = open()
+
+    await user.click(
+      within(await findStep('Before you start')).getByRole('button', { name: 'Next' }),
+    )
+    const dialog = await findStep('Turn it on')
+
+    expect(
+      await within(dialog).findByText(/background helper is not running, so this cannot work yet/),
+    ).toBeVisible()
+    expect(within(dialog).getByRole('button', { name: 'Next' })).toBeDisabled()
+    await user.click(within(dialog).getByRole('button', { name: 'Finish later' }))
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('does not say the router is at the router when its address is not known', async () => {
+    fake.settings = { ...fake.settings, dnsSensor: true }
+    fake.lookups.status = {
+      ...fake.lookups.status,
+      state: 'running',
+      address: '192.168.18.110',
+      backup: null,
+      answering: true,
+    }
+    const user = userEvent.setup()
+    open()
+
+    await user.click(
+      within(await findStep('Before you start')).getByRole('button', { name: 'Next' }),
+    )
+    await user.click(
+      await within(await findStep('Turn it on')).findByRole('button', { name: 'Next' }),
+    )
+    const dialog = await findStep('Tell your router')
+
+    expect(within(dialog).queryByText(/is at your router/)).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/sticker on the router/)).toBeInTheDocument()
+  })
+
   it('tells the router what to hand out, and what to do when it cannot', async () => {
     fake.settings = { ...fake.settings, dnsSensor: true }
     fake.lookups.status = {
