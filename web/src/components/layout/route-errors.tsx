@@ -4,7 +4,16 @@ import { ErrorState } from '@/components/layout/state-views'
 
 /** Shown when a page crashes. Never shows technical details to the user. */
 export function RouteError({ reset }: { reset: () => void }) {
-  return <ErrorState message="Something went wrong while showing this page." onRetry={reset} />
+  return (
+    <div className="space-y-3">
+      <ErrorState message="Something went wrong while showing this page." onRetry={reset} />
+      <p className="text-center">
+        <Link to="/" className="text-primary underline">
+          Go to the overview
+        </Link>
+      </p>
+    </div>
+  )
 }
 
 /** Shown for addresses that do not exist. */
