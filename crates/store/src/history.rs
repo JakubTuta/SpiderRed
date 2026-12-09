@@ -190,7 +190,7 @@ impl Store {
         from_ms: i64,
         to_ms: i64,
     ) -> Result<Vec<SensorRow>, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let mut statement = connection.prepare_cached(
             "SELECT bucket_ms, measured_ms, lookups FROM sensor_history \
              WHERE resolution = ?1 AND bucket_ms BETWEEN ?2 AND ?3 ORDER BY bucket_ms",
@@ -213,7 +213,7 @@ impl Store {
         from_ms: i64,
         to_ms: i64,
     ) -> Result<Vec<(DeviceId, u64)>, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let mut statement = connection.prepare_cached(
             "SELECT device_id, SUM(lookups) FROM lookup_history \
              WHERE resolution = ?1 AND bucket_ms BETWEEN ?2 AND ?3 \
@@ -235,7 +235,7 @@ impl Store {
         to_ms: i64,
         limit: usize,
     ) -> Result<Vec<(String, u64)>, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let mut statement = connection.prepare_cached(
             "SELECT n.name, SUM(h.lookups) \
              FROM lookup_history h JOIN history_names n ON n.id = h.name_id \
@@ -258,7 +258,7 @@ impl Store {
     /// Every pair of device and name that was asked for since `from_ms`, once each. For the
     /// coverage check, which only wants to know who asked and for which services.
     pub fn lookup_pairs_since(&self, from_ms: i64) -> Result<Vec<(DeviceId, String)>, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let mut statement = connection.prepare_cached(
             "SELECT DISTINCT h.device_id, n.name \
              FROM lookup_history h JOIN history_names n ON n.id = h.name_id \
@@ -277,7 +277,7 @@ impl Store {
         from_ms: i64,
         to_ms: i64,
     ) -> Result<Vec<UsageRow>, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let mut statement = connection.prepare_cached(
             "SELECT bucket_ms, scope, received_bytes, sent_bytes, measured_ms \
              FROM usage_history WHERE resolution = ?1 AND bucket_ms BETWEEN ?2 AND ?3 \
@@ -319,7 +319,7 @@ impl Store {
         from_ms: i64,
         to_ms: i64,
     ) -> Result<ProgramActivity, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let (bytes, days): (i64, i64) = connection.query_row(
             "SELECT COALESCE(SUM(h.received_bytes + h.sent_bytes), 0), COUNT(DISTINCT h.bucket_ms) FROM name_history h JOIN history_names n ON n.id = h.name_id WHERE h.resolution = 'day' AND n.kind = 'program' AND lower(n.name) = lower(?1) AND h.bucket_ms BETWEEN ?2 AND ?3 AND h.received_bytes + h.sent_bytes > 0",
             params![program, from_ms, to_ms],
@@ -341,7 +341,7 @@ impl Store {
         from_ms: i64,
         to_ms: i64,
     ) -> Result<LookupActivity, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let mut statement = connection.prepare_cached(
             "SELECT h.bucket_ms, h.device_id, SUM(h.lookups) FROM lookup_history h JOIN history_names n ON n.id = h.name_id WHERE h.resolution = 'day' AND h.bucket_ms BETWEEN ?1 AND ?2 AND (?3 IS NULL OR h.device_id = ?3) AND (n.name = ?4 OR substr(n.name, -(length(?4) + 1)) = '.' || ?4) GROUP BY h.bucket_ms, h.device_id",
         )?;
@@ -375,7 +375,7 @@ impl Store {
         from_ms: i64,
         to_ms: i64,
     ) -> Result<LookupActivity, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let mut statement = connection.prepare_cached(
             "SELECT bucket_ms, SUM(lookups) FROM lookup_history WHERE resolution = 'day' AND device_id = ?1 AND bucket_ms BETWEEN ?2 AND ?3 GROUP BY bucket_ms",
         )?;
@@ -401,7 +401,7 @@ impl Store {
         to_ms: i64,
         limit: usize,
     ) -> Result<Vec<NamedUsage>, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let mut statement = connection.prepare_cached(
             "SELECT n.name, SUM(h.received_bytes), SUM(h.sent_bytes) \
              FROM name_history h JOIN history_names n ON n.id = h.name_id \
@@ -438,7 +438,7 @@ impl Store {
         from_ms: i64,
         to_ms: i64,
     ) -> Result<Vec<PresenceRow>, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let mut statement = connection.prepare_cached(
             "SELECT bucket_ms, device_id, online_ms FROM presence_history \
              WHERE resolution = ?1 AND bucket_ms BETWEEN ?2 AND ?3 \
@@ -457,7 +457,7 @@ impl Store {
 
     /// What the files of programs say about themselves, for the programs in the history.
     pub fn program_files(&self) -> Result<Vec<ProgramFileRow>, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let mut statement = connection.prepare_cached(
             "SELECT program, description, company, mixed FROM program_files ORDER BY program",
         )?;
@@ -543,7 +543,7 @@ impl Store {
     /// How much of the database file is in use, in bytes. Pages that were freed by deleting are
     /// not counted: SQLite reuses them before it makes the file bigger.
     pub fn used_bytes(&self) -> Result<u64, StoreError> {
-        used_bytes(&self.connection())
+        used_bytes(&self.read())
     }
 }
 

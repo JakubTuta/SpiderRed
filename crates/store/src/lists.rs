@@ -215,7 +215,7 @@ impl Store {
     /// Every list of the catalog, in the order of the catalog. A list that was never looked at
     /// is there too, switched off.
     pub fn block_lists(&self) -> Result<Vec<BlockListRow>, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let mut statement = connection.prepare_cached(SELECT)?;
         let mut rows = statement
             .query_map([], row_of)?

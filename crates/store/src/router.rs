@@ -63,7 +63,7 @@ impl Store {
     /// The connected router, if any. The password is not part of it.
     pub fn router_connection(&self) -> Result<Option<RouterConnection>, StoreError> {
         let row = self
-            .connection()
+            .read()
             .query_row(
                 "SELECT connector, router_mac, user_name, refused, created_ms \
                  FROM router_connection WHERE id = 1",
@@ -103,7 +103,7 @@ impl Store {
     /// The sealed password, for the poller that opens it. Nothing else asks for it.
     pub fn router_password_sealed(&self) -> Result<Option<Vec<u8>>, StoreError> {
         Ok(self
-            .connection()
+            .read()
             .query_row(
                 "SELECT password_sealed FROM router_connection WHERE id = 1",
                 [],

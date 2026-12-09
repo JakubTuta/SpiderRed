@@ -11,7 +11,7 @@ impl Store {
     /// The router's hardware address on the home network, if one is remembered.
     pub fn home_gateway(&self) -> Result<Option<MacAddress>, StoreError> {
         let text: Option<String> = self
-            .connection()
+            .read()
             .query_row(
                 "SELECT gateway_mac FROM home_network WHERE id = 1",
                 [],

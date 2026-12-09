@@ -88,6 +88,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Changed
 
+- A long look at the history, such as a year, no longer holds up saving or the other pages. SpiderRed reads its database on separate connections.
 - **SpiderRed keeps all its information in the folder you installed it in**, in a folder called `data`, and no longer in `C:\ProgramData`. An update keeps it, and the information of an earlier version moves in once. The uninstaller removes it only when you tick the box. The installer asks for an empty or a new folder.
 - The background helper now starts on a PC that does not have the Visual C++ runtime installed. Before, it needed that runtime and could not start without it.
 - The app now checks that the program it is about to talk to really is the SpiderRed background helper before it sends its secret code. If the helper left an old connection file behind and another program took its place, the app ignores it and runs the watching by itself.

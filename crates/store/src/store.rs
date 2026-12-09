@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 
 use jiff::Timestamp;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
 use spiderred_core::api::{Settings, UpdateSettingsRequest};
 use spiderred_core::devices::{Sighting, StoredDetail, StoredDevice, StoredIp};
@@ -61,9 +61,17 @@ pub enum MergeOutcome {
     NeedsAdmin,
 }
 
+/// How many connections only read. A long read, such as a year of history, takes one of them
+/// and leaves the others and the writer free.
+const READERS: usize = 3;
+
 /// The device database. Cheap to share: wrap in an `Arc`.
+///
+/// One connection writes and a few read (the file is in WAL mode, so reads and the write do not
+/// wait for each other). A database in memory has no readers: the writer does everything.
 pub struct Store {
     connection: Mutex<Connection>,
+    readers: Vec<Mutex<Connection>>,
     pub(crate) lists: ListFiles,
     /// Held while a new copy of a block list is written, so two saves never overlap.
     pub(crate) list_saves: Mutex<()>,
@@ -78,8 +86,12 @@ impl Store {
         let mut connection = Connection::open(path)?;
         connection.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
         Self::finish_open(&mut connection)?;
+        let readers = (0..READERS)
+            .map(|_| Self::open_reader(path).map(Mutex::new))
+            .collect::<Result<_, _>>()?;
         Ok(Self {
             connection: Mutex::new(connection),
+            readers,
             lists: ListFiles::beside(path),
             list_saves: Mutex::new(()),
         })
@@ -91,9 +103,22 @@ impl Store {
         Self::finish_open(&mut connection)?;
         Ok(Self {
             connection: Mutex::new(connection),
+            readers: Vec::new(),
             lists: ListFiles::in_memory(),
             list_saves: Mutex::new(()),
         })
+    }
+
+    /// A connection that can only read. Opened after the schema is current.
+    fn open_reader(path: &Path) -> Result<Connection, StoreError> {
+        let connection = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+                | OpenFlags::SQLITE_OPEN_URI
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        connection.busy_timeout(std::time::Duration::from_millis(5000))?;
+        Ok(connection)
     }
 
     fn finish_open(connection: &mut Connection) -> Result<(), StoreError> {
@@ -125,8 +150,26 @@ impl Store {
         Ok(())
     }
 
+    /// The connection that writes. Everything that changes the database goes through it.
     pub(crate) fn connection(&self) -> MutexGuard<'_, Connection> {
         self.connection
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A connection for reading: one that is free, or the first one when all are busy. The
+    /// writer when the database is in memory.
+    pub(crate) fn read(&self) -> MutexGuard<'_, Connection> {
+        for reader in &self.readers {
+            match reader.try_lock() {
+                Ok(guard) => return guard,
+                Err(TryLockError::Poisoned(poisoned)) => return poisoned.into_inner(),
+                Err(TryLockError::WouldBlock) => {}
+            }
+        }
+        self.readers
+            .first()
+            .unwrap_or(&self.connection)
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
@@ -272,7 +315,7 @@ impl Store {
 
     /// All devices with their remembered addresses and details, oldest first.
     pub fn list_devices(&self) -> Result<Vec<StoredDevice>, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         read_devices(&connection, None)
     }
 
@@ -404,7 +447,7 @@ impl Store {
 
     /// The saved settings. A fresh database has "Search my network" off.
     pub fn settings(&self) -> Result<Settings, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let settings = connection
             .prepare_cached(
                 "SELECT discovery_enabled, notify_new_devices, history_days, weekly_digest, \
@@ -445,7 +488,7 @@ impl Store {
     /// The week the weekly summary was last sent or skipped for, as the start of that week.
     /// `None` when it never was.
     pub fn digest_week(&self) -> Result<Option<Timestamp>, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let ms: Option<i64> = connection
             .prepare_cached("SELECT digest_week_ms FROM settings WHERE id = 1")?
             .query_row([], |row| row.get(0))?;
@@ -663,6 +706,135 @@ mod tests {
             confirmed,
             is_this_pc: false,
         }
+    }
+
+    /// A database file in a folder that is removed when the test ends.
+    struct Scratch(std::path::PathBuf);
+
+    impl Scratch {
+        fn new(label: &str) -> Self {
+            let path =
+                std::env::temp_dir().join(format!("spiderred-{label}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            Self(path)
+        }
+
+        fn open(&self) -> Store {
+            Store::open(&self.0.join("spiderred.db")).unwrap()
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Runs `work` on another thread and fails the test when it does not finish in time.
+    fn finishes<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(work());
+        });
+        result
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the call is stuck")
+    }
+
+    #[test]
+    fn reads_while_all_but_one_reader_is_busy() {
+        let scratch = Scratch::new("readers-busy");
+        let store = std::sync::Arc::new(scratch.open());
+        let _busy: Vec<_> = store.readers[1..]
+            .iter()
+            .map(|reader| reader.lock().unwrap())
+            .collect();
+
+        let reader = std::sync::Arc::clone(&store);
+        let devices = finishes(move || reader.list_devices().unwrap());
+
+        assert!(devices.is_empty());
+    }
+
+    #[test]
+    fn waits_for_a_reader_when_every_one_is_busy() {
+        let scratch = Scratch::new("readers-all-busy");
+        let store = std::sync::Arc::new(scratch.open());
+        let busy: Vec<_> = store
+            .readers
+            .iter()
+            .map(|reader| reader.lock().unwrap())
+            .collect();
+
+        let reader = std::sync::Arc::clone(&store);
+        let (done, answered) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(reader.list_devices().unwrap());
+        });
+        assert!(
+            answered
+                .recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "no reader is free yet"
+        );
+        drop(busy);
+
+        let devices = answered
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the read goes on when a reader is free");
+        assert!(devices.is_empty());
+    }
+
+    #[test]
+    fn reads_the_last_saved_answer_while_a_write_is_open() {
+        let scratch = Scratch::new("write-open");
+        let store = std::sync::Arc::new(scratch.open());
+        store
+            .record_sightings(&[sighting(PHONE, &["192.168.1.20"], true)], ts(5_000))
+            .unwrap();
+        // A write that has not finished: it holds the writer.
+        let writing = store.connection();
+        writing.execute_batch("BEGIN IMMEDIATE").unwrap();
+        writing
+            .execute("UPDATE devices SET user_name = 'half done'", [])
+            .unwrap();
+
+        let reader = std::sync::Arc::clone(&store);
+        let devices = finishes(move || reader.list_devices().unwrap());
+        writing.execute_batch("ROLLBACK").unwrap();
+
+        assert_eq!(devices.len(), 1);
+        assert_eq!(
+            devices[0].user_name, None,
+            "what was saved before, not the half done write"
+        );
+    }
+
+    #[test]
+    fn reads_what_was_just_written() {
+        let scratch = Scratch::new("read-after-write");
+        let store = scratch.open();
+        store
+            .record_sightings(&[sighting(PHONE, &["192.168.1.20"], true)], ts(5_000))
+            .unwrap();
+        let id = store.list_devices().unwrap()[0].id;
+
+        store
+            .rename_device(id, Some(&DeviceName::parse("Anna phone").unwrap()))
+            .unwrap();
+
+        assert_eq!(
+            store.list_devices().unwrap()[0].user_name.as_deref(),
+            Some("Anna phone")
+        );
+    }
+
+    #[test]
+    fn a_reader_cannot_write() {
+        let scratch = Scratch::new("reader-readonly");
+        let store = scratch.open();
+        let reader = store.readers[0].lock().unwrap();
+        assert!(reader.execute("DELETE FROM devices", []).is_err());
     }
 
     #[test]

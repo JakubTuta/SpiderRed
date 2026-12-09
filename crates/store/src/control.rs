@@ -94,12 +94,12 @@ impl Store {
     /// Every rule, newest first. `in_effect` is `false`: whether a rule applies now is for the
     /// caller to work out.
     pub fn list_rules(&self) -> Result<Vec<Rule>, StoreError> {
-        read_rules(&self.connection(), ALL_RULES, params![])
+        read_rules(&self.read(), ALL_RULES, params![])
     }
 
     /// One rule, or `None` when there is no such rule.
     pub fn rule(&self, id: i64) -> Result<Option<Rule>, StoreError> {
-        Ok(read_rules(&self.connection(), ONE_RULE, params![id])?
+        Ok(read_rules(&self.read(), ONE_RULE, params![id])?
             .into_iter()
             .next())
     }
@@ -107,12 +107,12 @@ impl Store {
     /// Whether any rule is about the device: a rule for the websites it asks for, or one that
     /// blocks all of its internet.
     pub fn device_has_rules(&self, device: DeviceId) -> Result<bool, StoreError> {
-        has_rules(&self.connection(), device)
+        has_rules(&self.read(), device)
     }
 
     /// How many rules there are.
     pub fn rule_counts(&self) -> Result<RuleCounts, StoreError> {
-        counts_in(&self.connection())
+        counts_in(&self.read())
     }
 
     /// Adds what the name filter did since the last time to the rules, in one transaction. Each
@@ -300,7 +300,7 @@ impl Store {
 
     /// The last changes, newest first. The newest one that can be undone says so.
     pub fn list_changes(&self) -> Result<Vec<Change>, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let mut statement = connection.prepare_cached(
             "SELECT id, at_ms, text, undo IS NOT NULL FROM changes ORDER BY id DESC",
         )?;
@@ -330,7 +330,7 @@ impl Store {
 
     /// The id of the newest change that can be undone.
     pub fn newest_undoable_change(&self) -> Result<Option<i64>, StoreError> {
-        newest_undoable(&self.connection())
+        newest_undoable(&self.read())
     }
 
     /// Takes back the change `id`, which must be the newest one that can be undone, and writes
@@ -380,7 +380,7 @@ impl Store {
     /// Whether blocking is paused, and until when. A pause that has run out is still answered:
     /// the caller decides, because it knows the time.
     pub fn pause_state(&self) -> Result<Option<PauseState>, StoreError> {
-        let row: (bool, Option<i64>, Option<String>) = self.connection().query_row(
+        let row: (bool, Option<i64>, Option<String>) = self.read().query_row(
             "SELECT paused, paused_until_ms, pause_reason FROM blocking_state WHERE id = 1",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -484,7 +484,7 @@ impl Store {
     /// Every remembered program file as a pair of program name (lower case) and path, oldest
     /// first within a name.
     pub fn program_paths(&self) -> Result<Vec<(String, String)>, StoreError> {
-        let connection = self.connection();
+        let connection = self.read();
         let mut statement = connection
             .prepare_cached("SELECT name, path FROM program_paths ORDER BY name, seen_ms, path")?;
         let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
