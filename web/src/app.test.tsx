@@ -160,14 +160,14 @@ describe('the app', () => {
     await waitFor(() => {
       expect(eventStream.controllers).toHaveLength(1)
     })
-    expect(screen.queryByText('Live updates paused. Reconnecting…')).not.toBeInTheDocument()
+    expect(screen.queryByText('Live updates paused. Reconnectingâ€¦')).not.toBeInTheDocument()
 
     endEventStreams()
 
-    expect(await screen.findByText('Live updates paused. Reconnecting…')).toBeInTheDocument()
+    expect(await screen.findByText('Live updates paused. Reconnectingâ€¦')).toBeInTheDocument()
     await waitFor(
       () => {
-        expect(screen.queryByText('Live updates paused. Reconnecting…')).not.toBeInTheDocument()
+        expect(screen.queryByText('Live updates paused. Reconnectingâ€¦')).not.toBeInTheDocument()
       },
       { timeout: 4000 },
     )

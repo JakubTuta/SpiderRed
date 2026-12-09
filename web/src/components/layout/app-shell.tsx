@@ -52,7 +52,7 @@ export function AppShell({ children, live = true }: { children: ReactNode; live?
             role="status"
             className="mb-4 rounded-md border bg-muted px-3 py-2 text-sm text-muted-foreground"
           >
-            Live updates paused. Reconnecting…
+            Live updates paused. Reconnectingâ€¦
           </p>
         )}
         <main className="flex-1">{children}</main>
