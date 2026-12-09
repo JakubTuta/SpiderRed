@@ -59,7 +59,7 @@ apple-dns.net	apple
 google.com	google-services
 gstatic.com	google-services
 googleapis.com	google-services
-googleusercontent.com	google-services
+googleusercontent.com	google-user-content
 doubleclick.net	google-ads
 googlesyndication.com	google-ads
 google-analytics.com	google-ads
@@ -180,7 +180,7 @@ marketplace.visualstudio.com	visual-studio-code
 github.com	github
 githubusercontent.com	github
 githubassets.com	github
-github.io	github
+github.io	github-pages
 nodejs.org	nodejs
 npmjs.org	npm
 npmjs.com	npm

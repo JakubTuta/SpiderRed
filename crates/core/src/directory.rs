@@ -392,6 +392,24 @@ mod tests {
     }
 
     #[test]
+    fn does_not_call_what_people_host_or_share_by_the_name_of_the_company() {
+        // A page that somebody publishes is not GitHub, and a picture from an album is not a search.
+        assert_eq!(
+            website("someone.github.io").expect("known").id,
+            "github-pages"
+        );
+        assert_eq!(website("github.com").expect("known").id, "github");
+        assert_eq!(
+            website("lh3.googleusercontent.com").expect("known").id,
+            "google-user-content"
+        );
+        assert_eq!(
+            website("www.google.com").expect("known").id,
+            "google-services"
+        );
+    }
+
+    #[test]
     fn matches_endings_only_at_a_dot() {
         assert_eq!(website("notyoutube.com"), None);
         assert_eq!(website("youtube.com.example.org"), None);

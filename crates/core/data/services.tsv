@@ -53,6 +53,7 @@ phone-link	windows	Microsoft	Phone Link	Connects your phone to your PC, so you c
 bing	search	Microsoft	Bing	The search engine from Microsoft.
 skype	chat	Microsoft	Skype	Video calls and chat.
 google-drive	cloudStorage	Google	Google Drive	Keeps copies of your files online, so you can reach them from other devices. It syncs in the background.
+google-user-content	cloudStorage	Google	Google pictures and files	Pictures and files that people share through Google services, like profile pictures and photos.
 dropbox	cloudStorage	Dropbox	Dropbox	Keeps copies of your files online, so you can reach them from other devices. It syncs in the background.
 google-update	updates	Google	Google Update	Keeps Google programs, such as Chrome, up to date. It checks for new versions in the background.
 google-cloud	cloud	Google	Google Cloud	Computers that Google rents out to companies. Many apps and websites run on them.
@@ -87,6 +88,7 @@ slack	chat	Slack	Slack	A chat app for teams at work.
 cisco-webex	chat	Cisco	Webex	Video calls and meetings.
 visual-studio-code	developer	Microsoft	Visual Studio Code	A program for writing code. It also checks for updates and extensions.
 github	developer	GitHub	GitHub	A site where people store and share code.
+github-pages	developer	GitHub	GitHub Pages	Websites that people publish for free on GitHub. They are made by many different people.
 git	developer	Git	Git	A tool that keeps versions of code and shares them with others.
 nodejs	developer	OpenJS Foundation	Node.js	A tool that runs programs written in JavaScript.
 npm	developer	npm	npm	A store of code that developers download for their projects.

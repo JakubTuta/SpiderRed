@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- Pages that people publish on GitHub (`name.github.io`) and pictures from Google albums (`googleusercontent.com`) are no longer labelled as GitHub and as Google search. They have their own plain-word names.
 - The home name server's own check no longer counts one unreadable packet as a failed check, which could make it restart itself for nothing.
 - The usual login of a router (user name and factory password) is now shown only to a Windows administrator, who is the only person who can connect a router. Before, any user of this PC could read it.
 - A request body that is too big for a route now gets the answer "too big" (413) instead of "not valid JSON" (400).
