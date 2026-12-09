@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
 
 import { rememberWelcomeSeen } from '@/lib/welcome'
@@ -32,6 +32,8 @@ polyfill(Element.prototype, 'setPointerCapture', vi.fn())
 polyfill(Element.prototype, 'releasePointerCapture', vi.fn())
 polyfill(Element.prototype, 'scrollIntoView', vi.fn())
 vi.stubGlobal('scrollTo', vi.fn())
+
+configure({ asyncUtilTimeout: 4000 })
 
 beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' })

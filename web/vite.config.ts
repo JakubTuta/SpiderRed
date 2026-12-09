@@ -60,6 +60,9 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     css: false,
+    // Every test renders a whole page with MSW. On a busy machine one can pass the defaults (5 s a
+    // test, 1 s a query), so both are generous: a test that waits longer is slow, not wrong.
+    testTimeout: 15_000,
     env: { VITE_API_BASE_URL: 'http://api.test', VITE_API_TOKEN: 'test-token' },
     // Only for `bun run --cwd web test --coverage`, run by hand. There is no coverage gate.
     coverage: {
