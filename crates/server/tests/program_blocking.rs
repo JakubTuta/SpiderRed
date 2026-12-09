@@ -371,6 +371,62 @@ async fn is_not_worried_by_a_file_that_is_gone_or_protected() {
 }
 
 #[tokio::test]
+async fn blocks_a_file_that_was_gone_when_it_comes_back() {
+    let mut h = harness(BackendMode::Service).await;
+    h.source.set_program_paths(vec![seen("chrome", CHROME)]);
+    h.source
+        .set_program_block_status(CHROME, ProgramBlockStatus::Missing);
+    block(&h, "chrome").await;
+    h.app.blocking_now().await;
+    assert_eq!(status_of(&h).await["blockedPrograms"], 0);
+    let calls = h.source.program_block_calls().len();
+
+    // The program is installed again. Windows is not asked before a minute has passed.
+    h.source
+        .set_program_block_status(CHROME, ProgramBlockStatus::Applied);
+    h.app.blocking_now().await;
+    assert_eq!(h.source.program_block_calls().len(), calls);
+
+    h.now_ms
+        .fetch_add(61_000, std::sync::atomic::Ordering::SeqCst);
+    h.app.blocking_now().await;
+    assert_eq!(blocked(&h), [CHROME]);
+    assert_eq!(status_of(&h).await["blockedPrograms"], 1);
+
+    // Once everything is blocked, Windows is left alone again.
+    let calls = h.source.program_block_calls().len();
+    h.now_ms
+        .fetch_add(61_000, std::sync::atomic::Ordering::SeqCst);
+    h.app.blocking_now().await;
+    assert_eq!(h.source.program_block_calls().len(), calls);
+}
+
+#[tokio::test]
+async fn does_not_make_a_new_rule_wait_for_a_file_that_is_gone() {
+    let mut h = harness(BackendMode::Service).await;
+    h.source
+        .set_program_paths(vec![seen("chrome", CHROME), seen("firefox", FIREFOX)]);
+    h.source
+        .set_program_block_status(CHROME, ProgramBlockStatus::Missing);
+    block(&h, "chrome").await;
+    h.app.blocking_now().await;
+
+    block(&h, "firefox").await;
+    h.app.blocking_now().await;
+
+    assert_eq!(
+        blocked(&h),
+        [CHROME, FIREFOX],
+        "the new rule is asked for at once"
+    );
+    assert_eq!(
+        status_of(&h).await["blockedPrograms"],
+        1,
+        "Firefox is blocked"
+    );
+}
+
+#[tokio::test]
 async fn does_not_touch_windows_when_the_backend_is_in_the_app() {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let now = Arc::new(AtomicI64::new(START_MS));

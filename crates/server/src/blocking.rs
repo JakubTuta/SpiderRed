@@ -101,6 +101,9 @@ pub(crate) struct Blocker {
     taken: HashSet<String>,
     /// The last attempt to set the blocks did not work. It is repeated at `retry_at`.
     failed: bool,
+    /// Windows said a file it was asked to block does not exist. The file may come back, for
+    /// example when the program is updated, so it is asked again at `retry_at`.
+    missing: bool,
     retry_at: Option<Timestamp>,
 }
 
@@ -135,6 +138,7 @@ impl Blocker {
             applied: Vec::new(),
             taken: HashSet::new(),
             failed: false,
+            missing: false,
             retry_at: None,
         };
         (
@@ -302,8 +306,12 @@ impl Blocker {
         } else {
             desired_programs(&rules, now, &self.time_zone.get(), &self.known)
         };
-        let waiting = self.failed && self.retry_at.is_some_and(|at| now < at);
-        if waiting || (desired.paths == self.applied && !self.failed) {
+        let unchanged = desired.paths == self.applied;
+        // A failure waits whatever the rules say. A missing file waits only while nothing else
+        // changed: a new rule must not wait for a file that is gone.
+        let waiting = (self.failed || (self.missing && unchanged))
+            && self.retry_at.is_some_and(|at| now < at);
+        if waiting || (unchanged && !self.failed && !self.missing) {
             self.publish_health(&desired);
             return;
         }
@@ -320,6 +328,7 @@ impl Blocker {
                     .collect();
                 self.applied.clone_from(&desired.paths);
                 self.failed = report.failed() > 0;
+                self.missing = report.missing() > 0;
                 if self.failed {
                     tracing::warn!(
                         failed = report.failed(),
@@ -336,8 +345,7 @@ impl Blocker {
                 self.failed = true;
             }
         }
-        self.retry_at = self
-            .failed
+        self.retry_at = (self.failed || self.missing)
             .then(|| now.checked_add(RETRY_AFTER).unwrap_or(Timestamp::MAX));
         self.publish_health(&desired);
     }

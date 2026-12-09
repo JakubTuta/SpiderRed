@@ -243,6 +243,11 @@ impl ProgramBlockReport {
         self.count(ProgramBlockStatus::Failed)
     }
 
+    /// How many paths could not be blocked because the file does not exist.
+    pub fn missing(&self) -> usize {
+        self.count(ProgramBlockStatus::Missing)
+    }
+
     fn count(&self, status: ProgramBlockStatus) -> usize {
         self.outcomes
             .iter()
