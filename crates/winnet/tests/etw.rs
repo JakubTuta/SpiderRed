@@ -110,13 +110,18 @@ fn sees_the_name_lookups_this_test_makes() {
     let addresses: Vec<_> = ("example.org", 80).to_socket_addrs().unwrap().collect();
     assert!(!addresses.is_empty());
 
-    // Events reach the reader about a second after they happen.
-    std::thread::sleep(Duration::from_secs(3));
-    let answers = source.dns_answers().unwrap();
-    let mine = answers
-        .iter()
-        .find(|answer| answer.pid == std::process::id() && answer.name == "example.org")
-        .unwrap_or_else(|| panic!("no lookup of example.org in {answers:?}"));
+    // Events reach the reader about a second after they happen, and later on a busy machine.
+    // Each call hands over only what is new, so the answers are collected.
+    let mut answers = Vec::new();
+    let found = (0..15).find_map(|_| {
+        std::thread::sleep(Duration::from_secs(1));
+        answers.extend(source.dns_answers().unwrap());
+        answers
+            .iter()
+            .find(|answer| answer.pid == std::process::id() && answer.name == "example.org")
+            .cloned()
+    });
+    let mine = found.unwrap_or_else(|| panic!("no lookup of example.org in {answers:?}"));
     assert!(
         addresses
             .iter()

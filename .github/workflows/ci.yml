@@ -53,6 +53,23 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo test -p spiderred-core -p spiderred-store -p spiderred-server --locked
 
+  # A hosted Windows runner is an administrator and has the real event system, firewall and
+  # filtering platform. The tests that need those are #[ignore] elsewhere, so they run here.
+  elevated:
+    name: Windows tests that need administrator rights
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, toolchain pinned below
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # One at a time: the trace session, port 53 and the filter set are shared by every test.
+      - run: cargo test -p spiderred-winnet --locked --lib --tests --no-fail-fast -- --ignored --test-threads=1 --skip does_not_trust_a_certificate_that_has_expired
+      # A test site that is not ours: an outage there must not stop a push.
+      - run: cargo test -p spiderred-winnet --locked --lib -- --ignored does_not_trust_a_certificate_that_has_expired
+        continue-on-error: true
+
   web:
     name: Web (lint, types, tests, build)
     runs-on: windows-latest

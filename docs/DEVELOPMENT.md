@@ -159,7 +159,7 @@ Two tests need the real Windows event system and are skipped by default. Run the
 cargo test -p spiderred-winnet --test etw -- --ignored
 ```
 
-`counts_the_bytes_this_test_moves` needs elevation; `sees_the_name_lookups_this_test_makes` works without it. Both start the trace session `SpiderRed`, which has one fixed name, and a source that finds a session by that name stops it. The tests therefore take a lock and run one after the other, so no `--test-threads=1` is needed. The first test asks `example.com` up to three times, because that server now and then answers nothing. Both passed on a real PC on 2026-12-04, including the check that the remote address of a flow is the server for sent and received bytes alike (ADR-023). The release workflow runs these and the firewall test below on a hosted runner, which is an administrator (see **Releasing**).
+`counts_the_bytes_this_test_moves` needs elevation; `sees_the_name_lookups_this_test_makes` works without it. Both start the trace session `SpiderRed`, which has one fixed name, and a source that finds a session by that name stops it. The tests therefore take a lock and run one after the other, so no `--test-threads=1` is needed. The first test asks `example.com` up to three times, because that server now and then answers nothing. Both passed on a real PC on 2026-12-04, including the check that the remote address of a flow is the server for sent and received bytes alike (ADR-023). CI runs these, the firewall test below and the WFP test on every push, in the `elevated` job of `ci.yml`: a hosted runner is an administrator. A failure there turns the run red like any other test. To run the whole set by hand from an elevated shell, `cargo test -p spiderred-winnet --lib --tests -- --ignored --test-threads=1` (the `WinHttpFetch` tests among them need the internet).
 
 ## The home name server (DNS sensor)
 
@@ -194,7 +194,7 @@ Tests: `cargo test -p spiderred-server --test rules --test program_blocking --te
 cargo test -p spiderred-winnet --test wfp -- --ignored --test-threads=1
 ```
 
-It blocks a copy of `curl.exe` by its file, checks that a connection to the internet is refused at once and one to this PC is not, lets go, blocks again and drops the source (the block must end with the session). The release workflow runs it too.
+It blocks a copy of `curl.exe` by its file, checks that a connection to the internet is refused at once and one to this PC is not, lets go, blocks again and drops the source (the block must end with the session). CI runs it too (see above).
 
 To look at the real filters while a rule is on (from an elevated shell, with the service running):
 
@@ -401,4 +401,4 @@ The CLI may write `from "cn"`; change it to `from "@/lib/utils"` (see CLAUDE.md,
 
 ## CI
 
-GitHub Actions on `windows-latest`. Private repositories are billed 2x for Windows minutes, so CI cancels superseded runs and skips documentation-only changes. Every action is pinned to a commit, with its tag in a comment. When you raise one, look up the new commit (`git ls-remote https://github.com/<owner>/<action> <tag>`) and read what changed. `bun run check:web` includes `bun audit --audit-level=high`, so a known serious problem in a web dependency fails the check. The release workflow is described under **Releasing**.
+GitHub Actions on `windows-latest`. Private repositories are billed 2x for Windows minutes, so CI cancels superseded runs and skips documentation-only changes. Every action is pinned to a commit, with its tag in a comment. When you raise one, look up the new commit (`git ls-remote https://github.com/<owner>/<action> <tag>`) and read what changed. `bun run check:web` includes `bun audit --audit-level=high`, so a known serious problem in a web dependency fails the check. The `elevated` job runs the tests that need administrator rights. The release workflow is described under **Releasing**.
