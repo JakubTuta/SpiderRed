@@ -449,9 +449,13 @@ fn measured_seconds(rows: &[spiderred_core::history::SensorRow]) -> u64 {
 
 /// Deletes all history. Devices and settings stay.
 async fn delete_history(State(state): State<AppState>) -> Result<StatusCode, ApiError> {
-    read(&state, spiderred_store::Store::delete_history).await?;
-    // The minute that was not written yet must not come back.
-    state.history_reset.notify_one();
+    {
+        // Waits for a save that is running, so it cannot write after the delete.
+        let mut deletions = state.history_gate.lock().await;
+        read(&state, spiderred_store::Store::delete_history).await?;
+        // The monitor drops the minute it had not saved yet when it sees this change.
+        *deletions += 1;
+    }
     // Nobody watching is normal.
     let _ = state.events.send(Resource::History);
     Ok(StatusCode::NO_CONTENT)

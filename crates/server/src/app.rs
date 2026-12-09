@@ -72,7 +72,7 @@ impl App {
         let (live_tx, live_rx) = watch::channel(Arc::new(LiveState::default()));
         let (events, _) = broadcast::channel::<Resource>(EVENT_BACKLOG);
         let refresh = Arc::new(Notify::new());
-        let history_reset = Arc::new(Notify::new());
+        let history_gate = Arc::new(tokio::sync::Mutex::new(0_u64));
         let settings = Arc::new(watch::channel(load_settings(&store).await).0);
         let (discovery_tx, discovery_rx) = mpsc::channel(UPDATE_BACKLOG);
 
@@ -94,7 +94,7 @@ impl App {
             store: Arc::clone(&store),
             settings: Arc::clone(&settings),
             refresh: Arc::clone(&refresh),
-            history_reset: Arc::clone(&history_reset),
+            history_gate: Arc::clone(&history_gate),
             clock: config.clock.clone(),
             time_zone: config.time_zone.clone(),
             started: Instant::now(),
@@ -129,7 +129,7 @@ impl App {
             live_tx,
             events,
             refresh,
-            history_reset,
+            history_gate,
             dns.tally(),
             discovery_rx,
             announcer,
@@ -193,7 +193,6 @@ impl App {
     /// Writes what was measured so far to the history now. For tests: the real server writes
     /// once a minute.
     pub async fn flush_history_now(&mut self) {
-        self.monitor.apply_history_reset_now().await;
         self.monitor.flush_history().await;
     }
 

@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- **Delete history** no longer lets a little of the deleted history come back. If it ran while SpiderRed was saving the last minute, that minute was written after the delete.
 - A connection to a device that took over another device's address is now named after the device that is online. Before, the Activity page could show the name of an old device that once had the same address.
 - Turning on another setting while "Search my network" is on no longer starts a new search of the whole network. A search now starts when you switch the setting on, and then every 5 minutes.
 - Whole-home speed no longer blinks or loses about ten seconds of data after every network search. A search found the same router again and made the speed meter start over.

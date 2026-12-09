@@ -29,8 +29,10 @@ pub(crate) struct AppState {
     pub settings: Arc<watch::Sender<Settings>>,
     /// Wakes the monitor to rebuild its view right away (after a rename).
     pub refresh: Arc<Notify>,
-    /// Wakes the monitor to forget history that was not written yet (after "Delete history").
-    pub history_reset: Arc<Notify>,
+    /// Counts how often all history was deleted. The monitor holds the lock while it saves
+    /// history and the delete holds it while it runs, so the two never overlap, and the monitor
+    /// drops what it had not saved when the count moved (ADR-022).
+    pub history_gate: Arc<tokio::sync::Mutex<u64>>,
     /// The time history is booked at.
     pub clock: Clock,
     /// The time zone whose midnight starts a day of history.

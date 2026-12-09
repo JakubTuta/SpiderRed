@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 use jiff::Timestamp;
 use spiderred_core::api::{DeviceLink, TrafficList};
 use spiderred_core::connections::build_connections;
-use spiderred_core::devices::clients_by_address;
-use spiderred_core::devices::{Sighting, StoredDevice, build_devices, sightings};
+use spiderred_core::devices::{
+    Sighting, StoredDevice, build_devices, clients_by_address, sightings,
+};
 use spiderred_core::directory::connection_about;
 use spiderred_core::discovery::{DeviceHint, DiscoveryStatus, HintSource};
 use spiderred_core::dns_cache::DnsCache;
@@ -44,8 +45,11 @@ pub(crate) struct Monitor {
     live: watch::Sender<Arc<LiveState>>,
     events: broadcast::Sender<Resource>,
     refresh: Arc<Notify>,
-    /// Wakes the monitor to forget history that was not written yet (after "Delete history").
-    history_reset: Arc<Notify>,
+    /// Held while history is saved, so "Delete history" cannot run in the middle of a save.
+    /// Holds how many times all history was deleted.
+    history_gate: Arc<tokio::sync::Mutex<u64>>,
+    /// How many deletions of all history this monitor has taken into account.
+    deletions_seen: u64,
     /// What the DNS sensor counted since the last flush (ADR-027). Saved with the history.
     lookup_tally: Arc<Mutex<LookupTally>>,
     config: ServerConfig,
@@ -100,7 +104,7 @@ impl Monitor {
         live: watch::Sender<Arc<LiveState>>,
         events: broadcast::Sender<Resource>,
         refresh: Arc<Notify>,
-        history_reset: Arc<Notify>,
+        history_gate: Arc<tokio::sync::Mutex<u64>>,
         lookup_tally: Arc<Mutex<LookupTally>>,
         discovery_updates: mpsc::Receiver<DiscoveryUpdate>,
         announcer: Announcer,
@@ -112,7 +116,8 @@ impl Monitor {
             live,
             events,
             refresh,
-            history_reset,
+            history_gate,
+            deletions_seen: 0,
             lookup_tally,
             config,
             discovery_updates,
@@ -169,7 +174,6 @@ impl Monitor {
         history_tick.tick().await;
 
         let refresh = Arc::clone(&self.refresh);
-        let history_reset = Arc::clone(&self.history_reset);
         loop {
             tokio::select! {
                 () = shutdown.cancelled() => break,
@@ -177,7 +181,6 @@ impl Monitor {
                 _ = connections_tick.tick() => self.poll_connections().await,
                 _ = history_tick.tick() => self.flush_history().await,
                 () = refresh.notified() => self.reload_devices().await,
-                () = history_reset.notified() => self.forget_unsaved_history(),
                 Some(update) = self.discovery_updates.recv() => {
                     self.apply_discovery_update(update);
                     self.publish();
@@ -192,6 +195,12 @@ impl Monitor {
     /// Writes what was measured since the last write to the history. A batch that cannot be
     /// written is kept, up to an hour of them, and tried again with the next one.
     pub(crate) async fn flush_history(&mut self) {
+        let gate = Arc::clone(&self.history_gate);
+        let deletions = gate.lock().await;
+        if *deletions != self.deletions_seen {
+            self.deletions_seen = *deletions;
+            self.forget_unsaved_history();
+        }
         self.collect_lookups();
         if !self.history.is_empty() {
             let mut batch = self.history.drain(&self.config.time_zone);
@@ -288,15 +297,6 @@ impl Monitor {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .drain();
-    }
-
-    /// Does what the run loop does when "Delete history" asked for a reset, without waiting.
-    /// For tests, which drive the monitor by hand instead of running its loop.
-    pub(crate) async fn apply_history_reset_now(&mut self) {
-        let asked = tokio::time::timeout(Duration::ZERO, self.history_reset.notified()).await;
-        if asked.is_ok() {
-            self.forget_unsaved_history();
-        }
     }
 
     async fn poll_network(&mut self) {

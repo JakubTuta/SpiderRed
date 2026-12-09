@@ -552,6 +552,41 @@ async fn deletes_all_history_and_forgets_the_minute_not_written_yet() {
 }
 
 #[tokio::test]
+async fn does_not_bring_history_back_when_it_is_deleted_while_it_is_being_saved() {
+    // The save and the delete run on different threads, so one try may hide the race.
+    for round in 0..30 {
+        let mut h = harness().await;
+        record_some_use(&mut h).await;
+        h.advance(3);
+        h.app.poll_now().await;
+        let router = h.router.clone();
+        let delete = async move {
+            let request = Request::builder()
+                .method("DELETE")
+                .uri("/api/v1/history")
+                .header(header::HOST, ADDR)
+                .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+                .body(Body::empty())
+                .unwrap();
+            router.oneshot(request).await.unwrap().status()
+        };
+
+        let (status, ()) = tokio::join!(delete, h.app.flush_history_now());
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        h.app.flush_history_now().await;
+
+        let usage: UsageHistory = get!(h, "/api/v1/history/usage?range=hour");
+        assert!(
+            usage
+                .items
+                .iter()
+                .all(|b| b.watched_seconds == 0 && b.this_pc_received_bytes == 0),
+            "history came back after a delete (round {round})"
+        );
+    }
+}
+
+#[tokio::test]
 async fn keeps_history_for_a_month_unless_told_otherwise() {
     let h = harness().await;
     let settings: Settings = get!(h, "/api/v1/settings");
