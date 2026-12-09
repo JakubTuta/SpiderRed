@@ -89,9 +89,9 @@ struct Shared {
     in_flight: Mutex<InFlight>,
     lookups: AtomicU64,
     clock: Clock,
-    upstream_timeout: Duration,
-    upstream_port: u16,
-    upstream_host: Option<Ipv4Addr>,
+    lookup_budget: Duration,
+    hedge_delay: Duration,
+    upstream_addresses: Vec<SocketAddr>,
 }
 
 impl Shared {
@@ -128,11 +128,23 @@ impl Shared {
         reply
     }
 
-    fn destination(&self, upstream: Ipv4Addr) -> SocketAddr {
-        SocketAddr::V4(SocketAddrV4::new(
-            self.upstream_host.unwrap_or(upstream),
-            self.upstream_port,
-        ))
+    /// The name servers to ask, in order, each once.
+    fn destinations(&self, upstreams: &[Ipv4Addr]) -> Vec<SocketAddr> {
+        let wanted = if self.upstream_addresses.is_empty() {
+            upstreams
+                .iter()
+                .map(|upstream| SocketAddr::V4(SocketAddrV4::new(*upstream, 53)))
+                .collect()
+        } else {
+            self.upstream_addresses.clone()
+        };
+        let mut unique: Vec<SocketAddr> = Vec::with_capacity(wanted.len());
+        for address in wanted {
+            if !unique.contains(&address) {
+                unique.push(address);
+            }
+        }
+        unique
     }
 }
 
@@ -235,9 +247,9 @@ impl DnsSensor {
             in_flight: Mutex::new(InFlight::new()),
             lookups: AtomicU64::new(0),
             clock: config.clock.clone(),
-            upstream_timeout: config.dns_upstream_timeout,
-            upstream_port: config.dns_upstream_port,
-            upstream_host: config.dns_upstream_host,
+            lookup_budget: config.dns_lookup_budget,
+            hedge_delay: config.dns_hedge_delay,
+            upstream_addresses: config.dns_upstream_addresses.clone(),
         });
         let (status, status_rx) = watch::channel(DnsSensorStatus::default());
         let sensor = Self {
@@ -454,8 +466,8 @@ impl DnsSensor {
             return;
         }
         let target = running.udp_addr;
-        let wait = self.shared.upstream_timeout
-            * u32::try_from(self.last_check.upstreams.len() + 1).unwrap_or(1);
+        // The relay answers "server failure" after its budget, so wait a little longer than that.
+        let wait = self.shared.lookup_budget + Duration::from_millis(500);
         let result = tokio::select! {
             () = shutdown.cancelled() => return,
             result = self_test(target, wait.max(Duration::from_secs(1))) => result,
@@ -804,11 +816,11 @@ async fn answer(shared: &Shared, client: IpAddr, query: &[u8], over_tcp: bool) -
     };
     shared.count_lookup(client, &name);
 
-    let upstreams = Arc::clone(&shared.policy.borrow()).upstreams.clone();
+    let destinations = shared.destinations(&Arc::clone(&shared.policy.borrow()).upstreams);
     let relayed = if over_tcp {
-        relay_tcp(shared, query, &wanted, &upstreams).await
+        relay_tcp(shared, query, &wanted, &destinations).await
     } else {
-        relay_udp(shared, query, &wanted, &upstreams).await
+        relay_udp(shared, query, &wanted, &destinations).await
     };
     // Nothing answered: say so, so the device tries its backup now and not after a long wait.
     relayed.or_else(|| servfail_for(query))
@@ -843,13 +855,19 @@ impl Drop for Place<'_> {
     }
 }
 
-/// Asks the name servers one after the other over UDP with a new id. The answer goes back with
-/// the id the device used, and is otherwise untouched.
+/// How many read errors a lookup puts up with. On Windows an earlier send that met a closed port
+/// shows up as a read error on the socket.
+const MAX_READ_ERRORS: u32 = 8;
+
+/// Asks the name servers over UDP with a new id. The first is asked at once, and each next one
+/// when the ones before it were quiet for the hedge delay or failed. The first real answer wins
+/// and goes back with the id the device used, otherwise untouched. A name server that answers
+/// "server failure" is only used when no other answers, and the lookup ends at the budget.
 async fn relay_udp(
     shared: &Shared,
     query: &[u8],
     wanted: &[u8],
-    upstreams: &[Ipv4Addr],
+    destinations: &[SocketAddr],
 ) -> Option<Vec<u8>> {
     let original = parse_header(query)?.id;
     let id = random_id();
@@ -858,57 +876,98 @@ async fn relay_udp(
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.ok()?;
     let mut buffer = vec![0_u8; ANSWER_BYTES];
 
-    for (index, upstream) in upstreams.iter().enumerate() {
-        let destination = shared.destination(*upstream);
-        if socket.send_to(&packet, destination).await.is_err() {
+    let deadline = Instant::now() + shared.lookup_budget;
+    let mut asked = 0_usize;
+    let mut ask_next_at = Instant::now();
+    let mut failed: Vec<SocketAddr> = Vec::new();
+    let mut failure: Option<Vec<u8>> = None;
+    let mut read_errors = 0_u32;
+    while Instant::now() < deadline {
+        if let Some(next) = destinations
+            .get(asked)
+            .filter(|_| Instant::now() >= ask_next_at)
+        {
+            // A send that fails counts as asked, so that the next name server goes out at once.
+            let sent = socket.send_to(&packet, next).await.is_ok();
+            asked += 1;
+            ask_next_at = if sent {
+                Instant::now() + shared.hedge_delay
+            } else {
+                Instant::now()
+            };
             continue;
         }
-        let deadline = Instant::now() + shared.upstream_timeout;
-        while let Ok(Ok((length, from))) = timeout_at(deadline, socket.recv_from(&mut buffer)).await
-        {
-            let reply = &mut buffer[..length];
-            let Some(header) = parse_header(reply) else {
-                continue;
-            };
-            let genuine = from == destination
-                && header.is_response
-                && header.id == id
-                && first_question(reply) == Some(wanted);
-            if !genuine {
-                continue;
+        let wake = if asked < destinations.len() {
+            ask_next_at.min(deadline)
+        } else {
+            deadline
+        };
+        match timeout_at(wake, socket.recv_from(&mut buffer)).await {
+            Err(_) if Instant::now() >= deadline => break,
+            Err(_) => {}
+            Ok(Err(_)) => {
+                read_errors += 1;
+                if read_errors > MAX_READ_ERRORS {
+                    break;
+                }
+                // That name server is not there: do not wait for it.
+                ask_next_at = Instant::now();
             }
-            let last = index + 1 == upstreams.len();
-            // A name server that fails may be the only one that does. Ask the next.
-            if header.rcode == 2 && !last {
-                break;
+            Ok(Ok((length, from))) => {
+                let reply = &mut buffer[..length];
+                let Some(header) = parse_header(reply) else {
+                    continue;
+                };
+                let genuine = destinations[..asked].contains(&from)
+                    && header.is_response
+                    && header.id == id
+                    && first_question(reply) == Some(wanted);
+                if !genuine {
+                    continue;
+                }
+                if header.rcode != 2 {
+                    set_id(reply, original);
+                    return Some(reply.to_vec());
+                }
+                if !failed.contains(&from) {
+                    failed.push(from);
+                }
+                failure.get_or_insert_with(|| reply.to_vec());
+                if failed.len() == destinations.len() {
+                    break;
+                }
+                ask_next_at = Instant::now();
             }
-            set_id(reply, original);
-            return Some(reply.to_vec());
         }
     }
-    None
+    failure.map(|mut reply| {
+        set_id(&mut reply, original);
+        reply
+    })
 }
 
 /// Asks the name servers one after the other over TCP, for a device that was told to come back
-/// over TCP.
+/// over TCP. Each gets an equal share of the time that is left.
 async fn relay_tcp(
     shared: &Shared,
     query: &[u8],
     wanted: &[u8],
-    upstreams: &[Ipv4Addr],
+    destinations: &[SocketAddr],
 ) -> Option<Vec<u8>> {
     let id = parse_header(query)?.id;
-    for upstream in upstreams {
-        let destination = shared.destination(*upstream);
+    let deadline = Instant::now() + shared.lookup_budget;
+    for (index, destination) in destinations.iter().enumerate() {
+        let share = deadline.saturating_duration_since(Instant::now())
+            / u32::try_from(destinations.len() - index).unwrap_or(1);
         let attempt = async {
-            let mut stream = timeout(shared.upstream_timeout, TcpStream::connect(destination))
+            let mut stream = timeout(share, TcpStream::connect(destination))
                 .await
                 .ok()?
                 .ok()?;
-            write_framed(&mut stream, query, shared.upstream_timeout).await?;
-            read_framed(&mut stream, shared.upstream_timeout).await
+            write_framed(&mut stream, query, share).await?;
+            read_framed(&mut stream, share).await
         };
-        let Some(reply) = attempt.await else {
+        let Ok(Some(reply)) = timeout(share, attempt).await else {
             continue;
         };
         let genuine = parse_header(&reply)

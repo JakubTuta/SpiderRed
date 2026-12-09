@@ -19,7 +19,7 @@ use crate::net_source::{HostFacts, RawNetwork};
 /// for it to see whether the sensor answers. It is never counted.
 pub const SELF_TEST_NAME: &str = "spiderred-check.invalid";
 
-/// Most name servers a lookup is tried on, one after the other.
+/// Most name servers a lookup is passed on to.
 const MAX_UPSTREAMS: usize = 4;
 
 /// Most lookups that wait for an answer at the same time.

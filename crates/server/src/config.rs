@@ -1,4 +1,4 @@
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use spiderred_core::api::BackendMode;
@@ -53,12 +53,15 @@ pub struct ServerConfig {
     pub dns_check_interval: Duration,
     /// How often the DNS sensor asks its own ports a question to see that they answer.
     pub dns_self_test_interval: Duration,
-    /// How long one name server gets to answer a lookup before the next one is tried.
-    pub dns_upstream_timeout: Duration,
-    /// The port of the name servers lookups are passed on to: 53. Tests move it.
-    pub dns_upstream_port: u16,
-    /// Pass lookups on to this address instead of the name servers of the PC. For tests.
-    pub dns_upstream_host: Option<Ipv4Addr>,
+    /// How long a lookup may take in all, over every name server, before the device is told
+    /// "server failure" so that it tries its backup.
+    pub dns_lookup_budget: Duration,
+    /// How long a name server is alone with a lookup. After that the next one is asked as well,
+    /// and the first answer wins.
+    pub dns_hedge_delay: Duration,
+    /// Pass lookups on to these addresses, in this order, instead of the name servers of the PC.
+    /// For tests.
+    pub dns_upstream_addresses: Vec<SocketAddr>,
     /// How often the rules are looked at to see which of them apply now (ADR-030).
     pub blocking_interval: Duration,
     /// The time zone whose midnight starts a day of history, and that schedules follow.
@@ -90,9 +93,9 @@ impl ServerConfig {
             digest_check_interval: Duration::from_mins(10),
             dns_check_interval: Duration::from_secs(15),
             dns_self_test_interval: Duration::from_mins(5),
-            dns_upstream_timeout: Duration::from_millis(1500),
-            dns_upstream_port: 53,
-            dns_upstream_host: None,
+            dns_lookup_budget: Duration::from_secs(2),
+            dns_hedge_delay: Duration::from_millis(400),
+            dns_upstream_addresses: Vec::new(),
             blocking_interval: Duration::from_secs(2),
             time_zone: Zone::system(),
             clock: Clock::system(),

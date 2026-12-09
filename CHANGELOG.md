@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- A name server that is slow or gone no longer holds up the lookups of every device at home. The home name server now asks the next name server after 0.4 seconds, takes the first answer, and gives up after 2 seconds. Before, it asked them one after the other for 1.5 seconds each, which is longer than many devices wait.
 - The Blocking page no longer says that website rules, device rules and block lists are blocking while the home name server is off. It says they wait for the name server and where to switch it on. Before, it said "Blocking is on" while nothing was stopped.
 - A block list that names a website the hosts-file way (`0.0.0.0 ads.example.com`) now blocks that website only, not every name below it. Before, a hosts line for `example.com` also blocked `mail.example.com`.
 - SpiderRed refuses to block a name that many websites share, such as `co.uk`. A website rule says so, and a block list line like that is skipped. Before, one such line could cut off a whole country's websites.

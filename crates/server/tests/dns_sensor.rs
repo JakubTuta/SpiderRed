@@ -7,7 +7,7 @@
 )]
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -63,6 +63,10 @@ struct Upstream {
     /// The answers it sent, as they were on the wire.
     sent: Arc<Mutex<Vec<Vec<u8>>>>,
     silent: Arc<AtomicBool>,
+    /// Answers "server failure" to every lookup.
+    failing: Arc<AtomicBool>,
+    /// How long it waits before it answers, in milliseconds.
+    delay_ms: Arc<AtomicU64>,
 }
 
 impl Upstream {
@@ -83,12 +87,17 @@ impl Upstream {
             received: Arc::default(),
             sent: Arc::default(),
             silent: Arc::default(),
+            failing: Arc::default(),
+            delay_ms: Arc::default(),
         };
-        let (received, sent, silent) = (
+        let (received, sent, silent, failing, delay_ms) = (
             Arc::clone(&upstream.received),
             Arc::clone(&upstream.sent),
             Arc::clone(&upstream.silent),
+            Arc::clone(&upstream.failing),
+            Arc::clone(&upstream.delay_ms),
         );
+        let udp = Arc::new(udp);
         tokio::spawn(async move {
             let mut buffer = vec![0_u8; 4096];
             loop {
@@ -100,9 +109,17 @@ impl Upstream {
                 if silent.load(Ordering::Relaxed) {
                     continue;
                 }
-                let reply = answer_for(&query);
-                sent.lock().unwrap().push(reply.clone());
-                let _ = udp.send_to(&reply, from).await;
+                let mut reply = answer_for(&query);
+                if failing.load(Ordering::Relaxed) {
+                    reply = server_failure_for(&query);
+                }
+                let wait = Duration::from_millis(delay_ms.load(Ordering::Relaxed));
+                let (udp, sent) = (Arc::clone(&udp), Arc::clone(&sent));
+                tokio::spawn(async move {
+                    tokio::time::sleep(wait).await;
+                    sent.lock().unwrap().push(reply.clone());
+                    let _ = udp.send_to(&reply, from).await;
+                });
             }
         });
         let (received, sent) = (Arc::clone(&upstream.received), Arc::clone(&upstream.sent));
@@ -158,30 +175,58 @@ fn answer_for(query: &[u8]) -> Vec<u8> {
     reply
 }
 
+/// "Server failure" for `query`, as a name server in trouble sends it.
+fn server_failure_for(query: &[u8]) -> Vec<u8> {
+    let question = first_question(query).unwrap();
+    let mut reply = query[..2].to_vec();
+    reply.extend_from_slice(&[0x81, 0x82, 0, 1, 0, 0, 0, 0, 0, 0]);
+    reply.extend_from_slice(question);
+    reply
+}
+
 struct Harness {
     app: App,
     router: Router,
     source: Arc<FakeNetSource>,
     upstream: Upstream,
+    /// The name servers after the first one, when a test asks for more than one.
+    later: Vec<Upstream>,
 }
 
-fn config(mode: BackendMode, upstream: &Upstream) -> ServerConfig {
+/// How long a lookup may take in all, and how long the first name server is alone with it.
+const BUDGET: Duration = Duration::from_millis(600);
+const HEDGE: Duration = Duration::from_millis(100);
+
+fn config(mode: BackendMode, upstreams: &[&Upstream], hedge: Duration) -> ServerConfig {
     ServerConfig {
         mode,
-        dns_upstream_host: Some(Ipv4Addr::LOCALHOST),
-        dns_upstream_port: upstream.port,
-        dns_upstream_timeout: Duration::from_millis(300),
+        dns_upstream_addresses: upstreams
+            .iter()
+            .map(|upstream| SocketAddr::from((Ipv4Addr::LOCALHOST, upstream.port)))
+            .collect(),
+        dns_lookup_budget: BUDGET,
+        dns_hedge_delay: hedge,
         ..ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap())
     }
 }
 
 async fn harness_in(mode: BackendMode) -> Harness {
+    harness_with(mode, 1, HEDGE).await
+}
+
+/// `count` name servers, each on a port of its own, and a hedge delay.
+async fn harness_with(mode: BackendMode, count: usize, hedge: Duration) -> Harness {
     let source = Arc::new(FakeNetSource::new());
     source.set_network(Some(network()));
     let upstream = Upstream::start().await;
+    let mut later = Vec::new();
+    for _ in 1..count {
+        later.push(Upstream::start().await);
+    }
+    let all: Vec<&Upstream> = std::iter::once(&upstream).chain(later.iter()).collect();
     let app = App::new(
         ADDR.parse().unwrap(),
-        config(mode, &upstream),
+        config(mode, &all, hedge),
         Arc::clone(&source) as _,
         Arc::new(Store::open_in_memory().unwrap()),
         CancellationToken::new(),
@@ -197,6 +242,7 @@ async fn harness_in(mode: BackendMode) -> Harness {
         router,
         source,
         upstream,
+        later,
     }
 }
 
@@ -442,6 +488,141 @@ async fn answers_server_failure_when_no_name_server_answers() {
         started.elapsed() < Duration::from_secs(2),
         "the device is not kept waiting"
     );
+}
+
+/// The address in an answer of `address_of`'s kind: the one the fake name servers give.
+fn is_the_usual_answer(answer: &[u8]) -> bool {
+    answer.ends_with(&[93, 184, 216, 34])
+}
+
+#[tokio::test]
+async fn asks_the_next_name_server_when_the_first_stays_quiet() {
+    let mut h = harness_with(BackendMode::Service, 2, HEDGE).await;
+    turn_on(&mut h).await;
+    h.upstream.silent.store(true, Ordering::Relaxed);
+    let (first_before, later_before) = (h.upstream.received().len(), h.later[0].received().len());
+
+    let started = std::time::Instant::now();
+    let answer = ask(sensor_port(&h), &lookup(0x5001, "quiet.example.com"))
+        .await
+        .expect("an answer");
+
+    assert!(
+        is_the_usual_answer(&answer),
+        "the second name server answered"
+    );
+    assert_eq!(parse_header(&answer).unwrap().id, 0x5001);
+    assert!(
+        started.elapsed() < BUDGET.mul_f32(0.6),
+        "the second name server was asked after the hedge delay, not after the budget"
+    );
+    assert_eq!(h.upstream.received().len(), first_before + 1);
+    assert_eq!(h.later[0].received().len(), later_before + 1);
+}
+
+#[tokio::test]
+async fn keeps_the_answer_of_a_slow_name_server_that_comes_after_the_next_was_asked() {
+    let mut h = harness_with(BackendMode::Service, 2, HEDGE).await;
+    turn_on(&mut h).await;
+    h.upstream.delay_ms.store(180, Ordering::Relaxed);
+    h.later[0].silent.store(true, Ordering::Relaxed);
+    let later_before = h.later[0].received().len();
+
+    let answer = ask(sensor_port(&h), &lookup(0x5002, "slow.example.com"))
+        .await
+        .expect("an answer");
+
+    assert!(is_the_usual_answer(&answer));
+    assert_eq!(
+        h.later[0].received().len(),
+        later_before + 1,
+        "it was asked as well"
+    );
+}
+
+#[tokio::test]
+async fn asks_the_next_name_server_at_once_when_the_first_says_server_failure() {
+    // The hedge delay is longer than the budget: only the failure can send it on.
+    let mut h = harness_with(BackendMode::Service, 2, Duration::from_secs(10)).await;
+    turn_on(&mut h).await;
+    h.upstream.failing.store(true, Ordering::Relaxed);
+
+    let answer = ask(sensor_port(&h), &lookup(0x5003, "failing.example.com"))
+        .await
+        .expect("an answer");
+
+    assert!(
+        is_the_usual_answer(&answer),
+        "the second name server answered"
+    );
+    assert_eq!(parse_header(&answer).unwrap().rcode, 0);
+}
+
+#[tokio::test]
+async fn tells_the_device_server_failure_when_every_name_server_fails() {
+    let mut h = harness_with(BackendMode::Service, 2, HEDGE).await;
+    turn_on(&mut h).await;
+    h.upstream.failing.store(true, Ordering::Relaxed);
+    h.later[0].failing.store(true, Ordering::Relaxed);
+
+    let started = std::time::Instant::now();
+    let answer = ask(sensor_port(&h), &lookup(0x5004, "failing.example.com"))
+        .await
+        .expect("an answer");
+
+    let header = parse_header(&answer).unwrap();
+    assert_eq!((header.id, header.rcode), (0x5004, 2));
+    assert!(
+        started.elapsed() < BUDGET.mul_f32(0.6),
+        "no need to wait for the budget when everybody has answered"
+    );
+}
+
+#[tokio::test]
+async fn gives_up_at_the_budget_when_every_name_server_stays_quiet() {
+    let mut h = harness_with(BackendMode::Service, 3, HEDGE).await;
+    turn_on(&mut h).await;
+    h.upstream.silent.store(true, Ordering::Relaxed);
+    for later in &h.later {
+        later.silent.store(true, Ordering::Relaxed);
+    }
+
+    let started = std::time::Instant::now();
+    let answer = ask(sensor_port(&h), &lookup(0x5005, "nobody.example.com"))
+        .await
+        .expect("an answer, not silence");
+
+    assert_eq!(parse_header(&answer).unwrap().rcode, 2);
+    let took = started.elapsed();
+    assert!(
+        took >= BUDGET.mul_f32(0.9),
+        "it tried until the budget: {took:?}"
+    );
+    assert!(took < BUDGET * 2, "and no longer: {took:?}");
+}
+
+#[tokio::test]
+async fn asks_each_name_server_once_over_tcp_within_the_budget() {
+    let mut h = harness_with(BackendMode::Service, 2, HEDGE).await;
+    turn_on(&mut h).await;
+    // A name server that takes the connection and never answers.
+    h.upstream.silent.store(true, Ordering::Relaxed);
+
+    let mut stream = TcpStream::connect(sensor_port(&h)).await.unwrap();
+    let query = lookup(0x5006, "tcp.example.com");
+    let mut frame = u16::try_from(query.len()).unwrap().to_be_bytes().to_vec();
+    frame.extend_from_slice(&query);
+    stream.write_all(&frame).await.unwrap();
+    let mut length = [0_u8; 2];
+    timeout(Duration::from_secs(3), stream.read_exact(&mut length))
+        .await
+        .expect("an answer in time")
+        .unwrap();
+    let mut answer = vec![0_u8; usize::from(u16::from_be_bytes(length))];
+    stream.read_exact(&mut answer).await.unwrap();
+
+    assert_eq!(parse_header(&answer).unwrap().id, 0x5006);
+    assert_eq!(parse_header(&answer).unwrap().rcode, 0);
 }
 
 #[tokio::test]
@@ -693,7 +874,7 @@ async fn needs_the_service_even_when_the_setting_was_saved_before() {
     let upstream = Upstream::start().await;
     let mut app = App::new(
         ADDR.parse().unwrap(),
-        config(BackendMode::InProcess, &upstream),
+        config(BackendMode::InProcess, &[&upstream], HEDGE),
         Arc::clone(&source) as _,
         store,
         CancellationToken::new(),

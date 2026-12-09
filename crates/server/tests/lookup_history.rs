@@ -87,9 +87,8 @@ async fn harness() -> Harness {
     config.mode = BackendMode::Service;
     config.time_zone = TimeZone::UTC.into();
     // Nothing listens there, so the self-test is answered with a failure at once.
-    config.dns_upstream_host = Some(Ipv4Addr::LOCALHOST);
-    config.dns_upstream_port = 9;
-    config.dns_upstream_timeout = Duration::from_millis(100);
+    config.dns_upstream_addresses = vec![SocketAddr::from((Ipv4Addr::LOCALHOST, 9))];
+    config.dns_lookup_budget = Duration::from_millis(100);
     config.clock = Clock::from_fn(move || {
         Timestamp::from_millisecond(clock_ms.load(Ordering::SeqCst)).unwrap()
     });

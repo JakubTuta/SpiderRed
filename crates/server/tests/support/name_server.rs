@@ -197,9 +197,8 @@ pub async fn harness() -> Harness {
     let mut config = ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap());
     config.mode = BackendMode::Service;
     config.time_zone = TimeZone::UTC.into();
-    config.dns_upstream_host = Some(Ipv4Addr::LOCALHOST);
-    config.dns_upstream_port = upstream.port;
-    config.dns_upstream_timeout = Duration::from_millis(300);
+    config.dns_upstream_addresses = vec![SocketAddr::from((Ipv4Addr::LOCALHOST, upstream.port))];
+    config.dns_lookup_budget = Duration::from_millis(300);
     let clock_ms = Arc::clone(&now_ms);
     config.clock = Clock::from_fn(move || {
         Timestamp::from_millisecond(clock_ms.load(Ordering::SeqCst)).unwrap()
