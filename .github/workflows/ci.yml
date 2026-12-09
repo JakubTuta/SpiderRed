@@ -41,6 +41,18 @@ jobs:
       - run: cargo test --workspace --locked
       - run: bun scripts/check-types.ts
 
+  # CLAUDE.md promises that core, store and server build and test on any OS. Only this job checks it.
+  portable:
+    name: Portable crates (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, toolchain pinned below
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo test -p spiderred-core -p spiderred-store -p spiderred-server --locked
+
   web:
     name: Web (lint, types, tests, build)
     runs-on: windows-latest
