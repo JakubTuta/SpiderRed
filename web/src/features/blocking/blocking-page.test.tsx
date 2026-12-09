@@ -38,7 +38,7 @@ describe('BlockingPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Blocking' })).toBeInTheDocument()
     expect(
-      await screen.findByText('Blocking is on. No program is blocked right now.'),
+      await screen.findByText('Blocking is on. Nothing is blocked right now.'),
     ).toBeInTheDocument()
     expect(await screen.findByText(/No program is blocked\. To block one/)).toBeInTheDocument()
     expect(await screen.findByText('Nothing has changed yet')).toBeInTheDocument()
@@ -53,6 +53,20 @@ describe('BlockingPage', () => {
     expect(within(list).getByText('Until you remove it')).toBeInTheDocument()
     expect(within(list).getByText('Blocking now')).toBeInTheDocument()
     expect(screen.getByText('Blocking is on. 1 program blocked right now.')).toBeInTheDocument()
+  })
+
+  it('counts website rules and block lists that are blocking, not only programs and devices', async () => {
+    fake.rules.rules = [
+      aRule({ id: 6, subject: { kind: 'websites', names: ['ads.example.com'], deviceId: null } }),
+    ]
+    fake.lists = fake.lists.map((list) =>
+      list.id === 'stevenblack' ? { ...list, enabled: true, state: 'ready' } : list,
+    )
+    renderWithProviders(<BlockingPage />)
+
+    expect(
+      await screen.findByText('Blocking is on. 1 website rule and 1 block list blocked right now.'),
+    ).toBeInTheDocument()
   })
 
   it('lists a blocked device by the name of the device, and counts it', async () => {
@@ -172,6 +186,17 @@ describe('BlockingPage', () => {
       ),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Pause/ })).not.toBeInTheDocument()
+  })
+
+  it('does not offer Undo while the background helper is not running', async () => {
+    fake.blocking = { ...fake.blocking, state: 'needsService', canChange: true }
+    fake.rules.changes = [
+      { id: 1, at: '2026-12-03T10:00:00Z', text: 'Blocked chrome.', canUndo: true },
+    ]
+    renderWithProviders(<BlockingPage />)
+
+    expect(await screen.findByText('Blocked chrome.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
   })
 
   it('says why it started paused after crashes', async () => {

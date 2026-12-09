@@ -76,7 +76,7 @@ describe('the app', () => {
 
   it('shows a rule that was made somewhere else when the server announces it', async () => {
     await renderApp('/blocking')
-    await screen.findByText('Blocking is on. No program is blocked right now.')
+    await screen.findByText('Blocking is on. Nothing is blocked right now.')
     await waitFor(() => {
       expect(eventStream.controllers).toHaveLength(1)
     })

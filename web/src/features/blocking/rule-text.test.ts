@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import type { Rule } from '@/api/generated/Rule'
 
 import {
+  blockingOnSentence,
   clockToMinutes,
   daysText,
+  deviceRuleBadge,
   endOfDayMinute,
   hitsText,
   minutesToClock,
@@ -187,5 +189,86 @@ describe('pauseText', () => {
     expect(pauseText({ ...base, pausedUntil: null, pauseReason: 'crashes' })).toContain(
       'stopped without warning twice',
     )
+  })
+})
+
+describe('deviceRuleBadge', () => {
+  const device = { kind: 'device', deviceId: 3 } as const
+
+  it('says the internet is blocked only while the rule really cuts the device off', () => {
+    expect(deviceRuleBadge(aRule({ subject: device }), { state: 'on' })).toEqual({
+      text: 'Internet blocked',
+      solid: true,
+    })
+  })
+
+  it('does not say blocked for a rule that is switched off, paused or out of its time', () => {
+    const off = deviceRuleBadge(aRule({ subject: device, enabled: false }), { state: 'on' })
+    const paused = deviceRuleBadge(aRule({ subject: device }), { state: 'paused' })
+    const later = deviceRuleBadge(aRule({ subject: device, inEffect: false }), { state: 'on' })
+
+    expect(off).toEqual({ text: 'Block rule is off', solid: false })
+    expect(paused).toEqual({ text: 'Block is paused', solid: false })
+    expect(later).toEqual({ text: 'Block waits for its time', solid: false })
+  })
+
+  it('says watched for a rule that only watches', () => {
+    const watched = aRule({ subject: device, mode: 'watchOnly' })
+
+    expect(deviceRuleBadge(watched, { state: 'on' })).toEqual({
+      text: 'Internet watched',
+      solid: false,
+    })
+  })
+})
+
+describe('blockingOnSentence', () => {
+  const none = { blockedPrograms: 0, blockedDevices: 0 }
+  const websites = aRule({
+    subject: { kind: 'websites', names: ['ads.example.com'], deviceId: null },
+  })
+
+  it('says nothing is blocked when nothing is', () => {
+    expect(blockingOnSentence(none, [], [])).toBe('Blocking is on. Nothing is blocked right now.')
+  })
+
+  it('counts programs, devices, website rules and block lists', () => {
+    const sentence = blockingOnSentence(
+      { blockedPrograms: 1, blockedDevices: 2 },
+      [websites, websites],
+      [{ enabled: true, watchOnly: false, state: 'ready' as const }],
+    )
+
+    expect(sentence).toBe(
+      'Blocking is on. 1 program, 2 devices, 2 website rules and 1 block list blocked right now.',
+    )
+  })
+
+  it('does not count what is off, only watching or out of its time', () => {
+    const sentence = blockingOnSentence(
+      none,
+      [
+        { ...websites, enabled: false },
+        { ...websites, inEffect: false },
+        { ...websites, mode: 'watchOnly' },
+      ],
+      [
+        { enabled: false, watchOnly: false, state: 'ready' as const },
+        { enabled: true, watchOnly: true, state: 'ready' as const },
+        { enabled: true, watchOnly: false, state: 'waitingForDownload' as const },
+      ],
+    )
+
+    expect(sentence).toBe('Blocking is on. Nothing is blocked right now.')
+  })
+
+  it('joins two kinds with and', () => {
+    const sentence = blockingOnSentence(
+      none,
+      [websites],
+      [{ enabled: true, watchOnly: false, state: 'ready' as const }],
+    )
+
+    expect(sentence).toBe('Blocking is on. 1 website rule and 1 block list blocked right now.')
   })
 })

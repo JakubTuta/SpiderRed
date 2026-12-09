@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
+import type { BlockList } from '@/api/generated/BlockList'
 import type { Change } from '@/api/generated/Change'
 import type { PauseChoice } from '@/api/generated/PauseChoice'
 import type { Rule } from '@/api/generated/Rule'
@@ -11,13 +12,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { useDevices } from '@/features/devices/use-devices'
 import { useLookupSensor } from '@/features/lookups/use-lookups'
-import { plural, timeAgo } from '@/lib/format'
+import { timeAgo } from '@/lib/format'
 
 import { doesNotAskThisPc } from './block-device-dialog'
 import { BlockListsCard } from './block-lists-card'
 import { BlockWebsitesDialog } from './block-websites-dialog'
 import { ReadOnlyNote } from './read-only-note'
 import {
+  blockingOnSentence,
   hitsText,
   pauseText,
   ruleStateText,
@@ -25,6 +27,7 @@ import {
   timingText,
   websitesText,
 } from './rule-text'
+import { useBlockLists } from './use-block-lists'
 import {
   useBlocking,
   useChanges,
@@ -40,6 +43,7 @@ import {
 export function BlockingPage() {
   const status = useBlocking()
   const rules = useRules()
+  const lists = useBlockLists()
 
   return (
     <section aria-labelledby="blocking-heading" className="space-y-4">
@@ -57,7 +61,7 @@ export function BlockingPage() {
       <Query result={status}>
         {(current) => (
           <>
-            <StatusCard status={current} />
+            <StatusCard status={current} rules={rules.data ?? []} lists={lists.data ?? []} />
             <Query result={rules}>
               {(all) => (
                 <>
@@ -94,7 +98,7 @@ export function BlockingPage() {
   )
 }
 
-function stateSentence(status: BlockingStatus): string {
+function stateSentence(status: BlockingStatus, rules: Rule[], lists: BlockList[]): string {
   switch (status.state) {
     case 'needsService':
       return "Blocking needs SpiderRed's background helper. It is not running right now."
@@ -102,14 +106,8 @@ function stateSentence(status: BlockingStatus): string {
       return pauseText(status)
     case 'notWorking':
       return 'Blocking is not working. Windows did not accept the blocks. SpiderRed tries again every minute, and nothing stays blocked by accident.'
-    case 'on': {
-      const blocked: string[] = []
-      if (status.blockedPrograms > 0) blocked.push(plural(status.blockedPrograms, 'program'))
-      if (status.blockedDevices > 0) blocked.push(plural(status.blockedDevices, 'device'))
-      return blocked.length === 0
-        ? 'Blocking is on. No program is blocked right now.'
-        : `Blocking is on. ${blocked.join(' and ')} blocked right now.`
-    }
+    case 'on':
+      return blockingOnSentence(status, rules, lists)
   }
 }
 
@@ -119,7 +117,15 @@ const PAUSES: { choice: PauseChoice; label: string }[] = [
   { choice: 'untilResumed', label: 'Pause until I switch it on' },
 ]
 
-function StatusCard({ status }: { status: BlockingStatus }) {
+function StatusCard({
+  status,
+  rules,
+  lists,
+}: {
+  status: BlockingStatus
+  rules: Rule[]
+  lists: BlockList[]
+}) {
   const pause = usePauseBlocking()
   const canChange = status.canChange && status.state !== 'needsService'
 
@@ -130,7 +136,7 @@ function StatusCard({ status }: { status: BlockingStatus }) {
       </CardHeader>
       <CardContent className="space-y-3">
         <p role="status" className="text-sm font-medium">
-          {stateSentence(status)}
+          {stateSentence(status, rules, lists)}
         </p>
         {status.state === 'needsService' ? null : (
           <div className="flex flex-wrap gap-2">
@@ -313,7 +319,10 @@ function ChangesCard({ status }: { status: BlockingStatus }) {
               <ul aria-label="Recent changes" className="divide-y">
                 {items.map((change) => (
                   <li key={change.id}>
-                    <ChangeRow change={change} canChange={status.canChange} />
+                    <ChangeRow
+                      change={change}
+                      canChange={status.canChange && status.state !== 'needsService'}
+                    />
                   </li>
                 ))}
               </ul>

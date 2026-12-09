@@ -24,6 +24,28 @@ describe('ActivityList', () => {
     expect(screen.queryByRole('button', { name: 'Block vivaldi' })).not.toBeInTheDocument()
   })
 
+  it('says Paused, not Blocking now, for a rule while blocking is paused', async () => {
+    fake.rules.rules = [
+      {
+        id: 1,
+        subject: { kind: 'program', program: 'vivaldi' },
+        action: 'block',
+        mode: 'enforce',
+        timing: { kind: 'always' },
+        enabled: true,
+        inEffect: true,
+        createdAt: '2026-12-03T10:00:00Z',
+        blockedLookups: 0,
+        wouldBlockLookups: 0,
+      },
+    ]
+    fake.blocking = { ...fake.blocking, state: 'paused', pauseReason: 'user' }
+    renderWithProviders(<ActivityList />)
+
+    expect(await screen.findByText('Paused')).toBeInTheDocument()
+    expect(screen.queryByText('Blocking now')).not.toBeInTheDocument()
+  })
+
   it('does not offer to block traffic that has no program name', async () => {
     fake.connections = sampleConnections.map((connection) => ({
       ...connection,

@@ -1,3 +1,4 @@
+import type { BlockList } from '@/api/generated/BlockList'
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { Rule } from '@/api/generated/Rule'
 import type { RuleTiming } from '@/api/generated/RuleTiming'
@@ -86,6 +87,59 @@ export function ruleStateText(
   if (rule.action === 'allow') return 'Letting it through'
   if (rule.mode === 'watchOnly') return 'Only watching'
   return 'Blocking now'
+}
+
+/**
+ * The badge on a device card that has a rule: what the rule does to the device now. `solid` is
+ * true only while the device really is cut off.
+ */
+export function deviceRuleBadge(
+  rule: Rule,
+  status: Pick<BlockingStatus, 'state'> | undefined,
+): { text: string; solid: boolean } {
+  if (!rule.enabled) return { text: 'Block rule is off', solid: false }
+  if (status?.state === 'paused') return { text: 'Block is paused', solid: false }
+  if (!rule.inEffect) return { text: 'Block waits for its time', solid: false }
+  if (rule.mode === 'watchOnly') return { text: 'Internet watched', solid: false }
+  return { text: 'Internet blocked', solid: true }
+}
+
+/** Whether a rule stops something right now: on, in its time, and not only watching. */
+function blocksNow(rule: Rule): boolean {
+  return rule.enabled && rule.inEffect && rule.action === 'block' && rule.mode === 'enforce'
+}
+
+/** Whether a rule stops something right now, which a pause of all blocking also ends. */
+export function ruleIsBlocking(
+  rule: Rule,
+  status: Pick<BlockingStatus, 'state'> | undefined,
+): boolean {
+  return status?.state !== 'paused' && blocksNow(rule)
+}
+
+/** The sentence of the Blocking page when blocking is on: everything that is stopped now. */
+export function blockingOnSentence(
+  status: Pick<BlockingStatus, 'blockedPrograms' | 'blockedDevices'>,
+  rules: Rule[],
+  lists: Pick<BlockList, 'enabled' | 'watchOnly' | 'state'>[],
+): string {
+  const websites = rules.filter((rule) => rule.subject.kind === 'websites' && blocksNow(rule))
+  // A list that has not been downloaded yet blocks nothing.
+  const listsOn = lists.filter(
+    (list) => list.enabled && !list.watchOnly && list.state !== 'waitingForDownload',
+  )
+  const parts = [
+    { count: status.blockedPrograms, noun: 'program' },
+    { count: status.blockedDevices, noun: 'device' },
+    { count: websites.length, noun: 'website rule' },
+    { count: listsOn.length, noun: 'block list' },
+  ]
+    .filter((part) => part.count > 0)
+    .map((part) => plural(part.count, part.noun))
+  if (parts.length === 0) return 'Blocking is on. Nothing is blocked right now.'
+  const last = parts.pop() ?? ''
+  const text = parts.length === 0 ? last : `${parts.join(', ')} and ${last}`
+  return `Blocking is on. ${text} blocked right now.`
 }
 
 /** The websites of a rule, and for whom: "ads.example.com, for every device at home". */

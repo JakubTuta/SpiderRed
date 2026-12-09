@@ -1,4 +1,5 @@
 import type { Device } from '@/api/generated/Device'
+import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { Rule } from '@/api/generated/Rule'
 import { GlossaryTip } from '@/components/layout/glossary-tip'
 import { HelpTip } from '@/components/layout/help-tip'
@@ -6,7 +7,8 @@ import { EmptyState, ErrorState, LoadingRows } from '@/components/layout/state-v
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { BlockDeviceDialog } from '@/features/blocking/block-device-dialog'
-import { useRules } from '@/features/blocking/use-blocking'
+import { deviceRuleBadge } from '@/features/blocking/rule-text'
+import { useBlocking, useRules } from '@/features/blocking/use-blocking'
 import { timeAgo } from '@/lib/format'
 
 import { kindIcons, kindLabels } from './device-kind'
@@ -19,6 +21,7 @@ import { useDevices } from './use-devices'
 export function DeviceList() {
   const devices = useDevices()
   const rules = useRules()
+  const blocking = useBlocking()
   const blocked = new Map(
     (rules.data ?? []).flatMap((rule) =>
       rule.subject.kind === 'device' ? [[rule.subject.deviceId, rule] as const] : [],
@@ -50,7 +53,11 @@ export function DeviceList() {
         <ul className="space-y-3">
           {devices.data.map((device) => (
             <li key={device.id}>
-              <DeviceCard device={device} rule={blocked.get(device.id) ?? null} />
+              <DeviceCard
+                device={device}
+                rule={blocked.get(device.id) ?? null}
+                blocking={blocking.data}
+              />
             </li>
           ))}
         </ul>
@@ -59,7 +66,16 @@ export function DeviceList() {
   )
 }
 
-function DeviceCard({ device, rule }: { device: Device; rule: Rule | null }) {
+function DeviceCard({
+  device,
+  rule,
+  blocking,
+}: {
+  device: Device
+  rule: Rule | null
+  blocking: BlockingStatus | undefined
+}) {
+  const badge = rule === null ? null : deviceRuleBadge(rule, blocking)
   return (
     <Card>
       <CardContent className="flex flex-wrap items-start justify-between gap-3">
@@ -77,10 +93,8 @@ function DeviceCard({ device, rule }: { device: Device; rule: Rule | null }) {
             ) : null}
             {device.isRouter ? <Badge variant="secondary">Router</Badge> : null}
             {device.isThisPc ? <Badge variant="secondary">This PC</Badge> : null}
-            {rule === null ? null : (
-              <Badge variant={rule.mode === 'enforce' ? 'default' : 'secondary'}>
-                {rule.mode === 'enforce' ? 'Internet blocked' : 'Internet watched'}
-              </Badge>
+            {badge === null ? null : (
+              <Badge variant={badge.solid ? 'default' : 'secondary'}>{badge.text}</Badge>
             )}
             {device.usesPrivateAddress ? (
               <Badge variant="outline">

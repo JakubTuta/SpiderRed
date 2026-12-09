@@ -1,6 +1,7 @@
 import { useId } from 'react'
 
 import type { ProgramTraffic } from '@/api/generated/ProgramTraffic'
+import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { Rule } from '@/api/generated/Rule'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/layout/state-views'
 import { Badge } from '@/components/ui/badge'
@@ -8,8 +9,8 @@ import { Card, CardContent } from '@/components/ui/card'
 import { AboutPopover } from '@/features/directory/about-popover'
 import { BlockProgramDialog } from '@/features/blocking/block-program-dialog'
 import { isBlockable } from '@/features/blocking/blockable'
-import { ruleStateText } from '@/features/blocking/rule-text'
-import { useRules } from '@/features/blocking/use-blocking'
+import { ruleIsBlocking, ruleStateText } from '@/features/blocking/rule-text'
+import { useBlocking, useRules } from '@/features/blocking/use-blocking'
 import { displayTitle, showsOriginalName } from '@/features/directory/about-text'
 import { formatRate, plural } from '@/lib/format'
 
@@ -22,6 +23,7 @@ export function ActivityList() {
   const connections = useConnections()
   const traffic = useTraffic()
   const rules = useRules()
+  const blocking = useBlocking()
   const speedsKnown = traffic.isSuccess && traffic.data.available
   const speeds = new Map(traffic.data?.items.map((item) => [item.program, item]))
   // The rules of programs, by the name the Activity page shows.
@@ -75,6 +77,7 @@ export function ActivityList() {
                 speed={speeds.get(activity.program)}
                 speedsKnown={speedsKnown}
                 rule={ruleOf.get(activity.program.toLowerCase())}
+                blocking={blocking.data}
               />
             </li>
           ))}
@@ -89,11 +92,13 @@ function ProgramCard({
   speed,
   speedsKnown,
   rule,
+  blocking,
 }: {
   activity: ProgramActivity
   speed: ProgramTraffic | undefined
   speedsKnown: boolean
   rule: Rule | undefined
+  blocking: BlockingStatus | undefined
 }) {
   const peersId = useId()
   const title = displayTitle(activity.program, activity.about)
@@ -115,8 +120,8 @@ function ProgramCard({
               {plural(activity.connectionCount, 'connection')}
             </span>
             {rule ? (
-              <Badge variant={rule.enabled && rule.mode === 'enforce' ? 'default' : 'secondary'}>
-                {ruleStateText(rule, undefined)}
+              <Badge variant={ruleIsBlocking(rule, blocking) ? 'default' : 'secondary'}>
+                {ruleStateText(rule, blocking)}
               </Badge>
             ) : isBlockable(activity.program) ? (
               <BlockProgramDialog program={activity.program} title={title} />

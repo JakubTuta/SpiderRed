@@ -326,4 +326,53 @@ describe('DeviceList', () => {
       within(unnamed).queryByRole('button', { name: /Block internet/ }),
     ).not.toBeInTheDocument()
   })
+
+  it('does not say blocked for a rule that is switched off or paused', async () => {
+    fake.rules.rules = [
+      {
+        id: 1,
+        subject: { kind: 'device', deviceId: 3 },
+        action: 'block',
+        mode: 'enforce',
+        timing: { kind: 'always' },
+        enabled: false,
+        inEffect: true,
+        createdAt: '2026-12-03T10:00:00Z',
+        blockedLookups: 0,
+        wouldBlockLookups: 0,
+      },
+    ]
+    renderWithProviders(<DeviceList />)
+
+    const unnamed = (await screen.findByRole('heading', { name: 'Unnamed device' })).closest(
+      'li',
+    ) as HTMLElement
+    expect(await within(unnamed).findByText('Block rule is off')).toBeInTheDocument()
+    expect(within(unnamed).queryByText('Internet blocked')).not.toBeInTheDocument()
+  })
+
+  it('says the block is paused while blocking is paused', async () => {
+    fake.rules.rules = [
+      {
+        id: 1,
+        subject: { kind: 'device', deviceId: 3 },
+        action: 'block',
+        mode: 'enforce',
+        timing: { kind: 'always' },
+        enabled: true,
+        inEffect: true,
+        createdAt: '2026-12-03T10:00:00Z',
+        blockedLookups: 0,
+        wouldBlockLookups: 0,
+      },
+    ]
+    fake.blocking = { ...fake.blocking, state: 'paused', pauseReason: 'user' }
+    renderWithProviders(<DeviceList />)
+
+    const unnamed = (await screen.findByRole('heading', { name: 'Unnamed device' })).closest(
+      'li',
+    ) as HTMLElement
+    expect(await within(unnamed).findByText('Block is paused')).toBeInTheDocument()
+    expect(within(unnamed).queryByText('Internet blocked')).not.toBeInTheDocument()
+  })
 })
