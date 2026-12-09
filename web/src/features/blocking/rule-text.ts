@@ -119,10 +119,11 @@ export function ruleIsBlocking(
 
 /** The sentence of the Blocking page when blocking is on: everything that is stopped now. */
 export function blockingOnSentence(
-  status: Pick<BlockingStatus, 'blockedPrograms' | 'blockedDevices'>,
+  status: Pick<BlockingStatus, 'blockedPrograms' | 'blockedDevices' | 'nameRulesWaiting'>,
   rules: Rule[],
   lists: Pick<BlockList, 'enabled' | 'watchOnly' | 'state'>[],
 ): string {
+  const waiting = status.nameRulesWaiting
   const websites = rules.filter((rule) => rule.subject.kind === 'websites' && blocksNow(rule))
   // A list that has not been downloaded yet blocks nothing.
   const listsOn = lists.filter(
@@ -130,17 +131,21 @@ export function blockingOnSentence(
   )
   const parts = [
     { count: status.blockedPrograms, noun: 'program' },
-    { count: status.blockedDevices, noun: 'device' },
-    { count: websites.length, noun: 'website rule' },
-    { count: listsOn.length, noun: 'block list' },
+    // Devices, websites and lists work through the home name server: while it is off they stop nothing.
+    { count: waiting ? 0 : status.blockedDevices, noun: 'device' },
+    { count: waiting ? 0 : websites.length, noun: 'website rule' },
+    { count: waiting ? 0 : listsOn.length, noun: 'block list' },
   ]
     .filter((part) => part.count > 0)
     .map((part) => plural(part.count, part.noun))
-  if (parts.length === 0) return 'Blocking is on. Nothing is blocked right now.'
   const last = parts.pop() ?? ''
   const text = parts.length === 0 ? last : `${parts.join(', ')} and ${last}`
-  return `Blocking is on. ${text} blocked right now.`
+  const now = last === '' ? 'Nothing is blocked right now.' : `${text} blocked right now.`
+  return waiting ? `Blocking is on. ${now} ${NAME_RULES_WAIT}` : `Blocking is on. ${now}`
 }
+
+const NAME_RULES_WAIT =
+  'Your device, website and block list rules wait for the home name server, which is off. Switch it on in Settings, under Home name server.'
 
 /** The websites of a rule, and for whom: "ads.example.com, for every device at home". */
 export function websitesText(rule: Rule, deviceName: string | null): string {

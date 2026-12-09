@@ -173,6 +173,7 @@ describe('pauseText', () => {
     canChange: true,
     blockedPrograms: 0,
     blockedDevices: 0,
+    nameRulesWaiting: false,
     lastChangeId: null,
   } as const
 
@@ -223,7 +224,7 @@ describe('deviceRuleBadge', () => {
 })
 
 describe('blockingOnSentence', () => {
-  const none = { blockedPrograms: 0, blockedDevices: 0 }
+  const none = { blockedPrograms: 0, blockedDevices: 0, nameRulesWaiting: false }
   const websites = aRule({
     subject: { kind: 'websites', names: ['ads.example.com'], deviceId: null },
   })
@@ -234,7 +235,7 @@ describe('blockingOnSentence', () => {
 
   it('counts programs, devices, website rules and block lists', () => {
     const sentence = blockingOnSentence(
-      { blockedPrograms: 1, blockedDevices: 2 },
+      { blockedPrograms: 1, blockedDevices: 2, nameRulesWaiting: false },
       [websites, websites],
       [{ enabled: true, watchOnly: false, state: 'ready' as const }],
     )
@@ -270,5 +271,22 @@ describe('blockingOnSentence', () => {
     )
 
     expect(sentence).toBe('Blocking is on. 1 website rule and 1 block list blocked right now.')
+  })
+  it('says that name rules wait while the home name server is off, and counts only programs', () => {
+    const sentence = blockingOnSentence(
+      { blockedPrograms: 1, blockedDevices: 2, nameRulesWaiting: true },
+      [websites],
+      [{ enabled: true, watchOnly: false, state: 'ready' as const }],
+    )
+
+    expect(sentence).toBe(
+      'Blocking is on. 1 program blocked right now. Your device, website and block list rules wait for the home name server, which is off. Switch it on in Settings, under Home name server.',
+    )
+  })
+
+  it('says only that rules wait when no program is blocked', () => {
+    const sentence = blockingOnSentence({ ...none, nameRulesWaiting: true }, [websites], [])
+
+    expect(sentence).toContain('Nothing is blocked right now. Your device, website')
   })
 })

@@ -69,6 +69,18 @@ describe('BlockingPage', () => {
     ).toBeInTheDocument()
   })
 
+  it('says that website rules wait while the home name server is off', async () => {
+    fake.rules.rules = [
+      aRule({ id: 6, subject: { kind: 'websites', names: ['ads.example.com'], deviceId: null } }),
+    ]
+    fake.blocking = { ...fake.blocking, nameRulesWaiting: true }
+    renderWithProviders(<BlockingPage />)
+
+    expect(
+      await screen.findByText(/Nothing is blocked right now\. Your device, website and block list/),
+    ).toBeInTheDocument()
+  })
+
   it('lists a blocked device by the name of the device, and counts it', async () => {
     fake.rules.rules = [aRule({ id: 5, subject: { kind: 'device', deviceId: 3 } })]
     fake.blocking = { ...fake.blocking, blockedDevices: 1 }

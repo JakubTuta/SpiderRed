@@ -7,9 +7,9 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use jiff::Timestamp;
 use spiderred_core::api::{
-    BackendMode, BlockingState, BlockingStatus, ChangeList, CreateRuleRequest, PauseChoice,
-    PauseReason, Rule, RuleList, RuleMode, RulePreview, RulePreviewQuery, RuleSubject,
-    UpdateBlockingRequest, UpdateRuleRequest,
+    BackendMode, BlockingState, BlockingStatus, ChangeList, CreateRuleRequest, DnsSensorState,
+    PauseChoice, PauseReason, Rule, RuleAction, RuleList, RuleMode, RulePreview, RulePreviewQuery,
+    RuleSubject, UpdateBlockingRequest, UpdateRuleRequest,
 };
 use spiderred_core::control::rules::{self, RuleError};
 use spiderred_core::control::{changes, timing};
@@ -92,11 +92,12 @@ pub(crate) async fn build_status(
     caller: &Caller,
 ) -> Result<BlockingStatus, ApiError> {
     let now = state.clock.now();
-    let (pause, last_change_id, rules) = with_store(&state.store, move |store| {
+    let (pause, last_change_id, rules, lists) = with_store(&state.store, move |store| {
         Ok((
             store.pause_state()?,
             store.newest_undoable_change()?,
             store.list_rules()?,
+            store.block_lists()?,
         ))
     })
     .await?;
@@ -109,6 +110,15 @@ pub(crate) async fn build_status(
                 && timing::is_active(&rule.timing, now, &state.time_zone.get())
         })
         .count();
+    let uses_names = rules.iter().any(|rule| {
+        matches!(
+            rule.subject,
+            RuleSubject::Device { .. } | RuleSubject::Websites { .. }
+        ) && rule.action == RuleAction::Block
+            && rule.mode == RuleMode::Enforce
+            && rule.enabled
+            && timing::is_active(&rule.timing, now, &state.time_zone.get())
+    }) || lists.iter().any(|list| list.enabled && !list.watch_only);
     let pause = effective_pause(pause, now);
     let health = *state.blocking.health.borrow();
     let blocking_state = if state.mode != BackendMode::Service {
@@ -135,6 +145,13 @@ pub(crate) async fn build_status(
         } else {
             u32::try_from(blocked_devices).unwrap_or(u32::MAX)
         },
+        name_rules_waiting: uses_names
+            && pause.is_none()
+            && state.mode == BackendMode::Service
+            && !matches!(
+                state.dns_status.borrow().state,
+                DnsSensorState::Running | DnsSensorState::Starting
+            ),
         last_change_id,
     })
 }

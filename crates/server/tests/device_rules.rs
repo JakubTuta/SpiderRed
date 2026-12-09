@@ -486,3 +486,58 @@ async fn lets_anybody_combine_devices_that_have_no_rules() {
     assert_eq!(status, StatusCode::OK, "{merged}");
     assert!(change_texts(&h).await.is_empty());
 }
+
+async fn switch_name_server(h: &mut Harness, on: bool) {
+    let (status, _) = send_json(
+        &h.router,
+        "PATCH",
+        "/api/v1/settings",
+        &json!({ "dnsSensor": on }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    h.app.dns_sensor_now().await;
+    h.settle().await;
+}
+
+#[tokio::test]
+async fn says_that_name_rules_wait_while_the_home_name_server_is_off() {
+    let mut h = harness().await;
+    let (_, status) = get_json(&h.router, "/api/v1/blocking").await;
+    assert_eq!(status["nameRulesWaiting"], false, "no rule yet");
+
+    block_phone(&mut h, "enforce").await;
+    let (_, status) = get_json(&h.router, "/api/v1/blocking").await;
+    assert_eq!(status["nameRulesWaiting"], false, "the name server is on");
+
+    switch_name_server(&mut h, false).await;
+    let (_, status) = get_json(&h.router, "/api/v1/blocking").await;
+    assert_eq!(status["state"], "on");
+    assert_eq!(status["nameRulesWaiting"], true, "nothing stops the phone");
+
+    send_json(
+        &h.router,
+        "PATCH",
+        "/api/v1/blocking",
+        &json!({ "pause": "oneHour" }),
+    )
+    .await;
+    let (_, status) = get_json(&h.router, "/api/v1/blocking").await;
+    assert_eq!(
+        status["nameRulesWaiting"], false,
+        "a pause is the reason now"
+    );
+}
+
+#[tokio::test]
+async fn does_not_say_a_watched_rule_waits_for_the_home_name_server() {
+    let mut h = harness().await;
+    switch_name_server(&mut h, false).await;
+    block_phone(&mut h, "watchOnly").await;
+
+    let (_, status) = get_json(&h.router, "/api/v1/blocking").await;
+    assert_eq!(
+        status["nameRulesWaiting"], false,
+        "it blocks nothing anyway"
+    );
+}

@@ -1381,6 +1381,9 @@ pub struct BlockingStatus {
     pub blocked_programs: u32,
     /// How many devices are blocked right now, through the home name server.
     pub blocked_devices: u32,
+    /// Rules about websites or devices, or block lists, are switched on, but the home name server
+    /// does not run, so they stop nothing yet.
+    pub name_rules_waiting: bool,
     /// The id of the newest change that can be undone, if there is one.
     pub last_change_id: Option<i64>,
 }

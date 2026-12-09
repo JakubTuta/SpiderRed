@@ -306,6 +306,7 @@ export function initialBlocking(): BlockingStatus {
     pauseReason: null,
     blockedPrograms: 0,
     blockedDevices: 0,
+    nameRulesWaiting: false,
     lastChangeId: null,
   }
 }

@@ -32,6 +32,11 @@ blockedPrograms: number,
  */
 blockedDevices: number, 
 /**
+ * Rules about websites or devices, or block lists, are switched on, but the home name server
+ * does not run, so they stop nothing yet.
+ */
+nameRulesWaiting: boolean, 
+/**
  * The id of the newest change that can be undone, if there is one.
  */
 lastChangeId: number | null, };
