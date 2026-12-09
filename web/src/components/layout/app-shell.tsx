@@ -16,7 +16,7 @@ const LINKS = [
 ] as const
 
 /** Page frame: title, main navigation and the content area. */
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ children, live = true }: { children: ReactNode; live?: boolean }) {
   const settings = useSettings()
   // The name lookups page only means something while the home name server is on (ADR-027).
   const links = LINKS.filter(
@@ -47,6 +47,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             </ul>
           </nav>
         </header>
+        {live ? null : (
+          <p
+            role="status"
+            className="mb-4 rounded-md border bg-muted px-3 py-2 text-sm text-muted-foreground"
+          >
+            Live updates paused. Reconnecting…
+          </p>
+        )}
         <main className="flex-1">{children}</main>
       </div>
     </TooltipProvider>

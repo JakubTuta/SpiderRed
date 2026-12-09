@@ -148,6 +148,49 @@ describe('connectEvents', () => {
     expect(eventStream.authorizations).toHaveLength(2)
   })
 
+  it('gives up on a stream that goes silent and asks for a new one', async () => {
+    const client = new QueryClient()
+    running.push(connectEvents(client, { ...QUICK, silenceMs: 60 }))
+
+    await waitFor(() => {
+      expect(eventStream.authorizations).toHaveLength(2)
+    })
+  })
+
+  it('keeps a stream that sends nothing but keep-alive lines', async () => {
+    const client = new QueryClient()
+    running.push(connectEvents(client, { ...QUICK, silenceMs: 80 }))
+    await waitFor(() => {
+      expect(eventStream.controllers).toHaveLength(1)
+    })
+
+    for (let beat = 0; beat < 10; beat++) {
+      eventStream.controllers[0]?.enqueue(new TextEncoder().encode(': keep-alive\n\n'))
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+
+    expect(eventStream.authorizations).toHaveLength(1)
+  })
+
+  it('tells when the stream is down and when it is back', async () => {
+    const client = new QueryClient()
+    const states: boolean[] = []
+    running.push(
+      connectEvents(client, QUICK, (connected) => {
+        states.push(connected)
+      }),
+    )
+    await waitFor(() => {
+      expect(states).toEqual([true])
+    })
+
+    endEventStreams()
+
+    await waitFor(() => {
+      expect(states).toEqual([true, false, true])
+    })
+  })
+
   it('closes the stream when stopped', async () => {
     const { stop } = await setup()
     stop()

@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 
 import { apiFetch } from './connection'
 import { queryKeys } from './query-keys'
@@ -23,13 +23,19 @@ const EVENT_KEYS = {
   'router.changed': [queryKeys.router],
 } as const
 
-/** How long to wait before asking for the stream again, doubling up to the longest. */
-export interface ReconnectDelay {
+/** When the stream is asked for again, and when it is given up on. */
+export interface StreamTiming {
+  /** The first pause before asking again. It doubles up to `longestMs`. */
   shortestMs: number
   longestMs: number
+  /**
+   * A stream that sends nothing for this long is dead, even if the connection looks open. The
+   * server sends a keep-alive line every 15 seconds.
+   */
+  silenceMs?: number
 }
 
-const DEFAULT_DELAY: ReconnectDelay = { shortestMs: 1000, longestMs: 30_000 }
+const DEFAULT_TIMING: StreamTiming = { shortestMs: 1000, longestMs: 30_000, silenceMs: 45_000 }
 
 /**
  * Opens the server's event stream and refetches whatever it says changed.
@@ -39,14 +45,17 @@ const DEFAULT_DELAY: ReconnectDelay = { shortestMs: 1000, longestMs: 30_000 }
  * it breaks, this reconnects with a growing pause. Events may have been missed meanwhile, so
  * everything is refetched after a reconnection.
  *
+ * `onConnection` hears when the stream is up and when it is down.
+ *
  * Returns a function that closes the stream.
  */
 export function connectEvents(
   queryClient: QueryClient,
-  delay: ReconnectDelay = DEFAULT_DELAY,
+  timing: StreamTiming = DEFAULT_TIMING,
+  onConnection: (connected: boolean) => void = () => undefined,
 ): () => void {
   const controller = new AbortController()
-  void keepStreamOpen(queryClient, controller.signal, delay)
+  void keepStreamOpen(queryClient, controller.signal, timing, onConnection)
   return () => {
     controller.abort()
   }
@@ -55,10 +64,11 @@ export function connectEvents(
 async function keepStreamOpen(
   queryClient: QueryClient,
   signal: AbortSignal,
-  delay: ReconnectDelay,
+  timing: StreamTiming,
+  onConnection: (connected: boolean) => void,
 ): Promise<void> {
   let interrupted = false
-  let pause = delay.shortestMs
+  let pause = timing.shortestMs
   while (!isAborted(signal)) {
     try {
       const response = await apiFetch('/api/v1/events', {
@@ -68,8 +78,9 @@ async function keepStreamOpen(
       if (!response.ok || response.body === null) throw new Error('no event stream')
       if (interrupted) void queryClient.invalidateQueries()
       interrupted = false
-      pause = delay.shortestMs
-      await readEvents(response.body, signal, (name) => {
+      pause = timing.shortestMs
+      onConnection(true)
+      await readEvents(response.body, signal, timing.silenceMs, (name) => {
         handleEvent(queryClient, name)
       })
       if (isAborted(signal)) return
@@ -78,8 +89,9 @@ async function keepStreamOpen(
       if (isAborted(signal)) return
     }
     interrupted = true
+    onConnection(false)
     await wait(pause, signal)
-    pause = Math.min(pause * 2, delay.longestMs)
+    pause = Math.min(pause * 2, timing.longestMs)
   }
 }
 
@@ -98,10 +110,14 @@ function handleEvent(queryClient: QueryClient, name: string): void {
   for (const queryKey of keys ?? []) void queryClient.invalidateQueries({ queryKey })
 }
 
-/** Reads the stream until it ends or `signal` aborts. */
+/**
+ * Reads the stream until it ends, goes silent for `silenceMs`, or `signal` aborts. A silent stream
+ * is closed and counts as ended.
+ */
 async function readEvents(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
+  silenceMs: number | undefined,
   onEvent: (name: string) => void,
 ): Promise<void> {
   const reader = body.getReader()
@@ -111,13 +127,40 @@ async function readEvents(
   signal.addEventListener('abort', stop, { once: true })
   try {
     for (;;) {
-      const { done, value } = await reader.read()
-      if (done) return
-      for (const name of parser.push(decoder.decode(value, { stream: true }))) onEvent(name)
+      const chunk = await readWithin(reader, silenceMs)
+      if (chunk === 'silent') {
+        stop()
+        return
+      }
+      if (chunk.done) return
+      for (const name of parser.push(decoder.decode(chunk.value, { stream: true }))) onEvent(name)
     }
   } finally {
     signal.removeEventListener('abort', stop)
   }
+}
+
+/** The next piece of the stream, or `'silent'` when none came within `ms`. */
+function readWithin(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  ms: number | undefined,
+): Promise<ReadableStreamReadResult<Uint8Array> | 'silent'> {
+  if (ms === undefined) return reader.read()
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      resolve('silent')
+    }, ms)
+    reader.read().then(
+      (result) => {
+        clearTimeout(timer)
+        resolve(result)
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        reject(error instanceof Error ? error : new Error('the event stream broke'))
+      },
+    )
+  })
 }
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {
@@ -138,8 +181,13 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-/** Keeps the app live while it is mounted. */
-export function useLiveUpdates(): void {
+/**
+ * Keeps the app live while it is mounted. Says whether the stream is up. It starts as up, so
+ * the first moments do not show a warning.
+ */
+export function useLiveUpdates(): boolean {
   const queryClient = useQueryClient()
-  useEffect(() => connectEvents(queryClient), [queryClient])
+  const [connected, setConnected] = useState(true)
+  useEffect(() => connectEvents(queryClient, DEFAULT_TIMING, setConnected), [queryClient])
+  return connected
 }

@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
-import { eventStream, emitEvent, fake } from '@/test/handlers'
+import { eventStream, emitEvent, endEventStreams, fake } from '@/test/handlers'
 import { renderApp } from '@/test/render'
 
 /**
@@ -153,5 +153,23 @@ describe('the app', () => {
   it('shows a friendly page for unknown addresses', async () => {
     await renderApp('/nowhere')
     expect(await screen.findByText('We could not find that page')).toBeInTheDocument()
+  })
+
+  it('says live updates are paused while the event stream is down, then goes quiet', async () => {
+    await renderApp('/')
+    await waitFor(() => {
+      expect(eventStream.controllers).toHaveLength(1)
+    })
+    expect(screen.queryByText('Live updates paused. Reconnecting…')).not.toBeInTheDocument()
+
+    endEventStreams()
+
+    expect(await screen.findByText('Live updates paused. Reconnecting…')).toBeInTheDocument()
+    await waitFor(
+      () => {
+        expect(screen.queryByText('Live updates paused. Reconnecting…')).not.toBeInTheDocument()
+      },
+      { timeout: 4000 },
+    )
   })
 })

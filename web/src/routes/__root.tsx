@@ -12,9 +12,9 @@ export const Route = createRootRoute({
 })
 
 function RootLayout() {
-  useLiveUpdates()
+  const live = useLiveUpdates()
   return (
-    <AppShell>
+    <AppShell live={live}>
       <Outlet />
       <FirstRunWelcome />
     </AppShell>
