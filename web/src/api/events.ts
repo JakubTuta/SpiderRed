@@ -182,12 +182,35 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /**
- * Keeps the app live while it is mounted. Says whether the stream is up. It starts as up, so
- * the first moments do not show a warning.
+ * Keeps the app live while it is mounted and the window can be seen. A window that is hidden
+ * (the app sits in the tray) closes the stream, and a window that shows again opens it and
+ * refetches, because events may have been missed. Says whether the stream is up. It starts as
+ * up, so the first moments do not show a warning.
  */
 export function useLiveUpdates(): boolean {
   const queryClient = useQueryClient()
   const [connected, setConnected] = useState(true)
-  useEffect(() => connectEvents(queryClient, DEFAULT_TIMING, setConnected), [queryClient])
+  useEffect(() => {
+    let close: (() => void) | undefined
+    let wasHidden = false
+    const follow = () => {
+      if (document.visibilityState === 'hidden') {
+        wasHidden = true
+        close?.()
+        close = undefined
+        return
+      }
+      if (close !== undefined) return
+      if (wasHidden) void queryClient.invalidateQueries()
+      wasHidden = false
+      close = connectEvents(queryClient, DEFAULT_TIMING, setConnected)
+    }
+    follow()
+    document.addEventListener('visibilitychange', follow)
+    return () => {
+      document.removeEventListener('visibilitychange', follow)
+      close?.()
+    }
+  }, [queryClient])
   return connected
 }
