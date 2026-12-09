@@ -65,6 +65,10 @@ The desktop app shows them with `tauri-plugin-notification`. In `bun run dev` Wi
 
 The list of hardware-address makers lives in `crates/core/data/oui.tsv` (IEEE MA-L, ADR-018). To refresh it, run `bun run data:oui` (it downloads from the IEEE, so it needs internet) and commit the file. Do it before a release (see **Releasing**). The app never downloads this list: it is part of the program. The only thing the app fetches by itself is the version check (ADR-028).
 
+## Public suffix list
+
+Website rules and block lists refuse names that many owners share, such as `com` or `co.uk`: blocking one would block a whole country or company. The names come from `crates/core/data/public_suffixes.txt`, the ICANN section of the Public Suffix List (MPL-2.0, read as data). To refresh it, run `bun run data:psl` (needs internet) and commit the file. Do it before a release. The app never downloads it.
+
 ## Service directory
 
 The "What is this?" texts come from three hand-written lists in `crates/core/data/` (ADR-025). They are our own words, released under MIT OR Apache-2.0. Never copy text from another list and never download one.
@@ -305,7 +309,7 @@ It **changes this PC**, deletes the folders it uses (and `%ProgramData%\SpiderRe
 
 A release is a tag. The workflow (`.github/workflows/release.yml`) builds, tests, installs the result on a clean runner and makes a **draft** release. Nothing is public until you press **Publish release**.
 
-1. Run `bun run data:oui`, look at the diff and commit it. Add the programs and websites you learned about to the service lists if you have time (see **Service directory**).
+1. Run `bun run data:oui` and `bun run data:psl`, look at the diffs and commit them. Add the programs and websites you learned about to the service lists if you have time (see **Service directory**).
 2. Raise the version in `[workspace.package]` of `Cargo.toml`. It is the only place: the crates and Tauri take it from there. Run `cargo check` so `Cargo.lock` follows.
 3. In `CHANGELOG.md`, turn the `Unreleased` lines into a section `## [x.y.z] - YYYY-MM-DD` and leave a new empty `Unreleased` above it. The workflow refuses a tag that has no such section, and uses it as the release notes (and as the text the app shows in Settings, so write it for users).
 4. `bun run check` must be green. Commit as `chore: release x.y.z`.

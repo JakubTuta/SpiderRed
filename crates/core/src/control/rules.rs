@@ -8,6 +8,7 @@ use super::limits::{
 use super::protection::{ProtectionReason, is_never_blocked, protection};
 use super::timing::{self, TimingError};
 use crate::api::{CreateRuleRequest, RuleAction, RuleSubject};
+use crate::public_suffix::is_public_suffix;
 
 /// Why a rule cannot be made.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +23,8 @@ pub enum RuleError {
     TooManyNames,
     /// This text is not a website name.
     InvalidName(String),
+    /// A name that many websites share, such as `co.uk`.
+    PublicSuffix(String),
     /// SpiderRed never blocks this name.
     NeverBlocked(String),
     /// Programs cannot be allowed, only blocked.
@@ -55,6 +58,9 @@ impl RuleError {
             }
             Self::InvalidName(_) => {
                 "That is not a website name. Use a name like example.com, with letters, numbers and dashes.".to_owned()
+            }
+            Self::PublicSuffix(_) => {
+                "That name is shared by many websites, so SpiderRed will not use it on its own. Use the name of one website, like example.co.uk.".to_owned()
             }
             Self::NeverBlocked(_) => {
                 "SpiderRed never blocks this name, because Windows or SpiderRed needs it to work.".to_owned()
@@ -149,7 +155,10 @@ pub fn normalize(
         RuleSubject::Websites { names, device_id } => {
             let mut clean: Vec<String> = Vec::new();
             for raw in names {
-                let name = website_name(raw).ok_or_else(|| RuleError::InvalidName(raw.clone()))?;
+                let name = clean_name(raw).ok_or_else(|| RuleError::InvalidName(raw.clone()))?;
+                if is_public_suffix(&name) {
+                    return Err(RuleError::PublicSuffix(name));
+                }
                 if request.action == RuleAction::Block && is_never_blocked(&name) {
                     return Err(RuleError::NeverBlocked(name));
                 }
@@ -203,8 +212,14 @@ pub fn program_name(raw: &str) -> Option<String> {
 }
 
 /// A website name as it is kept: lower case, without a `*.`, a dot at the start or a dot at the
-/// end. `None` when it is not a name that could belong to a website.
+/// end. `None` when it is not a name that could belong to one website: a public suffix such as
+/// `co.uk` is refused too.
 pub fn website_name(raw: &str) -> Option<String> {
+    clean_name(raw).filter(|name| !is_public_suffix(name))
+}
+
+/// [`website_name`] without the public suffix check.
+fn clean_name(raw: &str) -> Option<String> {
     let name = raw.trim().to_ascii_lowercase();
     let name = name.strip_prefix("*.").unwrap_or(&name);
     let name = name.trim_matches('.');
@@ -310,6 +325,27 @@ mod tests {
         assert_eq!(
             normalize(&request, now()).unwrap_err(),
             RuleError::AllowForProgram
+        );
+    }
+
+    #[test]
+    fn refuses_a_name_that_many_websites_share() {
+        for name in ["co.uk", "*.com.au", "Co.Uk."] {
+            assert!(
+                matches!(
+                    normalize(&websites(&[name], RuleAction::Block), now()),
+                    Err(RuleError::PublicSuffix(_))
+                ),
+                "{name}"
+            );
+        }
+        let one_site = normalize(&websites(&["example.co.uk"], RuleAction::Block), now()).unwrap();
+        assert_eq!(
+            one_site.subject,
+            RuleSubject::Websites {
+                names: vec!["example.co.uk".to_owned()],
+                device_id: None,
+            }
         );
     }
 

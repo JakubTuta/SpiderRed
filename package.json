@@ -14,6 +14,7 @@
     "dev:web": "bun run --cwd web dev",
     "gen:types": "cargo test -p spiderred-core --locked export_bindings",
     "data:oui": "bun scripts/update-oui.ts",
+    "data:psl": "bun scripts/update-psl.ts",
     "soak": "bun scripts/soak.ts",
     "fmt": "cargo fmt --all && bun run --cwd web format",
     "check": "bun run check:rust && bun run check:web",

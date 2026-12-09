@@ -43,6 +43,8 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- A block list that names a website the hosts-file way (`0.0.0.0 ads.example.com`) now blocks that website only, not every name below it. Before, a hosts line for `example.com` also blocked `mail.example.com`.
+- SpiderRed refuses to block a name that many websites share, such as `co.uk`. A website rule says so, and a block list line like that is skipped. Before, one such line could cut off a whole country's websites.
 - SpiderRed no longer saves a router password when the address answers with something that is not the list of devices. Before, any JSON answer counted as an empty list, so a wrong port or another kind of router got the password saved.
 - When Windows can no longer open the router password that SpiderRed saved, Settings now says so and asks you to connect again. Before, it blamed the router ("did not accept the password") and stopped for good.
 - Your router and this PC can no longer be combined with another device, and an undo no longer puts a rule back on a device that has since become the router or this PC. A rule that would be one over the limit is refused when it is saved, not only before.

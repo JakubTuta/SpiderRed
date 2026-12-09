@@ -39,6 +39,7 @@ Run from the repository root. Use only these; do not invent parallel ways.
 | `bun run dev:web` | Vite dev server on `http://localhost:5173` (proxies `/api` to the backend) |
 | `bun run gen:types` | Regenerate TypeScript API types from Rust |
 | `bun run data:oui` | Refresh the bundled IEEE vendor list (`crates/core/data/oui.tsv`, ADR-018). Needs internet, run by hand |
+| `bun run data:psl` | Refresh the bundled public suffix list (`crates/core/data/public_suffixes.txt`, MPL-2.0 data, ICANN section). Needs internet, run by hand |
 | `bun run soak` | Run the backend for 30 minutes (`--minutes N`) and check CPU and memory against the M3 budgets. Not part of `check`, run by hand |
 | `bun run fmt` | Format Rust and web code |
 | `bun run check` | Everything CI runs: `check:rust` + `check:web` |

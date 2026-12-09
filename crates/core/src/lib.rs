@@ -31,5 +31,6 @@ pub mod oui;
 pub mod plain;
 pub mod presence;
 pub mod program_files;
+pub mod public_suffix;
 pub mod router;
 pub mod traffic;

@@ -171,6 +171,10 @@ async fn refuses_rules_that_make_no_sense() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(problem_type(&problem), invalid);
 
+    let (status, problem) = post_rule(&h, &websites_rule(&["co.uk"], None)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "a public suffix");
+    assert_eq!(problem_type(&problem), invalid);
+
     let (status, problem) = post_rule(&h, &websites_rule(&["example.com"], Some(999))).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "unknown device");
     assert_eq!(problem_type(&problem), invalid);

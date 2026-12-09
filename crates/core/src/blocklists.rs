@@ -123,7 +123,8 @@ impl ListError {
 /// What a list says: the names it blocks, and the names it lets through.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParsedList {
-    /// The names the list blocks. A name also covers every name below it.
+    /// The names the list blocks. A name from a hosts line covers itself only, any other name
+    /// also covers every name below it.
     pub blocked: NameSet,
     /// The names the list lets through, even if another line of it blocks them.
     pub exceptions: NameSet,
@@ -133,11 +134,17 @@ pub struct ParsedList {
 }
 
 impl ParsedList {
-    /// The list as plain text that [`parse`] reads back to the same names: one name a line, and
-    /// `@@||name^` for a name that is let through.
+    /// The list as plain text that [`parse`] reads back to the same names: one name a line,
+    /// `0.0.0.0 name` for a name that is blocked on its own, and `@@||name^` for a name that is
+    /// let through.
     pub fn to_text(&self) -> String {
         let mut text = String::with_capacity(self.blocked.approx_bytes() + self.blocked.len());
-        for name in self.blocked.iter() {
+        for name in self.blocked.suffix_names() {
+            text.push_str(name);
+            text.push('\n');
+        }
+        for name in self.blocked.exact_names() {
+            text.push_str("0.0.0.0 ");
             text.push_str(name);
             text.push('\n');
         }
@@ -154,8 +161,10 @@ impl ParsedList {
 enum Line {
     /// Nothing: empty, a comment or a header.
     Nothing,
-    /// Blocks these names.
+    /// Blocks these names and every name below them.
     Block(Vec<String>),
+    /// Blocks exactly these names: the line of a hosts file.
+    BlockExact(Vec<String>),
     /// Lets this name through.
     Allow(String),
     /// Says something that SpiderRed does not use.
@@ -164,10 +173,12 @@ enum Line {
 
 /// Reads the text of a list. It knows three kinds of lines, which lists mix freely:
 ///
-/// - hosts lines: `0.0.0.0 ads.example.com`,
-/// - plain names: `ads.example.com` or `*.ads.example.com`,
-/// - the simplest ad blocker rules: `||ads.example.com^` blocks, `@@||ads.example.com^` lets a
-///   name through, each optionally with `$important`.
+/// - hosts lines: `0.0.0.0 ads.example.com`, which block that host and nothing below it, as a
+///   hosts file does,
+/// - plain names: `ads.example.com` or `*.ads.example.com`, which block the name and every name
+///   below it, as a list of domains does,
+/// - the simplest ad blocker rules: `||ads.example.com^` blocks the name and every name below
+///   it, `@@||ads.example.com^` lets it through, each optionally with `$important`.
 ///
 /// Everything else is skipped, and counted. A list that is too big, or that is mostly something
 /// else, is refused whole.
@@ -176,6 +187,7 @@ pub fn parse(bytes: &[u8]) -> Result<ParsedList, ListError> {
         return Err(ListError::TooBig);
     }
     let mut blocked: Vec<String> = Vec::new();
+    let mut blocked_exact: Vec<String> = Vec::new();
     let mut allowed: Vec<String> = Vec::new();
     let mut skipped = 0_usize;
     for (index, raw) in bytes.split(|byte| *byte == b'\n').enumerate() {
@@ -189,14 +201,15 @@ pub fn parse(bytes: &[u8]) -> Result<ParsedList, ListError> {
         match line {
             Line::Nothing => {}
             Line::Block(names) => blocked.extend(names),
+            Line::BlockExact(names) => blocked_exact.extend(names),
             Line::Allow(name) => allowed.push(name),
             Line::Skipped => skipped += 1,
         }
-        if blocked.len() > MAX_LIST_NAMES || allowed.len() > MAX_LIST_NAMES {
+        if blocked.len() + blocked_exact.len() > MAX_LIST_NAMES || allowed.len() > MAX_LIST_NAMES {
             return Err(ListError::TooManyNames);
         }
     }
-    let kept = blocked.len() + allowed.len();
+    let kept = blocked.len() + blocked_exact.len() + allowed.len();
     if kept == 0 {
         return Err(ListError::NoNames);
     }
@@ -205,7 +218,8 @@ pub fn parse(bytes: &[u8]) -> Result<ParsedList, ListError> {
     }
     let make =
         |names: Vec<String>| NameSet::new(names).map_err(|NameSetTooBig| ListError::TooManyNames);
-    let blocked = make(blocked)?;
+    let blocked = NameSet::with_exact(blocked, blocked_exact)
+        .map_err(|NameSetTooBig| ListError::TooManyNames)?;
     if blocked.len() > MAX_LIST_NAMES {
         return Err(ListError::TooManyNames);
     }
@@ -271,7 +285,7 @@ fn hosts_line(line: &str) -> Line {
         // `127.0.0.1 localhost` and the like: the line is fine, there is just nothing to block.
         Line::Nothing
     } else {
-        Line::Block(names)
+        Line::BlockExact(names)
     }
 }
 
@@ -412,13 +426,52 @@ mod tests {
     }
 
     #[test]
+    fn blocks_the_host_of_a_hosts_line_and_not_the_names_below_it() {
+        let list = parsed(
+            "0.0.0.0 ads.example.com\n\
+             tracker.example.net\n\
+             *.cdn.example.org\n\
+             ||metrics.example.io^\n",
+        );
+
+        assert!(list.blocked.covers("ads.example.com"));
+        assert!(
+            !list.blocked.covers("www.ads.example.com"),
+            "a hosts file names one host"
+        );
+        assert!(list.blocked.covers("www.tracker.example.net"));
+        assert!(list.blocked.covers("img.cdn.example.org"));
+        assert!(list.blocked.covers("a.b.metrics.example.io"));
+    }
+
+    #[test]
+    fn skips_a_name_that_a_whole_country_or_company_shares() {
+        let list = parsed(
+            "co.uk\n\
+             ||com.au^\n\
+             *.co.jp\n\
+             0.0.0.0 ads.example.co.uk\n\
+             ads.example.com\n\
+             ||tracker.example.net^\n\
+             metrics.example.org\n",
+        );
+
+        assert!(!list.blocked.covers("bbc.co.uk"));
+        assert!(!list.blocked.covers("shop.com.au"));
+        assert!(!list.blocked.covers("example.co.jp"));
+        assert!(list.blocked.covers("ads.example.co.uk"));
+        assert!(list.blocked.covers("ads.example.com"));
+        assert_eq!(list.skipped_lines, 3);
+    }
+
+    #[test]
     fn gives_back_text_that_reads_as_the_same_list() {
         let list =
             parsed("0.0.0.0 ads.example.com\n||tracker.example.net^\n@@||cdn.example.net^\n");
         let text = list.to_text();
         assert_eq!(
             text,
-            "ads.example.com\ntracker.example.net\n@@||cdn.example.net^\n"
+            "tracker.example.net\n0.0.0.0 ads.example.com\n@@||cdn.example.net^\n"
         );
         assert_eq!(parsed(&text), list);
     }
@@ -462,7 +515,7 @@ mod tests {
             .concat();
         let list = parse(names.as_bytes()).unwrap();
         assert_eq!(list.blocked.len(), MAX_LIST_NAMES);
-        assert!(list.blocked.covers("www.n399999.tracker.example"));
+        assert!(list.blocked.covers("n399999.tracker.example"));
         assert!(!list.blocked.covers("n400000.tracker.example"));
     }
 

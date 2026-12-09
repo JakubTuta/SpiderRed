@@ -28,16 +28,23 @@ const MAX_NAME_CHARS: usize = 253;
 #[error("a set of names holds at most {MAX_SET_NAMES} names")]
 pub struct NameSetTooBig;
 
-/// A set of website names, kept as one sorted block of text and a list of where each name ends.
-/// That is about 25 bytes a name, and a lookup is a binary search.
-///
-/// A name covers itself and every name below it: `example.com` covers `ads.example.com`.
+/// A set of website names. A name is either exact or a suffix: `example.com` as a suffix covers
+/// itself and every name below it (`ads.example.com`), as an exact name it covers itself only.
+/// Each kind is kept as one sorted block of text and a list of where each name ends. That is
+/// about 25 bytes a name, and a lookup is a few binary searches.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NameSet {
-    text: String,
-    ends: Vec<u32>,
+    suffixes: Sorted,
+    exact: Sorted,
     /// Every name is in the set, the way a device rule covers the whole internet (ADR-034).
     everything: bool,
+}
+
+/// Names in one sorted block of text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Sorted {
+    text: String,
+    ends: Vec<u32>,
 }
 
 /// A name as it is compared: no spaces, no dot at either end, lower case.
@@ -50,10 +57,10 @@ fn clean(raw: &str) -> Cow<'_, str> {
     }
 }
 
-impl NameSet {
-    /// Builds a set. Names are cleaned up (lower case, no dot at the end), a name that is empty
-    /// or longer than 253 characters is left out and a name that is there twice counts once.
-    pub fn new<I, S>(names: I) -> Result<Self, NameSetTooBig>
+impl Sorted {
+    /// Cleans, sorts and de-duplicates. A name that is empty or longer than 253 characters is
+    /// left out. `room` is how many names may still be added in all.
+    fn new<I, S>(names: I, room: usize) -> Result<Self, NameSetTooBig>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
@@ -64,7 +71,7 @@ impl NameSet {
             if name.is_empty() || name.len() > MAX_NAME_CHARS {
                 continue;
             }
-            if all.len() >= MAX_SET_NAMES {
+            if all.len() >= room {
                 return Err(NameSetTooBig);
             }
             all.push(name.into_owned());
@@ -77,55 +84,19 @@ impl NameSet {
             text.push_str(name);
             ends.push(u32::try_from(text.len()).map_err(|_| NameSetTooBig)?);
         }
-        Ok(Self {
-            text,
-            ends,
-            everything: false,
-        })
+        Ok(Self { text, ends })
     }
 
-    /// A set that covers every name. A rule that blocks a whole device uses it (ADR-034).
-    pub fn everything() -> Self {
-        Self {
-            text: String::new(),
-            ends: Vec::new(),
-            everything: true,
-        }
-    }
-
-    /// Whether the set covers every name.
-    pub fn is_everything(&self) -> bool {
-        self.everything
-    }
-
-    /// How many names the set holds.
-    pub fn len(&self) -> usize {
+    fn len(&self) -> usize {
         self.ends.len()
     }
 
-    /// Whether the set holds no name and covers nothing.
-    pub fn is_empty(&self) -> bool {
-        !self.everything && self.ends.is_empty()
-    }
-
-    /// About how many bytes of memory the set takes.
-    pub fn approx_bytes(&self) -> usize {
+    fn approx_bytes(&self) -> usize {
         self.text.len() + self.ends.len() * std::mem::size_of::<u32>()
     }
 
-    /// The names, sorted.
-    pub fn iter(&self) -> impl Iterator<Item = &str> {
+    fn iter(&self) -> impl Iterator<Item = &str> {
         (0..self.ends.len()).filter_map(|index| self.name_at(index))
-    }
-
-    /// Whether `name` itself is in the set.
-    pub fn contains(&self, name: &str) -> bool {
-        self.contains_clean(&clean(name))
-    }
-
-    /// Whether `name`, or a name above it, is in the set.
-    pub fn covers(&self, name: &str) -> bool {
-        self.covers_clean(&clean(name))
     }
 
     fn name_at(&self, index: usize) -> Option<&str> {
@@ -137,7 +108,7 @@ impl NameSet {
         self.text.get(start..end)
     }
 
-    fn contains_clean(&self, name: &str) -> bool {
+    fn contains(&self, name: &str) -> bool {
         let (mut low, mut high) = (0, self.ends.len());
         while low < high {
             let middle = low + (high - low) / 2;
@@ -153,13 +124,11 @@ impl NameSet {
         false
     }
 
-    fn covers_clean(&self, name: &str) -> bool {
-        if self.everything {
-            return true;
-        }
+    /// Whether `name`, or a name above it, is in the block.
+    fn covers(&self, name: &str) -> bool {
         let mut rest = name;
         loop {
-            if self.contains_clean(rest) {
+            if self.contains(rest) {
                 return true;
             }
             match rest.split_once('.') {
@@ -167,6 +136,101 @@ impl NameSet {
                 None => return false,
             }
         }
+    }
+}
+
+impl NameSet {
+    /// Builds a set of suffixes: each name covers itself and every name below it. Names are
+    /// cleaned up (lower case, no dot at the end), a name that is empty or longer than 253
+    /// characters is left out and a name that is there twice counts once.
+    pub fn new<I, S>(names: I) -> Result<Self, NameSetTooBig>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        Self::with_exact(names, std::iter::empty::<&str>())
+    }
+
+    /// Builds a set of suffixes and exact names. An exact name covers itself only: that is what
+    /// a line of a hosts file means.
+    pub fn with_exact<I, S, J, T>(suffixes: I, exact: J) -> Result<Self, NameSetTooBig>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+        J: IntoIterator<Item = T>,
+        T: AsRef<str>,
+    {
+        let suffixes = Sorted::new(suffixes, MAX_SET_NAMES)?;
+        // An exact name under a suffix of the set adds nothing, so it is not kept.
+        let exact = exact
+            .into_iter()
+            .filter(|name| !suffixes.covers(&clean(name.as_ref())));
+        let exact = Sorted::new(exact, MAX_SET_NAMES.saturating_sub(suffixes.len()))?;
+        Ok(Self {
+            suffixes,
+            exact,
+            everything: false,
+        })
+    }
+
+    /// A set that covers every name. A rule that blocks a whole device uses it (ADR-034).
+    pub fn everything() -> Self {
+        Self {
+            everything: true,
+            ..Self::default()
+        }
+    }
+
+    /// Whether the set covers every name.
+    pub fn is_everything(&self) -> bool {
+        self.everything
+    }
+
+    /// How many names the set holds.
+    pub fn len(&self) -> usize {
+        self.suffixes.len() + self.exact.len()
+    }
+
+    /// Whether the set holds no name and covers nothing.
+    pub fn is_empty(&self) -> bool {
+        !self.everything && self.len() == 0
+    }
+
+    /// About how many bytes of memory the set takes.
+    pub fn approx_bytes(&self) -> usize {
+        self.suffixes.approx_bytes() + self.exact.approx_bytes()
+    }
+
+    /// The names, sorted.
+    pub fn iter(&self) -> impl Iterator<Item = &str> {
+        let mut all: Vec<&str> = self.suffixes.iter().chain(self.exact.iter()).collect();
+        all.sort_unstable();
+        all.into_iter()
+    }
+
+    /// The names that cover the names below them too, sorted.
+    pub fn suffix_names(&self) -> impl Iterator<Item = &str> {
+        self.suffixes.iter()
+    }
+
+    /// The names that cover themselves only, sorted.
+    pub fn exact_names(&self) -> impl Iterator<Item = &str> {
+        self.exact.iter()
+    }
+
+    /// Whether `name` itself is in the set, as a suffix or as an exact name.
+    pub fn contains(&self, name: &str) -> bool {
+        let name = clean(name);
+        self.suffixes.contains(&name) || self.exact.contains(&name)
+    }
+
+    /// Whether the set covers `name`: it is an exact name, or it or a name above it is a suffix.
+    pub fn covers(&self, name: &str) -> bool {
+        self.covers_clean(&clean(name))
+    }
+
+    fn covers_clean(&self, name: &str) -> bool {
+        self.everything || self.exact.contains(name) || self.suffixes.covers(name)
     }
 }
 
@@ -498,6 +562,48 @@ mod tests {
         assert!(!names.covers("host0.tracker1.example"));
         assert!(!names.covers("host400000.tracker0.example"));
         assert!(!names.covers("example"));
+    }
+
+    #[test]
+    fn covers_an_exact_name_and_not_the_names_below_it() {
+        let names = NameSet::with_exact(["tracker.net"], ["ads.example.com"]).unwrap();
+
+        assert!(names.covers("ads.example.com"));
+        assert!(names.covers("ADS.example.com."));
+        assert!(
+            !names.covers("www.ads.example.com"),
+            "a hosts line names one host"
+        );
+        assert!(!names.covers("example.com"));
+        assert!(names.covers("a.b.tracker.net"), "a suffix covers below");
+        assert!(names.contains("ads.example.com"));
+        assert_eq!(names.len(), 2);
+        assert_eq!(
+            names.iter().collect::<Vec<_>>(),
+            ["ads.example.com", "tracker.net"]
+        );
+    }
+
+    #[test]
+    fn leaves_out_an_exact_name_that_a_suffix_covers_already() {
+        let names = NameSet::with_exact(
+            "example.com".split(' '),
+            ["example.com", "www.example.com", "other.org"],
+        )
+        .unwrap();
+
+        assert_eq!(names.len(), 2);
+        assert_eq!(names.suffix_names().collect::<Vec<_>>(), ["example.com"]);
+        assert_eq!(names.exact_names().collect::<Vec<_>>(), ["other.org"]);
+    }
+
+    #[test]
+    fn counts_both_kinds_towards_the_limit() {
+        let suffixes = (0..MAX_SET_NAMES).map(|index| format!("n{index}.example"));
+        assert_eq!(
+            NameSet::with_exact(suffixes, ["one-more.example"]),
+            Err(NameSetTooBig)
+        );
     }
 
     #[test]
