@@ -43,6 +43,8 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- Turning on another setting while "Search my network" is on no longer starts a new search of the whole network. A search now starts when you switch the setting on, and then every 5 minutes.
+- Whole-home speed no longer blinks or loses about ten seconds of data after every network search. A search found the same router again and made the speed meter start over.
 - Whole-home speed no longer shows a huge spike when the router restarts. A router counter that goes down was taken for a normal wrap-around when it was high, which could add up to 2 GB of traffic for one reading. Now a wrap-around counts only when the speed it implies is believable.
 - The background helper's log is moved aside when it reaches 5 MB while it runs. It was only checked when the helper started, so a helper that ran for weeks could fill the disk.
 - **A folder you choose in the installer is now closed to other accounts.** Before, an install outside `Program Files`, for example on the D: drive, let every signed-in account replace the background helper, which runs with system rights. The installer now closes the folder, and the helper does not start from a folder that others can change.

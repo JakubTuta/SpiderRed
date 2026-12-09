@@ -122,22 +122,30 @@ impl Sweeper {
         }
     }
 
-    /// Sweeps right away when the setting is switched on, then every `sweep_interval`. Runs
-    /// until `shutdown` is cancelled.
+    /// Sweeps right away when the setting is switched on, then every `sweep_interval`. Other
+    /// settings changing does not start a sweep. Runs until `shutdown` is cancelled.
     pub(crate) async fn run(mut self, shutdown: CancellationToken) {
         let mut tick = interval(self.sweep_interval);
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let mut was_on = false;
         loop {
             tokio::select! {
                 () = shutdown.cancelled() => break,
-                _ = tick.tick() => self.sweep_once(&shutdown).await,
+                _ = tick.tick() => {
+                    self.sweep_once(&shutdown).await;
+                    was_on = self.enabled();
+                }
                 changed = self.settings.changed() => {
                     if changed.is_err() {
                         break;
                     }
-                    if self.enabled() {
+                    let on = self.settings.borrow_and_update().discovery_enabled;
+                    if on && !was_on {
                         self.sweep_once(&shutdown).await;
                         tick.reset();
+                        was_on = self.enabled();
+                    } else {
+                        was_on = on;
                     }
                 }
             }
@@ -182,17 +190,25 @@ impl Sweeper {
 
     /// Hands the router's counter address to the traffic poller. A router that was found
     /// before must be missed by two searches in a row before it counts as gone, because a single
-    /// lost packet should not flip the screen.
+    /// lost packet should not flip the screen. The poller starts over whenever the address
+    /// changes, so the same address is not sent again.
     async fn publish_wan(&mut self, wan: Option<WanEndpoint>) {
         if wan.is_some() {
             self.wan_misses = 0;
-            self.wan.send_replace(wan);
+            self.wan.send_if_modified(|current| {
+                let changed = *current != wan;
+                if changed {
+                    *current = wan;
+                }
+                changed
+            });
             return;
         }
         self.wan_misses += 1;
         let known_before = self.wan.borrow().is_some();
         if !known_before || self.wan_misses >= 2 {
-            self.wan.send_replace(None);
+            self.wan
+                .send_if_modified(|current| current.take().is_some());
             self.emit(DiscoveryUpdate::Traffic(TrafficReport::Unavailable))
                 .await;
         }
@@ -329,5 +345,168 @@ impl Sweeper {
     /// Sends an update to the monitor. `false` when the monitor is gone.
     async fn emit(&self, update: DiscoveryUpdate) -> bool {
         self.updates.send(update).await.is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use spiderred_core::api::AdapterKind;
+    use spiderred_core::fake::FakeNetSource;
+    use spiderred_core::lan::http::HttpUrl;
+
+    use super::*;
+    use crate::auth::ApiToken;
+
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    fn config() -> ServerConfig {
+        ServerConfig {
+            sweep_interval: Duration::from_hours(1),
+            probe_spacing: Duration::ZERO,
+            ..ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap())
+        }
+    }
+
+    fn network() -> RawNetwork {
+        RawNetwork {
+            interface_index: 16,
+            adapter_name: "Ethernet".into(),
+            adapter_description: "Test adapter".into(),
+            kind: AdapterKind::Ethernet,
+            mac: MacAddress::new([0x74, 0x56, 0x3c, 0xe5, 0xcb, 0xbe]),
+            local_ips: vec!["192.168.1.57".parse().unwrap()],
+            ipv4_prefix_len: Some(24),
+            gateways: vec!["192.168.1.1".parse().unwrap()],
+            dns_servers: vec!["192.168.1.1".parse().unwrap()],
+        }
+    }
+
+    fn endpoint() -> WanEndpoint {
+        WanEndpoint {
+            url: HttpUrl {
+                host: "192.168.1.1".parse().unwrap(),
+                port: 5000,
+                path: "/ctl/IPConn".into(),
+            },
+            service_type: "urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1".into(),
+        }
+    }
+
+    struct Rig {
+        sweeper: Sweeper,
+        settings: watch::Sender<Settings>,
+        wan: watch::Receiver<Option<WanEndpoint>>,
+        updates: mpsc::Receiver<DiscoveryUpdate>,
+    }
+
+    fn rig(discovery_enabled: bool) -> Rig {
+        let source = Arc::new(FakeNetSource::new());
+        source.set_network(Some(network()));
+        let (settings_tx, settings_rx) = watch::channel(Settings {
+            discovery_enabled,
+            ..Settings::default()
+        });
+        let (updates_tx, updates_rx) = mpsc::channel(UPDATE_BACKLOG);
+        let (wan_tx, wan_rx) = watch::channel(None);
+        let sweeper = Sweeper::new(source, settings_rx, updates_tx, wan_tx, &config());
+        Rig {
+            sweeper,
+            settings: settings_tx,
+            wan: wan_rx,
+            updates: updates_rx,
+        }
+    }
+
+    #[tokio::test]
+    async fn does_not_wake_the_traffic_poller_when_the_router_is_found_again() {
+        let mut rig = rig(true);
+        rig.sweeper.publish_wan(Some(endpoint())).await;
+        assert!(rig.wan.has_changed().unwrap());
+        rig.wan.borrow_and_update();
+
+        rig.sweeper.publish_wan(Some(endpoint())).await;
+
+        assert!(
+            !rig.wan.has_changed().unwrap(),
+            "the same router must not look like a new one"
+        );
+    }
+
+    #[tokio::test]
+    async fn tells_the_traffic_poller_when_the_router_changes() {
+        let mut rig = rig(true);
+        rig.sweeper.publish_wan(Some(endpoint())).await;
+        rig.wan.borrow_and_update();
+        let mut other = endpoint();
+        other.url.port = 5001;
+
+        rig.sweeper.publish_wan(Some(other.clone())).await;
+
+        assert!(rig.wan.has_changed().unwrap());
+        assert_eq!(*rig.wan.borrow(), Some(other));
+    }
+
+    /// Waits for the next update, or `None` if nothing comes in a short while.
+    async fn next(updates: &mut mpsc::Receiver<DiscoveryUpdate>) -> Option<DiscoveryUpdate> {
+        tokio::time::timeout(Duration::from_millis(300), updates.recv())
+            .await
+            .ok()
+            .flatten()
+    }
+
+    #[tokio::test]
+    async fn does_not_search_again_when_another_setting_changes() {
+        let rig = rig(true);
+        let Rig {
+            sweeper,
+            settings,
+            mut updates,
+            ..
+        } = rig;
+        let shutdown = CancellationToken::new();
+        let task = tokio::spawn(sweeper.run(shutdown.clone()));
+        // The first search starts at once, because search is on.
+        assert!(matches!(
+            next(&mut updates).await,
+            Some(DiscoveryUpdate::Started)
+        ));
+        while !matches!(
+            next(&mut updates).await,
+            Some(DiscoveryUpdate::Ended { .. }) | None
+        ) {}
+
+        settings.send_modify(|settings| settings.notify_new_devices = false);
+
+        assert!(
+            next(&mut updates).await.is_none(),
+            "an unrelated setting must not start a sweep"
+        );
+        shutdown.cancel();
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn searches_when_search_is_switched_on() {
+        let rig = rig(false);
+        let Rig {
+            sweeper,
+            settings,
+            mut updates,
+            ..
+        } = rig;
+        let shutdown = CancellationToken::new();
+        let task = tokio::spawn(sweeper.run(shutdown.clone()));
+        assert!(next(&mut updates).await.is_none());
+
+        settings.send_modify(|settings| settings.discovery_enabled = true);
+
+        assert!(matches!(
+            next(&mut updates).await,
+            Some(DiscoveryUpdate::Started)
+        ));
+        shutdown.cancel();
+        task.await.unwrap();
     }
 }
