@@ -18,8 +18,8 @@ use spiderred_core::api::{
     Settings,
 };
 use spiderred_core::dns_sensor::{
-    InFlight, LookupTally, SELF_TEST_NAME, backup_address, checks, listen_address, may_ask,
-    upstreams,
+    InFlight, LookupTally, MAX_TCP_CONNECTIONS, MAX_TCP_PER_CLIENT, SELF_TEST_NAME, backup_address,
+    checks, listen_address, may_ask, upstreams,
 };
 use spiderred_core::lan::dns::{
     QueryType, blocked_answer, build_query, first_question, parse_header, parse_message,
@@ -29,7 +29,7 @@ use spiderred_core::live::Resource;
 use spiderred_core::net_source::{DnsListener, HostFacts, NetSource, NetSourceError, RawNetwork};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
-use tokio::sync::{Semaphore, broadcast, watch};
+use tokio::sync::{broadcast, watch};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, interval, sleep, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
@@ -51,9 +51,6 @@ const OVERSIZED_LOG_EVERY: Duration = Duration::from_secs(60);
 
 /// The biggest answer that is read from a name server.
 const ANSWER_BYTES: usize = 65_535;
-
-/// Most TCP connections open at the same time.
-const MAX_TCP_CONNECTIONS: usize = 16;
 
 /// A TCP connection that sends nothing for this long is closed.
 const TCP_IDLE: Duration = Duration::from_secs(5);
@@ -86,7 +83,7 @@ struct Shared {
     policy: watch::Receiver<Arc<Policy>>,
     filter: FilterLink,
     tally: Arc<Mutex<LookupTally>>,
-    in_flight: Mutex<InFlight>,
+    in_flight: Arc<Mutex<InFlight>>,
     lookups: AtomicU64,
     clock: Clock,
     lookup_budget: Duration,
@@ -244,7 +241,7 @@ impl DnsSensor {
             policy: policy_rx,
             filter,
             tally: Arc::new(Mutex::new(LookupTally::new())),
-            in_flight: Mutex::new(InFlight::new()),
+            in_flight: Arc::new(Mutex::new(InFlight::new())),
             lookups: AtomicU64::new(0),
             clock: config.clock.clone(),
             lookup_budget: config.dns_lookup_budget,
@@ -716,24 +713,28 @@ async fn udp_loop(socket: Arc<UdpSocket>, shared: Arc<Shared>, cancel: Cancellat
 }
 
 async fn tcp_loop(listener: TcpListener, shared: Arc<Shared>, cancel: CancellationToken) {
-    let limit = Arc::new(Semaphore::new(MAX_TCP_CONNECTIONS));
+    let open = Arc::new(Mutex::new(InFlight::with_limits(
+        MAX_TCP_CONNECTIONS,
+        MAX_TCP_PER_CLIENT,
+    )));
     let mut tasks = JoinSet::new();
     loop {
         tokio::select! {
             () = cancel.cancelled() => break,
             accepted = listener.accept() => match accepted {
                 Ok((stream, peer)) => {
-                    // Closed at once: the peer may not ask, or too many connections are open.
-                    let Ok(permit) = Arc::clone(&limit).try_acquire_owned() else {
-                        continue;
-                    };
+                    // Closed at once: the peer may not ask, or it or the sensor has too many
+                    // connections open.
                     if !shared.allows(peer.ip()) {
                         continue;
                     }
+                    let Some(place) = Place::take(&open, peer.ip()) else {
+                        continue;
+                    };
                     let shared = Arc::clone(&shared);
                     tasks.spawn(async move {
                         serve_tcp(stream, peer.ip(), &shared).await;
-                        drop(permit);
+                        drop(place);
                     });
                 }
                 Err(error) => {
@@ -811,7 +812,7 @@ async fn answer(shared: &Shared, client: IpAddr, query: &[u8], over_tcp: bool) -
         return Some(reply);
     }
 
-    let Some(_place) = Place::take(shared, client) else {
+    let Some(_place) = Place::take(&shared.in_flight, client) else {
         return servfail_for(query);
     };
     shared.count_lookup(client, &name);
@@ -826,29 +827,30 @@ async fn answer(shared: &Shared, client: IpAddr, query: &[u8], over_tcp: bool) -
     relayed.or_else(|| servfail_for(query))
 }
 
-/// A place among the lookups that wait for an answer. Given back when it is dropped, also when
-/// the lookup is cut off.
-struct Place<'a> {
-    shared: &'a Shared,
+/// A place among the lookups that wait for an answer, or among the open TCP connections. Given
+/// back when it is dropped, also when the lookup is cut off.
+struct Place {
+    slots: Arc<Mutex<InFlight>>,
     client: IpAddr,
 }
 
-impl<'a> Place<'a> {
-    /// `None` when too many lookups wait, in total or for this device.
-    fn take(shared: &'a Shared, client: IpAddr) -> Option<Self> {
-        let started = shared
-            .in_flight
+impl Place {
+    /// `None` when too many are taken, in total or by this device.
+    fn take(slots: &Arc<Mutex<InFlight>>, client: IpAddr) -> Option<Self> {
+        let started = slots
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .try_start(client);
-        started.then_some(Self { shared, client })
+        started.then(|| Self {
+            slots: Arc::clone(slots),
+            client,
+        })
     }
 }
 
-impl Drop for Place<'_> {
+impl Drop for Place {
     fn drop(&mut self) {
-        self.shared
-            .in_flight
+        self.slots
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .finish(self.client);

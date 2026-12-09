@@ -26,7 +26,7 @@ use spiderred_core::net_source::{CallerRights, HostFacts, RawNetwork};
 use spiderred_server::{ApiToken, App, ServerConfig};
 use spiderred_store::Store;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::net::{TcpListener, TcpSocket, TcpStream, UdpSocket};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
@@ -623,6 +623,67 @@ async fn asks_each_name_server_once_over_tcp_within_the_budget() {
 
     assert_eq!(parse_header(&answer).unwrap().id, 0x5006);
     assert_eq!(parse_header(&answer).unwrap().rcode, 0);
+}
+
+/// Sends `query` over TCP from `from` and reads the answer. `None` when the connection is
+/// closed without one.
+async fn ask_over_tcp(from: Ipv4Addr, target: SocketAddr, query: &[u8]) -> Option<Vec<u8>> {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind(SocketAddr::from((from, 0))).unwrap();
+    let mut stream = socket.connect(target).await.ok()?;
+    let mut frame = u16::try_from(query.len()).unwrap().to_be_bytes().to_vec();
+    frame.extend_from_slice(query);
+    let _ = stream.write_all(&frame).await;
+    let mut length = [0_u8; 2];
+    timeout(Duration::from_secs(1), stream.read_exact(&mut length))
+        .await
+        .ok()?
+        .ok()?;
+    let mut answer = vec![0_u8; usize::from(u16::from_be_bytes(length))];
+    stream.read_exact(&mut answer).await.ok()?;
+    Some(answer)
+}
+
+#[tokio::test]
+async fn lets_one_device_hold_four_tcp_connections_and_keeps_the_others_in() {
+    let mut h = harness().await;
+    turn_on(&mut h).await;
+    let target = sensor_port(&h);
+    let noisy = Ipv4Addr::new(127, 0, 0, 2);
+
+    // Four connections that say nothing, from one device.
+    let mut idle = Vec::new();
+    for _ in 0..4 {
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.bind(SocketAddr::from((noisy, 0))).unwrap();
+        idle.push(socket.connect(target).await.unwrap());
+    }
+
+    let fifth = ask_over_tcp(noisy, target, &lookup(0x6001, "fifth.example.com")).await;
+    assert!(
+        fifth.is_none(),
+        "a fifth connection of one device is closed"
+    );
+    let other = ask_over_tcp(
+        Ipv4Addr::new(127, 0, 0, 3),
+        target,
+        &lookup(0x6002, "other.example.com"),
+    )
+    .await
+    .expect("another device is answered");
+    assert_eq!(parse_header(&other).unwrap().id, 0x6002);
+
+    // A place comes free when a connection closes.
+    drop(idle.pop());
+    let mut answered = None;
+    for _ in 0..20 {
+        answered = ask_over_tcp(noisy, target, &lookup(0x6003, "again.example.com")).await;
+        if answered.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(answered.is_some(), "the device may connect again");
 }
 
 #[tokio::test]

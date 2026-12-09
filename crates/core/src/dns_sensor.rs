@@ -320,27 +320,51 @@ pub fn coverage(
     }
 }
 
-/// How many lookups wait for an answer, in total and per device.
+/// Most TCP connections open at the same time.
+pub const MAX_TCP_CONNECTIONS: usize = 16;
+
+/// Most TCP connections of one device open at the same time.
+pub const MAX_TCP_PER_CLIENT: usize = 4;
+
+/// How many lookups wait for an answer, or how many connections are open, in total and per device.
 ///
 /// When a limit is reached the lookup is answered with "server failure" at once, so a device
 /// goes to its backup name server and one noisy device cannot use up the sensor.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct InFlight {
     total: usize,
     per_client: HashMap<IpAddr, usize>,
+    max_total: usize,
+    max_per_client: usize,
+}
+
+impl Default for InFlight {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl InFlight {
-    /// Nothing waits.
+    /// Nothing waits. The limits are those of lookups: [`MAX_IN_FLIGHT`] and [`MAX_PER_CLIENT`].
     pub fn new() -> Self {
-        Self::default()
+        Self::with_limits(MAX_IN_FLIGHT, MAX_PER_CLIENT)
+    }
+
+    /// Nothing waits, and at most `max_total` places are taken, `max_per_client` by one device.
+    pub fn with_limits(max_total: usize, max_per_client: usize) -> Self {
+        Self {
+            total: 0,
+            per_client: HashMap::new(),
+            max_total,
+            max_per_client,
+        }
     }
 
     /// Takes a place for a lookup from `client`. `false` when a limit is reached.
     pub fn try_start(&mut self, client: IpAddr) -> bool {
         let client = client.to_canonical();
         let of_client = self.per_client.get(&client).copied().unwrap_or(0);
-        if self.total >= MAX_IN_FLIGHT || of_client >= MAX_PER_CLIENT {
+        if self.total >= self.max_total || of_client >= self.max_per_client {
             return false;
         }
         self.total += 1;
@@ -796,6 +820,26 @@ mod tests {
         }
         assert!(!waiting.try_start(ip("192.168.1.99")), "the sensor is full");
         assert_eq!(waiting.len(), MAX_IN_FLIGHT);
+    }
+
+    #[test]
+    fn limits_connections_to_four_a_device_so_the_others_still_get_in() {
+        let mut open = InFlight::with_limits(MAX_TCP_CONNECTIONS, MAX_TCP_PER_CLIENT);
+        let noisy = ip("192.168.1.23");
+        for _ in 0..MAX_TCP_PER_CLIENT {
+            assert!(open.try_start(noisy));
+        }
+        assert!(!open.try_start(noisy), "one device holds its four");
+        assert!(open.try_start(ip("192.168.1.24")), "another device fits");
+        open.finish(noisy);
+        assert!(open.try_start(noisy), "a connection closed");
+
+        let mut open = InFlight::with_limits(MAX_TCP_CONNECTIONS, MAX_TCP_PER_CLIENT);
+        for n in 0..MAX_TCP_CONNECTIONS {
+            let client = IpAddr::V4(Ipv4Addr::new(10, 0, 0, u8::try_from(n).unwrap()));
+            assert!(open.try_start(client), "connection {n}");
+        }
+        assert!(!open.try_start(ip("192.168.1.99")), "the sensor is full");
     }
 
     #[test]
