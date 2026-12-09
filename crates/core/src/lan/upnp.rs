@@ -141,7 +141,15 @@ pub fn parse_counter(response: &super::http::Response, counter: Counter) -> Opti
     if response.status != 200 {
         return None;
     }
-    first_text(&response.text(), counter.result())?.parse().ok()
+    let text = first_text(&response.text(), counter.result())?;
+    if let Ok(value) = text.parse::<u64>() {
+        return Some(value);
+    }
+    // A router that sends a 32-bit counter as a signed number prints it as negative above 2 GiB.
+    let value: i64 = text.parse().ok()?;
+    (i64::from(i32::MIN)..0)
+        .contains(&value)
+        .then(|| u64::try_from(value + (1 << 32)).ok())?
 }
 
 /// `MediaRenderer` for `urn:schemas-upnp-org:device:MediaRenderer:1`.
@@ -372,11 +380,26 @@ mod tests {
         assert_eq!(parse_counter(&answer(500, fault), Counter::Received), None);
         let text = "<r><NewTotalBytesReceived>lots</NewTotalBytesReceived></r>";
         assert_eq!(parse_counter(&answer(200, text), Counter::Received), None);
-        let negative = "<r><NewTotalBytesReceived>-5</NewTotalBytesReceived></r>";
-        assert_eq!(
-            parse_counter(&answer(200, negative), Counter::Received),
-            None
-        );
+        for negative in ["-2147483649", "-99999999999", "--5"] {
+            let body = format!("<r><NewTotalBytesReceived>{negative}</NewTotalBytesReceived></r>");
+            assert_eq!(
+                parse_counter(&answer(200, &body), Counter::Received),
+                None,
+                "{negative}"
+            );
+        }
+    }
+
+    #[test]
+    fn reads_a_32_bit_counter_that_the_router_prints_as_a_signed_number() {
+        let counter = |text: &str| {
+            let body = format!("<r><NewTotalBytesReceived>{text}</NewTotalBytesReceived></r>");
+            parse_counter(&answer(200, &body), Counter::Received)
+        };
+        assert_eq!(counter("-5"), Some(4_294_967_291));
+        assert_eq!(counter("-1"), Some(4_294_967_295));
+        assert_eq!(counter("-2147483648"), Some(2_147_483_648));
+        assert_eq!(counter("2147483647"), Some(2_147_483_647));
     }
 
     #[test]

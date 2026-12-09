@@ -189,6 +189,11 @@ impl Monitor {
                 () = refresh.notified() => self.reload_devices().await,
                 Some(update) = self.discovery_updates.recv() => {
                     self.apply_discovery_update(update);
+                    // A sweep sends one update for each device that answers: take what waits
+                    // and publish once.
+                    while let Ok(update) = self.discovery_updates.try_recv() {
+                        self.apply_discovery_update(update);
+                    }
                     self.publish();
                 }
             }
@@ -345,6 +350,7 @@ impl Monitor {
             Ok((inserted, store.list_devices()?))
         })
         .await;
+        let mut devices = None;
         match flatten(saved) {
             Ok((mut inserted, stored)) => {
                 self.stored = stored;
@@ -354,12 +360,14 @@ impl Monitor {
                 inserted.retain(|mac| !quiet.contains(mac));
                 self.note_success();
                 self.announcer.saved(inserted);
-                self.announce_new_devices(now);
+                let built = self.devices_now(now);
+                self.announcer.announce(&built, self.discovery.searching);
+                devices = Some(built);
                 self.record_network_history(now);
             }
             Err(error) => self.note_failure("saving devices", &error),
         }
-        self.publish();
+        self.publish_devices(devices.unwrap_or_else(|| self.devices_now(Timestamp::now())));
     }
 
     /// Adds the time since the last poll to the history: SpiderRed ran, and the devices that
@@ -436,18 +444,6 @@ impl Monitor {
             })
             .collect();
         self.history.add_pc(at, elapsed, &uses);
-    }
-
-    /// Tells the announcer how the devices look now, so it can word its alert.
-    fn announce_new_devices(&mut self, now: Timestamp) {
-        let devices = build_devices(
-            &self.stored,
-            &self.sightings,
-            self.network.as_ref(),
-            &self.presence,
-            now,
-        );
-        self.announcer.announce(&devices, self.discovery.searching);
     }
 
     async fn poll_connections(&mut self) {
@@ -704,7 +700,11 @@ impl Monitor {
     }
 
     fn publish(&self) {
-        let devices = self.devices_now(Timestamp::now());
+        self.publish_devices(self.devices_now(Timestamp::now()));
+    }
+
+    /// Publishes the live view with `devices` as they were just built.
+    fn publish_devices(&self, devices: Vec<spiderred_core::api::Device>) {
         let connections = build_connections(
             &self.connections,
             &devices,

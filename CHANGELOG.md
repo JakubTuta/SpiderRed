@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- Routers that print a 32-bit byte counter as a negative number (above 2 GB) are now read correctly, so the whole-home speed does not drop out for them. SpiderRed also builds the device list less often while it searches the network, and checks the size of the Windows connection table before it reads it.
 - A device at home that is reached through its public IPv6 address is no longer counted as the internet. SpiderRed now knows the IPv6 network of your adapter, so Activity shows such a device as a device at home and History does not add its traffic to the internet totals.
 - Two copies of SpiderRed that run at the same time (for example one built from source next to the installed one) no longer stop each other's reading of network use every minute. SpiderRed also says in its log when Windows dropped network events, and says only once that it cannot read network use without administrator rights.
 - SpiderRed forgets the addresses of a device that it has not seen for a week, and keeps the newest one. Phones and PCs get a new IPv6 address every day, so the list of addresses grew for ever and was read again every few seconds.
