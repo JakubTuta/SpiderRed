@@ -61,5 +61,18 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     css: false,
     env: { VITE_API_BASE_URL: 'http://api.test', VITE_API_TOKEN: 'test-token' },
+    // Only for `bun run --cwd web test --coverage`, run by hand. There is no coverage gate.
+    coverage: {
+      provider: 'v8',
+      reporter: ['text'],
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: [
+        'src/api/generated/**',
+        'src/components/ui/**',
+        'src/routeTree.gen.ts',
+        'src/test/**',
+        '**/*.test.*',
+      ],
+    },
   },
 })
