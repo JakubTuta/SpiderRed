@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use spiderred_core::api::{HomeTraffic, Settings};
 use spiderred_core::discovery::allowed_tcp_target;
-use spiderred_core::home_traffic::{Counters, moved, rate};
+use spiderred_core::home_traffic::{Counters, Rate, moved};
 use spiderred_core::lan::http;
 use spiderred_core::lan::upnp::{Counter, WanEndpoint, counter_request, parse_counter};
 use spiderred_core::net_source::{NetSource, TcpLimits};
@@ -39,6 +39,8 @@ pub(crate) struct HomeTrafficPoller {
     every: Duration,
     clock: Clock,
     previous: Option<Counters>,
+    /// The speed measured last, which tells a wrap-around of a counter from a restart.
+    last_rate: Option<Rate>,
     failures: u32,
     /// Too many failures: wait for the next search to find the router again.
     parked: bool,
@@ -62,6 +64,7 @@ impl HomeTrafficPoller {
             every: config.home_traffic_interval,
             clock: config.clock.clone(),
             previous: None,
+            last_rate: None,
             failures: 0,
             parked: false,
             reported: false,
@@ -82,6 +85,7 @@ impl HomeTrafficPoller {
                     }
                     // A new search found the router again: start over.
                     self.previous = None;
+                    self.last_rate = None;
                     self.failures = 0;
                     self.parked = false;
                 }
@@ -124,10 +128,12 @@ impl HomeTrafficPoller {
                     sent,
                     at: self.clock.now(),
                 };
-                let report = match self.previous.and_then(|before| {
-                    Some((rate(&before, &counters)?, moved(&before, &counters)?))
-                }) {
-                    Some((speed, passed)) => TrafficReport::Rate(
+                let passed = self
+                    .previous
+                    .and_then(|before| moved(&before, &counters, self.last_rate.as_ref()));
+                self.last_rate = passed.map(|passed| passed.rate());
+                let report = match (passed, self.last_rate) {
+                    (Some(passed), Some(speed)) => TrafficReport::Rate(
                         HomeTraffic {
                             download_bytes_per_sec: speed.download_bytes_per_sec,
                             upload_bytes_per_sec: speed.upload_bytes_per_sec,
@@ -135,7 +141,7 @@ impl HomeTrafficPoller {
                         },
                         passed,
                     ),
-                    None => TrafficReport::Working,
+                    _ => TrafficReport::Working,
                 };
                 self.previous = Some(counters);
                 self.reported = true;

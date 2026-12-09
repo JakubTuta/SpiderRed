@@ -190,7 +190,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - **One switch.** Same setting as ADR-015: "Search my network", off by default.
 - **Data.** The name, maker, model and device type from the description, and (router only) two byte counters. Nothing leaves the LAN.
 
-**Consequences.** A device with a malicious description can only fill its own name field (cleaned and limited to 64 characters), because the address is checked before the connection and the answer is parsed with fixed limits. Some devices answer slowly or never. Those cost one 3-second wait, at most 4 at a time.
+**Consequences.** A device with a malicious description can only fill its own name field (cleaned and limited to 64 characters), because the address is checked before the connection and the answer is parsed with fixed limits. Some devices answer slowly or never. Those cost one 3-second wait, at most 4 at a time. The router's byte counters are 32-bit on many routers and a restart looks like a wrap-around, so a drop from the top half of the range counts as a wrap only when the speed it implies is at most four times the last speed plus 50 Mbit/s, and never more than 10 Gbit/s. The uptime of the WAN connection (`GetStatusInfo`) would be a sturdier signal, but it could not be tried against a real router, so the check is a pure rule that is tested without one.
 
 ---
 
