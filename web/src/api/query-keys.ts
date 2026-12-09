@@ -11,6 +11,7 @@ export const queryKeys = {
   insights: ['insights'] as const,
   lookups: ['lookups'] as const,
   updates: ['updates'] as const,
+  helper: ['helper'] as const,
   blocking: ['blocking'] as const,
   router: ['router'] as const,
   blockListRefresh: ['block-list-refresh'] as const,

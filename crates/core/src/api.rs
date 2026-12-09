@@ -49,6 +49,17 @@ impl std::fmt::Debug for DesktopConnection {
     }
 }
 
+/// Whether the desktop app can reach its backend. The `helper_status` command answers with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum HelperStatus {
+    /// The backend answers.
+    Running,
+    /// The service is installed but does not answer. Windows starts it again after a crash.
+    Stopped,
+}
+
 /// Where a backend runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

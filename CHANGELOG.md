@@ -88,6 +88,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Changed
 
+- When the background helper stops answering, SpiderRed now says so and waits for it, and goes on with the same devices and history when it is back. Before, the app started a second copy of itself with its own empty history.
 - A long look at the history, such as a year, no longer holds up saving or the other pages. SpiderRed reads its database on separate connections.
 - **SpiderRed keeps all its information in the folder you installed it in**, in a folder called `data`, and no longer in `C:\ProgramData`. An update keeps it, and the information of an earlier version moves in once. The uninstaller removes it only when you tick the box. The installer asks for an empty or a new folder.
 - The background helper now starts on a PC that does not have the Visual C++ runtime installed. Before, it needed that runtime and could not start without it.

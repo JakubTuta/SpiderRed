@@ -18,8 +18,8 @@ const HEALTH_TIMEOUT: Duration = Duration::from_secs(1);
 /// The most bytes read from one answer: the head plus the largest body we accept.
 const MAX_ANSWER: u64 = 128 * 1024;
 
-/// Where a backend listens and the token it expects.
-#[derive(Clone)]
+/// Where a backend listens and the token it expects. `Debug` hides the token.
+#[derive(Debug, Clone)]
 pub(crate) struct Connection {
     pub(crate) port: u16,
     pub(crate) token: ApiToken,

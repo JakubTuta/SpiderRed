@@ -1,10 +1,9 @@
 //! `SpiderRed` desktop app.
 //!
 //! A Tauri window around the React UI. The backend (`spiderred-server`) is the Windows Service
-//! when it is installed and answering. Otherwise it runs inside this process (ADR-020). Either
-//! way the UI learns where it listens through the `api_connection` command, together with the
-//! API token (ADR-019). Closing the
-//! window hides it to the tray; "Quit" in the tray menu exits.
+//! when it is installed. Otherwise it runs inside this process (ADR-020). Either way the UI
+//! learns where it listens through the `api_connection` command, together with the API token
+//! (ADR-019). Closing the window hides it to the tray; "Quit" in the tray menu exits.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
@@ -18,9 +17,9 @@ mod updates;
 
 use std::time::Duration;
 
-use backend::Backend;
+use backend::{Backend, HelperStopped};
 use block_lists::BlockLists;
-use spiderred_core::api::{BlockListRefresh, DesktopConnection, UpdateStatus};
+use spiderred_core::api::{BlockListRefresh, DesktopConnection, HelperStatus, UpdateStatus};
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
 use updates::Updates;
@@ -35,13 +34,25 @@ const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 #[tauri::command]
 async fn api_connection(backend: tauri::State<'_, Backend>) -> Result<DesktopConnection, String> {
     let connection = backend.connection().await.map_err(|error| {
-        tracing::error!(error = %format!("{error:#}"), "no backend to connect to");
+        // The service being down is normal for a few seconds, so it is not an error here.
+        if error.downcast_ref::<HelperStopped>().is_some() {
+            tracing::debug!("the SpiderRed service does not answer");
+        } else {
+            tracing::error!(error = %format!("{error:#}"), "no backend to connect to");
+        }
         "SpiderRed's background service is not answering.".to_owned()
     })?;
     Ok(DesktopConnection {
         base_url: connection.base_url(),
         token: connection.token.as_str().to_owned(),
     })
+}
+
+/// Whether the backend answers. The window asks every few seconds, to say so when the service
+/// stopped and to reload when it is back.
+#[tauri::command]
+async fn helper_status(backend: tauri::State<'_, Backend>) -> Result<HelperStatus, String> {
+    Ok(backend.status().await)
 }
 
 /// What the app knows about newer versions (ADR-028).
@@ -113,6 +124,7 @@ fn main() -> anyhow::Result<()> {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             api_connection,
+            helper_status,
             update_status,
             check_for_update,
             install_update,

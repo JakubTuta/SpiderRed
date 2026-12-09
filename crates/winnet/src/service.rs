@@ -228,6 +228,11 @@ pub fn process_id() -> Result<Option<u32>, ServiceError> {
     Ok(status.process_id.filter(|id| *id != 0))
 }
 
+/// Whether the service is installed, running or not. Any signed-in user may ask.
+pub fn is_installed() -> Result<bool, ServiceError> {
+    Ok(open(ServiceAccess::QUERY_STATUS)?.is_some())
+}
+
 /// The ids of the processes that listen on `port` of this PC's own address (`127.0.0.1`) or on
 /// every address. Empty when nothing listens or the table cannot be read.
 ///
@@ -317,6 +322,15 @@ mod tests {
     fn can_ask_for_the_process_of_the_service_without_rights() {
         // Whether the service is installed on this PC is not known here, only that asking works.
         assert!(process_id().is_ok());
+    }
+
+    #[test]
+    fn says_the_service_is_installed_whenever_it_runs() {
+        // Whether the service is installed on this PC is not known here. A running one is.
+        let installed = is_installed().unwrap();
+        if process_id().unwrap().is_some() {
+            assert!(installed);
+        }
     }
 
     #[test]

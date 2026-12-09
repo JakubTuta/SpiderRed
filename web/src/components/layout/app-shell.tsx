@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { HelperBanner } from '@/features/helper/helper-banner'
 import { useSettings } from '@/features/settings/use-settings'
 
 const LINKS = [
@@ -47,6 +48,7 @@ export function AppShell({ children, live = true }: { children: ReactNode; live?
             </ul>
           </nav>
         </header>
+        <HelperBanner />
         {live ? null : (
           <p
             role="status"

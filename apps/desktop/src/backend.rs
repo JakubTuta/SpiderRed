@@ -1,12 +1,19 @@
-//! Where the `SpiderRed` backend runs: as the Windows Service when it is there, otherwise inside
-//! this app (ADR-020).
+//! Where the `SpiderRed` backend runs: as the Windows Service when it is installed, otherwise
+//! inside this app (ADR-020).
+//!
+//! An installed service that does not answer is not replaced. A second backend would open a
+//! second database, and the person would see their device names and history disappear. The app
+//! reports [`HelperStopped`] and asks again on the next request, until the service answers.
 
+use std::fmt;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
+use spiderred_core::api::HelperStatus;
+use spiderred_core::net_source::NetSource;
 use spiderred_server::{ApiToken, App, ServerConfig};
 use spiderred_store::Store;
 use spiderred_winnet::WinNetSource;
@@ -24,11 +31,55 @@ const DEV_ORIGIN: &str = "http://localhost:5173";
 /// Set this to `1` to make a debug build use the installed service. Release builds always try.
 const USE_SERVICE_VARIABLE: &str = "SPIDERRED_USE_SERVICE";
 
-/// How often a service that stopped answering is asked again before the app gives up on it.
-const SERVICE_RETRIES: u32 = 3;
+/// The service is installed but does not answer. Windows restarts it after a crash; a service
+/// that someone stopped by hand stays stopped.
+#[derive(Debug)]
+pub(crate) struct HelperStopped;
 
-/// How long to wait between those questions. A service that crashed comes back within seconds.
-const SERVICE_RETRY_PAUSE: Duration = Duration::from_millis(1500);
+impl fmt::Display for HelperStopped {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("the SpiderRed service is installed but does not answer")
+    }
+}
+
+impl std::error::Error for HelperStopped {}
+
+/// What this PC offers the app: the service and the network. Tests replace it.
+pub(crate) trait Environment: Send + Sync + 'static {
+    /// Whether this build looks for the service at all.
+    fn uses_service(&self) -> bool;
+    /// The service, if it is running and answering.
+    async fn find_service(&self) -> Option<Connection>;
+    /// Whether the service is installed, running or not.
+    async fn service_installed(&self) -> bool;
+    /// What the in-process backend reads the network with.
+    fn net_source(&self) -> Arc<dyn NetSource>;
+}
+
+/// The real PC.
+pub(crate) struct Pc;
+
+impl Environment for Pc {
+    fn uses_service(&self) -> bool {
+        !cfg!(debug_assertions) || std::env::var(USE_SERVICE_VARIABLE).is_ok_and(|v| v == "1")
+    }
+
+    async fn find_service(&self) -> Option<Connection> {
+        connect::find_service().await
+    }
+
+    async fn service_installed(&self) -> bool {
+        // A Windows call, so it stays off the async threads. When Windows cannot be asked, the
+        // service counts as installed: starting a second backend is the worse mistake.
+        tokio::task::spawn_blocking(|| spiderred_winnet::service::is_installed().unwrap_or(true))
+            .await
+            .unwrap_or(true)
+    }
+
+    fn net_source(&self) -> Arc<dyn NetSource> {
+        Arc::new(WinNetSource::new())
+    }
+}
 
 /// Which backend the app talks to.
 enum Current {
@@ -46,7 +97,8 @@ struct Running {
 }
 
 /// The backend this app uses, kept in Tauri's managed state.
-pub(crate) struct Backend {
+pub(crate) struct Backend<E: Environment = Pc> {
+    environment: E,
     /// Where the in-process backend keeps its database.
     data_dir: PathBuf,
     current: Mutex<Current>,
@@ -55,23 +107,34 @@ pub(crate) struct Backend {
 }
 
 impl Backend {
-    /// Uses the service if it answers (always in release builds, in debug builds only when
+    /// Uses the service when it is installed (always in release builds, in debug builds only when
     /// `SPIDERRED_USE_SERVICE=1`), otherwise starts a backend inside the app.
     pub(crate) async fn start(app: &AppHandle) -> anyhow::Result<Self> {
         let data_dir = app
             .path()
             .app_local_data_dir()
             .context("could not find the folder for SpiderRed's data")?;
-        let shutdown = CancellationToken::new();
+        Self::new(Pc, data_dir).await
+    }
+}
 
-        let current = if let Some(connection) = find_service_if_wanted().await {
-            tracing::info!(port = connection.port, "using the SpiderRed service");
+impl<E: Environment> Backend<E> {
+    async fn new(environment: E, data_dir: PathBuf) -> anyhow::Result<Self> {
+        let shutdown = CancellationToken::new();
+        let service = environment.uses_service()
+            && (environment.find_service().await.is_some()
+                || environment.service_installed().await);
+        let current = if service {
+            tracing::info!("using the SpiderRed service");
             Current::Service
         } else {
-            tracing::info!("the SpiderRed service is not available; running inside the app");
-            Current::InProcess(start_in_process(&data_dir, shutdown.clone()).await?)
+            tracing::info!("the SpiderRed service is not installed; running inside the app");
+            Current::InProcess(
+                start_in_process(&data_dir, environment.net_source(), shutdown.clone()).await?,
+            )
         };
         Ok(Self {
+            environment,
             data_dir,
             current: Mutex::new(current),
             shutdown,
@@ -80,35 +143,43 @@ impl Backend {
 
     /// How to reach the backend right now.
     ///
-    /// When the service stopped answering it gets a few seconds to come back (Windows restarts
-    /// it after a crash). If it does not, the app starts its own backend and keeps it until it
-    /// quits (fail open: the app works, only what needs the service is missing).
+    /// With the service, the answer is [`HelperStopped`] while it does not answer, and the next
+    /// call looks again, so the app is back on the same data when the service is. The app starts
+    /// its own backend only when the service is gone altogether (uninstalled while the app ran),
+    /// and keeps it until it quits.
     pub(crate) async fn connection(&self) -> anyhow::Result<Connection> {
-        let mut current = self.current.lock().await;
-        let service = match &*current {
-            Current::InProcess(running) => return Ok(running.connection.clone()),
-            Current::Service => {
-                let mut found = None;
-                for attempt in 0..SERVICE_RETRIES {
-                    if attempt > 0 {
-                        tokio::time::sleep(SERVICE_RETRY_PAUSE).await;
-                    }
-                    found = connect::find_service().await;
-                    if found.is_some() {
-                        break;
-                    }
-                }
-                found
-            }
-        };
-        if let Some(connection) = service {
+        if let Current::InProcess(running) = &*self.current.lock().await {
+            return Ok(running.connection.clone());
+        }
+        if let Some(connection) = self.environment.find_service().await {
             return Ok(connection);
         }
-        tracing::warn!("the SpiderRed service stopped answering; running inside the app");
-        let running = start_in_process(&self.data_dir, self.shutdown.clone()).await?;
+        if self.environment.service_installed().await {
+            return Err(HelperStopped.into());
+        }
+
+        tracing::warn!("the SpiderRed service was removed; running inside the app");
+        let mut current = self.current.lock().await;
+        if let Current::InProcess(running) = &*current {
+            return Ok(running.connection.clone());
+        }
+        let running = start_in_process(
+            &self.data_dir,
+            self.environment.net_source(),
+            self.shutdown.clone(),
+        )
+        .await?;
         let connection = running.connection.clone();
         *current = Current::InProcess(running);
         Ok(connection)
+    }
+
+    /// Whether the backend can be reached now.
+    pub(crate) async fn status(&self) -> HelperStatus {
+        match self.connection().await {
+            Ok(_) => HelperStatus::Running,
+            Err(_) => HelperStatus::Stopped,
+        }
     }
 
     /// Cancelled when the app quits.
@@ -132,19 +203,10 @@ impl Backend {
     }
 }
 
-async fn find_service_if_wanted() -> Option<Connection> {
-    let wanted =
-        !cfg!(debug_assertions) || std::env::var(USE_SERVICE_VARIABLE).is_ok_and(|v| v == "1");
-    if wanted {
-        connect::find_service().await
-    } else {
-        None
-    }
-}
-
 /// Opens the database, binds a random loopback port and starts serving.
 async fn start_in_process(
     data_dir: &std::path::Path,
+    source: Arc<dyn NetSource>,
     shutdown: CancellationToken,
 ) -> anyhow::Result<Running> {
     let db_path = data_dir.join("spiderred.db");
@@ -169,7 +231,6 @@ async fn start_in_process(
     }
 
     let local_addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let source = Arc::new(WinNetSource::new());
     let server = App::new(local_addr, config, source, Arc::new(store), shutdown)
         .await
         .context("the backend could not start")?;
@@ -183,4 +244,180 @@ async fn start_in_process(
         connection: Connection { port, token },
         task,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use spiderred_core::fake::FakeNetSource;
+
+    use super::*;
+
+    /// A PC where the tests decide what the service does.
+    struct FakePc {
+        uses_service: bool,
+        service: std::sync::Mutex<Option<Connection>>,
+        installed: std::sync::atomic::AtomicBool,
+    }
+
+    impl FakePc {
+        fn new(uses_service: bool, service: Option<Connection>, installed: bool) -> Self {
+            Self {
+                uses_service,
+                service: std::sync::Mutex::new(service),
+                installed: installed.into(),
+            }
+        }
+
+        fn set_service(&self, service: Option<Connection>) {
+            *self.service.lock().unwrap() = service;
+        }
+
+        fn set_installed(&self, installed: bool) {
+            self.installed.store(installed, Ordering::SeqCst);
+        }
+    }
+
+    impl Environment for Arc<FakePc> {
+        fn uses_service(&self) -> bool {
+            self.uses_service
+        }
+
+        fn find_service(&self) -> impl Future<Output = Option<Connection>> {
+            std::future::ready(self.service.lock().unwrap().clone())
+        }
+
+        fn service_installed(&self) -> impl Future<Output = bool> {
+            std::future::ready(self.installed.load(Ordering::SeqCst))
+        }
+
+        fn net_source(&self) -> Arc<dyn NetSource> {
+            Arc::new(FakeNetSource::new())
+        }
+    }
+
+    fn connection(port: u16) -> Connection {
+        Connection {
+            port,
+            token: ApiToken::generate().unwrap(),
+        }
+    }
+
+    /// A folder of its own for one test, removed when it ends.
+    struct DataDir(PathBuf);
+
+    impl DataDir {
+        fn new() -> Self {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "spiderred-backend-test-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::SeqCst)
+            ));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn has_database(&self) -> bool {
+            self.0.join("spiderred.db").exists()
+        }
+    }
+
+    impl Drop for DataDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    async fn backend(pc: &Arc<FakePc>, dir: &DataDir) -> Backend<Arc<FakePc>> {
+        Backend::new(Arc::clone(pc), dir.0.clone()).await.unwrap()
+    }
+
+    fn is_helper_stopped(error: &anyhow::Error) -> bool {
+        error.downcast_ref::<HelperStopped>().is_some()
+    }
+
+    #[tokio::test]
+    async fn runs_inside_the_app_when_the_service_is_not_installed() {
+        let pc = Arc::new(FakePc::new(true, None, false));
+        let dir = DataDir::new();
+        let backend = backend(&pc, &dir).await;
+
+        let connection = backend.connection().await.unwrap();
+
+        let answer = connect::get(&connection, "/api/v1/health", Duration::from_secs(2))
+            .await
+            .unwrap();
+        assert_eq!(answer.status, 200);
+        assert!(dir.has_database());
+        assert_eq!(backend.status().await, HelperStatus::Running);
+        backend.shutdown_token().cancel();
+    }
+
+    #[tokio::test]
+    async fn ignores_the_service_when_the_build_does_not_use_it() {
+        let pc = Arc::new(FakePc::new(false, Some(connection(4120)), true));
+        let dir = DataDir::new();
+        let backend = backend(&pc, &dir).await;
+
+        assert_ne!(backend.connection().await.unwrap().port, 4120);
+        assert!(dir.has_database());
+        backend.shutdown_token().cancel();
+    }
+
+    #[tokio::test]
+    async fn waits_for_an_installed_service_that_is_not_up_yet() {
+        // The service starts a little after sign-in: the app must not open its own database.
+        let pc = Arc::new(FakePc::new(true, None, true));
+        let dir = DataDir::new();
+        let backend = backend(&pc, &dir).await;
+
+        let error = backend.connection().await.unwrap_err();
+        assert!(is_helper_stopped(&error), "{error:#}");
+        assert_eq!(backend.status().await, HelperStatus::Stopped);
+        assert!(!dir.has_database());
+
+        pc.set_service(Some(connection(4120)));
+        assert_eq!(backend.connection().await.unwrap().port, 4120);
+        assert_eq!(backend.status().await, HelperStatus::Running);
+        assert!(!dir.has_database());
+    }
+
+    #[tokio::test]
+    async fn goes_back_to_the_service_when_it_answers_again() {
+        let pc = Arc::new(FakePc::new(true, Some(connection(4120)), true));
+        let dir = DataDir::new();
+        let backend = backend(&pc, &dir).await;
+        assert_eq!(backend.connection().await.unwrap().port, 4120);
+
+        // It crashes, and stays down longer than the old three tries of 1.5 s.
+        pc.set_service(None);
+        for _ in 0..5 {
+            let error = backend.connection().await.unwrap_err();
+            assert!(is_helper_stopped(&error), "{error:#}");
+        }
+
+        // Windows restarts it on another port.
+        pc.set_service(Some(connection(4555)));
+        assert_eq!(backend.connection().await.unwrap().port, 4555);
+        assert!(!dir.has_database(), "a second database was opened");
+    }
+
+    #[tokio::test]
+    async fn runs_inside_the_app_when_the_service_is_removed_while_the_app_runs() {
+        let pc = Arc::new(FakePc::new(true, Some(connection(4120)), true));
+        let dir = DataDir::new();
+        let backend = backend(&pc, &dir).await;
+
+        pc.set_service(None);
+        pc.set_installed(false);
+        let first = backend.connection().await.unwrap();
+        assert!(dir.has_database());
+
+        // It keeps that backend, and does not start another one for every question.
+        let second = backend.connection().await.unwrap();
+        assert_eq!(first.port, second.port);
+        backend.shutdown_token().cancel();
+    }
 }
