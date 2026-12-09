@@ -8,7 +8,8 @@
 
 use std::time::Duration;
 
-use axum::http::StatusCode;
+use axum::body::Body;
+use axum::http::{StatusCode, header};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};
@@ -21,7 +22,7 @@ use spiderred_core::net_source::CallerRights;
 #[path = "support/harness.rs"]
 mod harness_support;
 
-use harness_support::{Harness, get_json, harness, send_empty, send_json};
+use harness_support::{Harness, get_json, harness, json_of, request, send, send_empty, send_json};
 
 fn program_rule(program: &str) -> Value {
     json!({
@@ -146,6 +147,29 @@ async fn refuses_a_program_that_windows_needs() {
     }
     assert_eq!(rule_count(&h).await, 0);
     assert!(change_texts(&h).await.is_empty());
+}
+
+#[tokio::test]
+async fn says_too_big_and_not_bad_request_for_a_json_body_over_the_limit() {
+    let h = harness(BackendMode::Service).await;
+    let big = format!(r#"{{"subject":"{}"}}"#, "a".repeat(3 * 1024 * 1024));
+
+    let response = send(
+        &h.router,
+        request("POST", "/api/v1/rules")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(big))
+            .unwrap(),
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "application/problem+json"
+    );
+    let problem = json_of(response).await;
+    assert_eq!(problem["status"], 413);
 }
 
 #[tokio::test]

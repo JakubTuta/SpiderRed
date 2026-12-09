@@ -215,7 +215,7 @@ pub fn digest_text(report: &WeekReport) -> Option<ToastText> {
     if pc.measured_seconds > 0 {
         let compared = match report.comparison {
             WeekComparison::Compared { percent } => {
-                format!(", {} than the week before", plain::change(percent))
+                format!(", {}", plain::compared(percent, "", "the week before"))
             }
             WeekComparison::NotKept | WeekComparison::TooLittleMeasured => String::new(),
         };
@@ -350,9 +350,9 @@ fn change_news(report: &WeekReport) -> Option<Insight> {
         InsightTone::News,
         title.to_owned(),
         format!(
-            "This PC used {} this week, {} per hour than the week before ({}).",
+            "This PC used {} this week, {} ({}).",
             plain::bytes(this_bytes),
-            plain::change(percent),
+            plain::compared(percent, " per hour", "the week before"),
             plain::bytes(before_bytes),
         ),
         Some(("Open History", InsightPage::History)),
@@ -1216,6 +1216,17 @@ mod tests {
         assert_eq!(
             text.body,
             "This PC used 5.2 GB in the last 7 days, about 41% more than the week before. Open SpiderRed to see more."
+        );
+    }
+
+    #[test]
+    fn digest_says_about_the_same_when_the_week_did_not_change() {
+        let mut report = busy_report();
+        report.comparison = WeekComparison::Compared { percent: 0 };
+        let text = digest_text(&report).expect("summary").body;
+        assert!(
+            text.contains("in the last 7 days, about the same as the week before."),
+            "{text}"
         );
     }
 

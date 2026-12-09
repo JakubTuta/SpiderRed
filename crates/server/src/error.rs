@@ -328,6 +328,9 @@ where
                 "Invalid request",
                 "The request does not have the expected fields.",
             )),
+            Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => Err(
+                ApiError::payload_too_large("The request is bigger than this route takes."),
+            ),
             Err(_) => Err(ApiError::bad_request("The request is not valid JSON.")),
         }
     }

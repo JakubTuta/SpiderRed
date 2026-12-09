@@ -76,10 +76,22 @@ pub fn list<S: AsRef<str>>(names: &[S]) -> String {
     }
 }
 
-/// A change in percent as words: "about 40% more", "about 25% less". The sign picks the word.
-pub fn change(percent: i32) -> String {
-    let word = if percent < 0 { "less" } else { "more" };
-    format!("about {}% {word}", percent.unsigned_abs())
+/// A change in percent compared with something, in words: "about 40% more than the week
+/// before", "about 25% less than the week before", and "about the same as the week before" when
+/// nothing changed. The sign picks the word. `per` goes after the amount, for example
+/// " per hour", and is usually empty.
+pub fn compared(percent: i32, per: &str, reference: &str) -> String {
+    match percent {
+        0 => format!("about the same{per} as {reference}"),
+        ..0 => format!(
+            "about {}% less{per} than {reference}",
+            percent.unsigned_abs()
+        ),
+        _ => format!(
+            "about {}% more{per} than {reference}",
+            percent.unsigned_abs()
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -139,8 +151,25 @@ mod tests {
 
     #[test]
     fn says_a_change_as_more_or_less() {
-        assert_eq!(change(40), "about 40% more");
-        assert_eq!(change(-25), "about 25% less");
-        assert_eq!(change(0), "about 0% more");
+        assert_eq!(
+            compared(40, "", "the week before"),
+            "about 40% more than the week before"
+        );
+        assert_eq!(
+            compared(-25, " per hour", "last week"),
+            "about 25% less per hour than last week"
+        );
+    }
+
+    #[test]
+    fn says_about_the_same_and_not_zero_percent_more_when_nothing_changed() {
+        assert_eq!(
+            compared(0, "", "the week before"),
+            "about the same as the week before"
+        );
+        assert_eq!(
+            compared(0, " per hour", "the week before"),
+            "about the same per hour as the week before"
+        );
     }
 }
