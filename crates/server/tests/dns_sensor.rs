@@ -7,7 +7,7 @@
 )]
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -67,7 +67,17 @@ struct Upstream {
     failing: Arc<AtomicBool>,
     /// How long it waits before it answers, in milliseconds.
     delay_ms: Arc<AtomicU64>,
+    /// Sends a forged answer just before the real one: one of the `FORGED_*` numbers, or 0.
+    forging: Arc<AtomicU8>,
+    /// Answers over UDP with "too big for UDP, ask again over TCP" (the TC bit).
+    truncating: Arc<AtomicBool>,
 }
+
+/// What is wrong with a forged answer. The forged answer says 66.66.66.66.
+const FORGED_ID: u8 = 1;
+const FORGED_QUESTION: u8 = 2;
+const FORGED_NOT_AN_ANSWER: u8 = 3;
+const FORGED_SOURCE: u8 = 4;
 
 impl Upstream {
     async fn start() -> Self {
@@ -89,13 +99,17 @@ impl Upstream {
             silent: Arc::default(),
             failing: Arc::default(),
             delay_ms: Arc::default(),
+            forging: Arc::default(),
+            truncating: Arc::default(),
         };
-        let (received, sent, silent, failing, delay_ms) = (
+        let (received, sent, silent, failing, delay_ms, forging, truncating) = (
             Arc::clone(&upstream.received),
             Arc::clone(&upstream.sent),
             Arc::clone(&upstream.silent),
             Arc::clone(&upstream.failing),
             Arc::clone(&upstream.delay_ms),
+            Arc::clone(&upstream.forging),
+            Arc::clone(&upstream.truncating),
         );
         let udp = Arc::new(udp);
         tokio::spawn(async move {
@@ -113,7 +127,24 @@ impl Upstream {
                 if failing.load(Ordering::Relaxed) {
                     reply = server_failure_for(&query);
                 }
+                if truncating.load(Ordering::Relaxed) {
+                    reply[2] |= 0x02;
+                    // A truncated answer carries no records.
+                    reply.truncate(query.len());
+                    reply[6..8].copy_from_slice(&[0, 0]);
+                }
                 let wait = Duration::from_millis(delay_ms.load(Ordering::Relaxed));
+                let forged = forging.load(Ordering::Relaxed);
+                if forged != 0 {
+                    let forgery = forged_answer(&query, forged);
+                    if forged == FORGED_SOURCE {
+                        // From a port the sensor never asked.
+                        let stranger = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+                        let _ = stranger.send_to(&forgery, from).await;
+                    } else {
+                        let _ = udp.send_to(&forgery, from).await;
+                    }
+                }
                 let (udp, sent) = (Arc::clone(&udp), Arc::clone(&sent));
                 tokio::spawn(async move {
                     tokio::time::sleep(wait).await;
@@ -175,6 +206,22 @@ fn answer_for(query: &[u8]) -> Vec<u8> {
     reply
 }
 
+/// An answer that says 66.66.66.66 and is wrong in the way `flaw` says. The wrong source is for
+/// the caller to arrange: the answer itself is right.
+fn forged_answer(query: &[u8], flaw: u8) -> Vec<u8> {
+    let mut reply = answer_for(query);
+    let end = reply.len();
+    reply[end - 4..].copy_from_slice(&[66, 66, 66, 66]);
+    match flaw {
+        FORGED_ID => reply[0] ^= 0xFF,
+        // The first letter of the name.
+        FORGED_QUESTION => reply[13] ^= 0x01,
+        FORGED_NOT_AN_ANSWER => reply[2] &= 0x7F,
+        _ => {}
+    }
+    reply
+}
+
 /// "Server failure" for `query`, as a name server in trouble sends it.
 fn server_failure_for(query: &[u8]) -> Vec<u8> {
     let question = first_question(query).unwrap();
@@ -197,7 +244,12 @@ struct Harness {
 const BUDGET: Duration = Duration::from_millis(600);
 const HEDGE: Duration = Duration::from_millis(100);
 
-fn config(mode: BackendMode, upstreams: &[&Upstream], hedge: Duration) -> ServerConfig {
+fn config(
+    mode: BackendMode,
+    upstreams: &[&Upstream],
+    hedge: Duration,
+    tcp_idle: Duration,
+) -> ServerConfig {
     ServerConfig {
         mode,
         dns_upstream_addresses: upstreams
@@ -206,6 +258,7 @@ fn config(mode: BackendMode, upstreams: &[&Upstream], hedge: Duration) -> Server
             .collect(),
         dns_lookup_budget: BUDGET,
         dns_hedge_delay: hedge,
+        dns_tcp_idle: tcp_idle,
         ..ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap())
     }
 }
@@ -216,6 +269,16 @@ async fn harness_in(mode: BackendMode) -> Harness {
 
 /// `count` name servers, each on a port of its own, and a hedge delay.
 async fn harness_with(mode: BackendMode, count: usize, hedge: Duration) -> Harness {
+    harness_idle(mode, count, hedge, Duration::from_secs(5)).await
+}
+
+/// Like [`harness_with`], and a TCP connection that sends nothing is closed after `tcp_idle`.
+async fn harness_idle(
+    mode: BackendMode,
+    count: usize,
+    hedge: Duration,
+    tcp_idle: Duration,
+) -> Harness {
     let source = Arc::new(FakeNetSource::new());
     source.set_network(Some(network()));
     let upstream = Upstream::start().await;
@@ -226,7 +289,7 @@ async fn harness_with(mode: BackendMode, count: usize, hedge: Duration) -> Harne
     let all: Vec<&Upstream> = std::iter::once(&upstream).chain(later.iter()).collect();
     let app = App::new(
         ADDR.parse().unwrap(),
-        config(mode, &all, hedge),
+        config(mode, &all, hedge, tcp_idle),
         Arc::clone(&source) as _,
         Arc::new(Store::open_in_memory().unwrap()),
         CancellationToken::new(),
@@ -540,6 +603,72 @@ async fn keeps_the_answer_of_a_slow_name_server_that_comes_after_the_next_was_as
     );
 }
 
+const FORGERIES: [(u8, &str); 4] = [
+    (FORGED_ID, "an answer with another id"),
+    (FORGED_QUESTION, "an answer to another question"),
+    (FORGED_NOT_AN_ANSWER, "a packet that is not an answer"),
+    (FORGED_SOURCE, "an answer from a port nobody asked"),
+];
+
+#[tokio::test]
+async fn passes_the_too_big_flag_on_so_the_device_asks_again_over_tcp() {
+    let mut h = harness().await;
+    turn_on(&mut h).await;
+    h.upstream.truncating.store(true, Ordering::Relaxed);
+    let query = lookup(0x5005, "big.example.com");
+
+    let over_udp = ask(sensor_port(&h), &query).await.expect("an answer");
+    let header = parse_header(&over_udp).unwrap();
+    assert!(header.truncated, "the device is told to come back over TCP");
+    assert_eq!(header.id, 0x5005);
+    assert!(!is_the_usual_answer(&over_udp), "no answer is in it");
+
+    let over_tcp = ask_over_tcp(Ipv4Addr::LOCALHOST, sensor_port(&h), &query)
+        .await
+        .expect("an answer over TCP");
+    assert!(!parse_header(&over_tcp).unwrap().truncated);
+    assert!(is_the_usual_answer(&over_tcp), "the whole answer");
+}
+
+#[tokio::test]
+async fn waits_for_the_real_answer_after_a_forged_one() {
+    for (flaw, what) in FORGERIES {
+        let mut h = harness().await;
+        turn_on(&mut h).await;
+        h.upstream.forging.store(flaw, Ordering::Relaxed);
+        // The forgery comes first, the real answer a little later.
+        h.upstream.delay_ms.store(80, Ordering::Relaxed);
+
+        let answer = ask(sensor_port(&h), &lookup(0x5003, "forged.example.com"))
+            .await
+            .expect("an answer");
+
+        assert!(is_the_usual_answer(&answer), "{what} was taken");
+        assert_eq!(parse_header(&answer).unwrap().id, 0x5003, "{what}");
+    }
+}
+
+#[tokio::test]
+async fn takes_no_forged_answer_when_the_real_one_does_not_come() {
+    for (flaw, what) in FORGERIES {
+        let mut h = harness().await;
+        turn_on(&mut h).await;
+        h.upstream.forging.store(flaw, Ordering::Relaxed);
+        h.upstream.delay_ms.store(5_000, Ordering::Relaxed);
+
+        let answer = ask(sensor_port(&h), &lookup(0x5004, "forged.example.com"))
+            .await
+            .expect("an answer");
+
+        assert!(!answer.ends_with(&[66, 66, 66, 66]), "{what} was taken");
+        assert_eq!(
+            parse_header(&answer).unwrap().rcode,
+            2,
+            "{what}: the device is told the lookup failed"
+        );
+    }
+}
+
 #[tokio::test]
 async fn asks_the_next_name_server_at_once_when_the_first_says_server_failure() {
     // The hedge delay is longer than the budget: only the failure can send it on.
@@ -642,6 +771,32 @@ async fn ask_over_tcp(from: Ipv4Addr, target: SocketAddr, query: &[u8]) -> Optio
     let mut answer = vec![0_u8; usize::from(u16::from_be_bytes(length))];
     stream.read_exact(&mut answer).await.ok()?;
     Some(answer)
+}
+
+#[tokio::test]
+async fn closes_a_tcp_connection_that_sends_nothing_and_frees_its_place() {
+    let mut h = harness_idle(BackendMode::Service, 1, HEDGE, Duration::from_millis(300)).await;
+    turn_on(&mut h).await;
+    let target = sensor_port(&h);
+    let noisy = Ipv4Addr::new(127, 0, 0, 2);
+
+    // Four connections that say nothing fill the places of this device.
+    let mut idle = Vec::new();
+    for _ in 0..4 {
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.bind(SocketAddr::from((noisy, 0))).unwrap();
+        idle.push(socket.connect(target).await.unwrap());
+    }
+
+    for stream in &mut idle {
+        let mut byte = [0_u8; 1];
+        let read = timeout(Duration::from_secs(2), stream.read(&mut byte))
+            .await
+            .expect("the sensor closes the connection after a short while");
+        assert_eq!(read.unwrap(), 0, "closed, nothing was sent back");
+    }
+    let answered = ask_over_tcp(noisy, target, &lookup(0x6004, "after.example.com")).await;
+    assert!(answered.is_some(), "the places are free again");
 }
 
 #[tokio::test]
@@ -935,7 +1090,12 @@ async fn needs_the_service_even_when_the_setting_was_saved_before() {
     let upstream = Upstream::start().await;
     let mut app = App::new(
         ADDR.parse().unwrap(),
-        config(BackendMode::InProcess, &[&upstream], HEDGE),
+        config(
+            BackendMode::InProcess,
+            &[&upstream],
+            HEDGE,
+            Duration::from_secs(5),
+        ),
         Arc::clone(&source) as _,
         store,
         CancellationToken::new(),

@@ -52,9 +52,6 @@ const OVERSIZED_LOG_EVERY: Duration = Duration::from_secs(60);
 /// The biggest answer that is read from a name server.
 const ANSWER_BYTES: usize = 65_535;
 
-/// A TCP connection that sends nothing for this long is closed.
-const TCP_IDLE: Duration = Duration::from_secs(5);
-
 /// How often the numbers on the status are refreshed. The network and the ports are looked at
 /// less often (see [`ServerConfig::dns_check_interval`]).
 const REFRESH: Duration = Duration::from_secs(2);
@@ -88,6 +85,7 @@ struct Shared {
     clock: Clock,
     lookup_budget: Duration,
     hedge_delay: Duration,
+    tcp_idle: Duration,
     upstream_addresses: Vec<SocketAddr>,
 }
 
@@ -246,6 +244,7 @@ impl DnsSensor {
             clock: config.clock.clone(),
             lookup_budget: config.dns_lookup_budget,
             hedge_delay: config.dns_hedge_delay,
+            tcp_idle: config.dns_tcp_idle,
             upstream_addresses: config.dns_upstream_addresses.clone(),
         });
         let (status, status_rx) = watch::channel(DnsSensorStatus::default());
@@ -751,13 +750,16 @@ async fn tcp_loop(listener: TcpListener, shared: Arc<Shared>, cancel: Cancellati
 /// Answers the lookups of one TCP connection, one after the other, until it goes quiet.
 async fn serve_tcp(mut stream: TcpStream, client: IpAddr, shared: &Shared) {
     loop {
-        let Some(query) = read_framed(&mut stream, TCP_IDLE).await else {
+        let Some(query) = read_framed(&mut stream, shared.tcp_idle).await else {
             return;
         };
         let Some(reply) = answer(shared, client, &query, true).await else {
             return;
         };
-        if write_framed(&mut stream, &reply, TCP_IDLE).await.is_none() {
+        if write_framed(&mut stream, &reply, shared.tcp_idle)
+            .await
+            .is_none()
+        {
             return;
         }
     }

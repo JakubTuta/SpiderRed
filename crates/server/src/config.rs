@@ -59,6 +59,8 @@ pub struct ServerConfig {
     /// How long a name server is alone with a lookup. After that the next one is asked as well,
     /// and the first answer wins.
     pub dns_hedge_delay: Duration,
+    /// A TCP connection to the DNS sensor that sends nothing for this long is closed.
+    pub dns_tcp_idle: Duration,
     /// Pass lookups on to these addresses, in this order, instead of the name servers of the PC.
     /// For tests.
     pub dns_upstream_addresses: Vec<SocketAddr>,
@@ -95,6 +97,7 @@ impl ServerConfig {
             dns_self_test_interval: Duration::from_mins(5),
             dns_lookup_budget: Duration::from_secs(2),
             dns_hedge_delay: Duration::from_millis(400),
+            dns_tcp_idle: Duration::from_secs(5),
             dns_upstream_addresses: Vec::new(),
             blocking_interval: Duration::from_secs(2),
             time_zone: Zone::system(),
