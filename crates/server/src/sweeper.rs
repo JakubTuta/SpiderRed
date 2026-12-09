@@ -24,7 +24,7 @@ use tokio::time::{MissedTickBehavior, interval, sleep};
 use tokio_util::sync::CancellationToken;
 
 use crate::config::ServerConfig;
-use crate::namer::Namer;
+use crate::namer::{NameSearch, Namer};
 
 /// Room for every update of one sweep (at most 1024 addresses answer) plus its start and end.
 pub(crate) const UPDATE_BACKLOG: usize = 2048;
@@ -175,7 +175,7 @@ impl Sweeper {
         let (found, completed) = self.probe_all(targets, shutdown).await;
         tracing::info!(found = found.len(), completed, "network search finished");
         if completed && self.enabled() {
-            let search = self.namer.collect(&network, &found, shutdown).await;
+            let search = self.collect_names(&network, &found, shutdown).await;
             self.publish_wan(search.wan).await;
             if !search.hints.is_empty() {
                 self.emit(DiscoveryUpdate::Hints(search.hints)).await;
@@ -186,6 +186,36 @@ impl Sweeper {
             at: Timestamp::now(),
         })
         .await;
+    }
+
+    /// Asks the devices that answered for their names. Stops asking as soon as the setting is
+    /// switched off, and keeps what was found until then.
+    async fn collect_names(
+        &self,
+        network: &RawNetwork,
+        found: &[Ipv4Addr],
+        shutdown: &CancellationToken,
+    ) -> NameSearch {
+        let stop = shutdown.child_token();
+        let mut settings = self.settings.clone();
+        let switched_off = async move {
+            // An error means the setting is gone, which ends the sweeper as well.
+            let _ = settings
+                .wait_for(|settings| !settings.discovery_enabled)
+                .await;
+        };
+        let names = self.namer.collect(network, found, &stop);
+        tokio::pin!(names, switched_off);
+        let mut stopped = false;
+        loop {
+            tokio::select! {
+                search = &mut names => break search,
+                () = &mut switched_off, if !stopped => {
+                    stop.cancel();
+                    stopped = true;
+                }
+            }
+        }
     }
 
     /// Hands the router's counter address to the traffic poller. A router that was found
@@ -395,6 +425,7 @@ mod tests {
     }
 
     struct Rig {
+        source: Arc<FakeNetSource>,
         sweeper: Sweeper,
         settings: watch::Sender<Settings>,
         wan: watch::Receiver<Option<WanEndpoint>>,
@@ -410,8 +441,15 @@ mod tests {
         });
         let (updates_tx, updates_rx) = mpsc::channel(UPDATE_BACKLOG);
         let (wan_tx, wan_rx) = watch::channel(None);
-        let sweeper = Sweeper::new(source, settings_rx, updates_tx, wan_tx, &config());
+        let sweeper = Sweeper::new(
+            Arc::clone(&source) as _,
+            settings_rx,
+            updates_tx,
+            wan_tx,
+            &config(),
+        );
         Rig {
+            source,
             sweeper,
             settings: settings_tx,
             wan: wan_rx,
@@ -483,6 +521,56 @@ mod tests {
             next(&mut updates).await.is_none(),
             "an unrelated setting must not start a sweep"
         );
+        shutdown.cancel();
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn stops_asking_for_names_when_search_is_switched_off_during_the_search() {
+        let rig = rig(true);
+        let Rig {
+            source,
+            sweeper,
+            settings,
+            mut updates,
+            ..
+        } = rig;
+        // One device answers, so it would be asked for its name over NetBIOS and DNS too.
+        source.set_arp_replies(std::collections::HashMap::from([(
+            "192.168.1.20".parse().unwrap(),
+            MacAddress::new([0xda, 0xa1, 0x19, 0x00, 0x00, 0x01]),
+        )]));
+        // Every question takes a while to be answered, like on a real network.
+        let asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = Arc::clone(&asked);
+        source.set_udp_responder(move |_| {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(300));
+            Vec::new()
+        });
+        let shutdown = CancellationToken::new();
+        let task = tokio::spawn(sweeper.run(shutdown.clone()));
+        while !asked.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+
+        settings.send_modify(|settings| settings.discovery_enabled = false);
+
+        let ended = tokio::time::timeout(Duration::from_secs(1), async {
+            while let Some(update) = updates.recv().await {
+                if matches!(update, DiscoveryUpdate::Ended { .. }) {
+                    return true;
+                }
+            }
+            false
+        })
+        .await;
+        assert_eq!(ended, Ok(true), "the search must end at once");
+        let asked_later = source
+            .udp_sent()
+            .iter()
+            .any(|query| matches!(query.target.port(), 137 | 53));
+        assert!(!asked_later, "no more names are asked for");
         shutdown.cancel();
         task.await.unwrap();
     }
