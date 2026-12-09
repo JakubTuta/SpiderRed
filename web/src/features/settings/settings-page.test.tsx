@@ -113,6 +113,24 @@ describe('SettingsPage', () => {
     expect(await screen.findByText('Searching your network now…')).toBeInTheDocument()
   })
 
+  it('says when the network is bigger than a search covers', async () => {
+    fake.settings = { ...fake.settings, discoveryEnabled: true }
+    fake.network = { ...connectedNetwork, subnet: '10.20.0.0/16', searchLimited: true }
+    renderWithProviders(<SettingsPage />)
+
+    expect(
+      await screen.findByText(/Your network is very big\. A search asks only the 254 addresses/),
+    ).toBeInTheDocument()
+  })
+
+  it('says nothing about the size of the network when a search covers it all', async () => {
+    fake.settings = { ...fake.settings, discoveryEnabled: true }
+    renderWithProviders(<SettingsPage />)
+
+    await screen.findByText('On. The first search starts in a moment.')
+    expect(screen.queryByText(/Your network is very big/)).not.toBeInTheDocument()
+  })
+
   it('says how long ago the last search finished', async () => {
     fake.settings = { ...fake.settings, discoveryEnabled: true }
     fake.network = {

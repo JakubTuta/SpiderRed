@@ -76,6 +76,12 @@ function SearchSetting({ settings }: { settings: Settings }) {
         <p role="status" className="text-sm font-medium">
           {searchStatus(enabled, network.data)}
         </p>
+        {enabled && network.data?.searchLimited ? (
+          <p className="text-sm text-muted-foreground">
+            Your network is very big. A search asks only the 254 addresses next to this PC. Devices
+            farther away still show up when they talk to this PC.
+          </p>
+        ) : null}
         <p className="text-sm text-muted-foreground">
           When this is on, SpiderRed asks each address on your home network, one by one, if a device
           is there. A search takes a minute or two and repeats every 5 minutes. The messages stay

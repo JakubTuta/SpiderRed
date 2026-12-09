@@ -113,6 +113,8 @@ pub struct NetworkSummary {
     pub online_device_count: u32,
     /// A search of the network (see [`Settings::discovery_enabled`]) is running now.
     pub searching: bool,
+    /// The network has more than 1,022 addresses, so a search asks only the 254 around this PC.
+    pub search_limited: bool,
     /// When the last search ended. `None` if none has finished since SpiderRed started.
     pub last_search_at: Option<Timestamp>,
     /// How fast the whole home uses the internet. `None` until measured, and while search is off.

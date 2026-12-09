@@ -13,7 +13,7 @@ use std::time::Duration;
 use jiff::Timestamp;
 use spiderred_core::api::{HomeTraffic, Settings};
 use spiderred_core::devices::Sighting;
-use spiderred_core::discovery::{DeviceHint, sweep_targets};
+use spiderred_core::discovery::{DeviceHint, sweep_is_cut, sweep_targets};
 use spiderred_core::home_traffic::Moved;
 use spiderred_core::lan::upnp::WanEndpoint;
 use spiderred_core::model::{IpScope, MacAddress, ip_scope};
@@ -170,7 +170,11 @@ impl Sweeper {
         if !self.emit(DiscoveryUpdate::Started).await {
             return;
         }
-        tracing::info!(addresses = targets.len(), "searching the network");
+        tracing::info!(
+            addresses = targets.len(),
+            cut = sweep_is_cut(&network),
+            "searching the network"
+        );
 
         let (found, completed) = self.probe_all(targets, shutdown).await;
         tracing::info!(found = found.len(), completed, "network search finished");

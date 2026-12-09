@@ -51,6 +51,10 @@ onlineDeviceCount: number,
  */
 searching: boolean, 
 /**
+ * The network has more than 1,022 addresses, so a search asks only the 254 around this PC.
+ */
+searchLimited: boolean, 
+/**
  * When the last search ended. `None` if none has finished since SpiderRed started.
  */
 lastSearchAt: string | null, 

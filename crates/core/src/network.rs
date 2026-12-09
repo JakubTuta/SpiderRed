@@ -3,7 +3,7 @@
 use std::net::{IpAddr, Ipv4Addr};
 
 use crate::api::{Device, NetworkSummary};
-use crate::discovery::DiscoveryStatus;
+use crate::discovery::{DiscoveryStatus, sweep_is_cut};
 use crate::net_source::RawNetwork;
 
 /// Summarizes the primary network. `None` means this PC is offline.
@@ -49,6 +49,7 @@ pub fn network_summary(
         device_count,
         online_device_count,
         searching,
+        search_limited: sweep_is_cut(net),
         last_search_at,
         home_traffic: discovery.home_traffic,
         router_shares_traffic: discovery.router_shares_traffic,
@@ -113,6 +114,16 @@ mod tests {
                 "192.168.1.1".parse().unwrap(),
             ],
         }
+    }
+
+    #[test]
+    fn says_when_the_search_covers_less_than_the_network() {
+        let mut wide = net();
+        wide.ipv4_prefix_len = Some(16);
+        let summary = network_summary(Some(&wide), &[], &DiscoveryStatus::default());
+        assert!(summary.search_limited);
+        let summary = network_summary(Some(&net()), &[], &DiscoveryStatus::default());
+        assert!(!summary.search_limited);
     }
 
     #[test]

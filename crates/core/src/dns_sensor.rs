@@ -488,6 +488,19 @@ mod tests {
     }
 
     #[test]
+    fn answers_a_device_of_a_wide_subnet_outside_the_pcs_own_slash_24() {
+        let mut net = net(&["10.20.0.1"]);
+        net.local_ips = vec![ip("10.20.30.40")];
+        net.ipv4_prefix_len = Some(16);
+        let up = upstreams(&net);
+        assert!(
+            may_ask(ip("10.20.99.7"), &net, &up),
+            "same /16, another /24"
+        );
+        assert!(!may_ask(ip("10.21.0.7"), &net, &up), "another /16");
+    }
+
+    #[test]
     fn answers_this_pc_when_it_asks_through_loopback() {
         let net = net(&["192.168.1.1"]);
         assert!(may_ask(ip("127.0.0.1"), &net, &upstreams(&net)));

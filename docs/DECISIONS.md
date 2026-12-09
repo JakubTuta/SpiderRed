@@ -155,7 +155,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - **Destinations.** Only addresses inside the primary adapter's private IPv4 subnet, the link-local multicast groups for mDNS (`224.0.0.251`, `ff02::fb`) and SSDP (`239.255.255.250`), the subnet broadcast address (NetBIOS), the router, and DNS servers that are inside the LAN. The code checks `ip_scope(..) == IpScope::Lan` before every send. Internet addresses are never contacted.
 - **Methods.** Each lands in its own M1 slice: ARP requests through `SendARP`; mDNS, SSDP and NetBIOS name queries; reverse DNS (PTR) lookups only to LAN DNS servers (skipped when the PC uses a public resolver); UPnP IGD requests to the router.
 - **Sockets.** UDP only, on ephemeral ports, bound for the length of one query window and then closed. No permanent listener beyond `127.0.0.1`, and nothing accepts TCP connections.
-- **Rate limits.** At most 8 probes in flight, at least 20 ms between probes, at most 1024 addresses per sweep (a subnet larger than /22 is cut to this PC's own /24), one sweep every 5 minutes.
+- **Rate limits.** At most 8 probes in flight, at least 20 ms between probes, at most 1024 addresses per sweep (a subnet larger than /22 is swept only in this PC's own /24, and the Settings page says so), one sweep every 5 minutes. The limit is on what a sweep asks. "Own subnet" means the whole subnet everywhere else: replies, TCP exchanges (ADR-017), who may ask the home name server and the router, which may be outside the swept /24.
 - **One switch.** All active discovery sits behind one setting, "Search my network" (Settings page). It is **off by default**.
 - **Data.** Metadata only (addresses, names). Nothing leaves the LAN. ADR-011 still applies to everything else.
 

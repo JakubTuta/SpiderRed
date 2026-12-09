@@ -10,12 +10,12 @@ use crate::api::HomeTraffic;
 use crate::model::{IpScope, ip_scope};
 use crate::net_source::RawNetwork;
 
-/// A subnet with a shorter prefix than this (more than 1022 hosts) is cut down to this PC's own
-/// /24, so one sweep never asks more than 1024 addresses.
+/// A subnet with a shorter prefix than this (more than 1022 hosts) is swept only in this PC's
+/// own /24, so one sweep never asks more than 1024 addresses.
 const WIDEST_PREFIX: u8 = 22;
 
-/// The prefix used when the subnet is wider than [`WIDEST_PREFIX`].
-const FALLBACK_PREFIX: u8 = 24;
+/// The prefix swept when the subnet is wider than [`WIDEST_PREFIX`].
+const SWEPT_PREFIX: u8 = 24;
 
 /// Whether a sweep is running and when the last one finished.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -31,12 +31,12 @@ pub struct DiscoveryStatus {
 }
 
 /// The addresses a sweep asks: every host address in this PC's own private IPv4 subnet, except
-/// this PC's own addresses.
+/// this PC's own addresses. A subnet wider than a /22 is swept only in this PC's own /24.
 ///
 /// Empty when there is no IPv4 address, when the address is not a private (LAN) one, or when the
 /// subnet has no other hosts (prefix 31 or 32).
 pub fn sweep_targets(net: &RawNetwork) -> Vec<Ipv4Addr> {
-    let Some(range) = SubnetRange::of(net) else {
+    let Some(range) = SubnetRange::of(net, Reach::Sweep) else {
         return Vec::new();
     };
     (range.network + 1..range.broadcast)
@@ -177,10 +177,18 @@ const MDNS_PORT: u16 = 5353;
 const SSDP_GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 250);
 const SSDP_PORT: u16 = 1900;
 
-/// Whether `ip` is another device of this PC's own private subnet: one of the addresses a
-/// sweep asks. False for this PC, the network address and the broadcast address.
+/// Whether a sweep asks fewer addresses than the subnet has, because the subnet is wider than a
+/// /22. The router and the devices outside the swept /24 are still reached when they are
+/// known, only a search does not find them.
+pub fn sweep_is_cut(net: &RawNetwork) -> bool {
+    SubnetRange::of(net, Reach::Subnet).is_some()
+        && net.ipv4_prefix_len.is_some_and(|len| len < WIDEST_PREFIX)
+}
+
+/// Whether `ip` is another device of this PC's own private subnet, the whole of it, also when a
+/// sweep covers less. False for this PC, the network address and the broadcast address.
 pub fn in_own_subnet(ip: Ipv4Addr, net: &RawNetwork) -> bool {
-    let Some(range) = SubnetRange::of(net) else {
+    let Some(range) = SubnetRange::of(net, Reach::Subnet) else {
         return false;
     };
     let value = u32::from(ip);
@@ -188,6 +196,15 @@ pub fn in_own_subnet(ip: Ipv4Addr, net: &RawNetwork) -> bool {
         && value < range.broadcast
         && !range.own.contains(&ip)
         && ip_scope(IpAddr::V4(ip)) == IpScope::Lan
+}
+
+/// Which part of the own subnet a [`SubnetRange`] covers.
+#[derive(Clone, Copy)]
+enum Reach {
+    /// The whole subnet.
+    Subnet,
+    /// What a sweep asks: the subnet, or this PC's own /24 when the subnet is wider than a /22.
+    Sweep,
 }
 
 /// The host range of this PC's own subnet.
@@ -199,7 +216,7 @@ struct SubnetRange {
 
 impl SubnetRange {
     /// `None` without a private IPv4 address and a usable prefix.
-    fn of(net: &RawNetwork) -> Option<Self> {
+    fn of(net: &RawNetwork, reach: Reach) -> Option<Self> {
         let own: Vec<Ipv4Addr> = net
             .local_ips
             .iter()
@@ -212,10 +229,9 @@ impl SubnetRange {
         if ip_scope(IpAddr::V4(first)) != IpScope::Lan || !(1..=30).contains(&prefix_len) {
             return None;
         }
-        let prefix_len = if prefix_len < WIDEST_PREFIX {
-            FALLBACK_PREFIX
-        } else {
-            prefix_len
+        let prefix_len = match reach {
+            Reach::Sweep if prefix_len < WIDEST_PREFIX => SWEPT_PREFIX,
+            _ => prefix_len,
         };
         let mask = u32::MAX << (32 - u32::from(prefix_len));
         let network = u32::from(first) & mask;
@@ -287,6 +303,28 @@ mod tests {
         let targets = sweep_targets(&net(&["10.20.30.40"], Some(16)));
         assert_eq!(targets.len(), 253);
         assert!(targets.iter().all(|t| t.octets()[..3] == [10, 20, 30]));
+    }
+
+    #[test]
+    fn counts_the_whole_subnet_as_the_own_one_but_sweeps_only_the_own_slash_24() {
+        let net = net(&["10.20.30.40"], Some(16));
+        assert!(in_own_subnet(ip("10.20.99.7"), &net), "same /16");
+        assert!(!in_own_subnet(ip("10.21.0.7"), &net), "another /16");
+        assert!(!in_own_subnet(ip("10.20.30.40"), &net), "this PC");
+        assert!(!sweep_targets(&net).contains(&ip("10.20.99.7")));
+    }
+
+    #[test]
+    fn says_when_a_sweep_covers_less_than_the_subnet() {
+        assert!(sweep_is_cut(&net(&["10.20.30.40"], Some(16))));
+        assert!(sweep_is_cut(&net(&["10.20.30.40"], Some(21))));
+        assert!(!sweep_is_cut(&net(&["10.0.1.5"], Some(22))));
+        assert!(!sweep_is_cut(&net(&["192.168.1.5"], Some(24))));
+        assert!(
+            !sweep_is_cut(&net(&["8.8.8.8"], Some(16))),
+            "no private subnet"
+        );
+        assert!(!sweep_is_cut(&net(&["fe80::1"], Some(16))), "no IPv4");
     }
 
     #[test]
