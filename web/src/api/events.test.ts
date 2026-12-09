@@ -1,8 +1,10 @@
 import { QueryClient } from '@tanstack/react-query'
 import { waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { http, HttpResponse } from 'msw'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { eventStream, emitEvent, endEventStreams } from '@/test/handlers'
+import { api, eventStream, emitEvent, endEventStreams } from '@/test/handlers'
+import { server } from '@/test/server'
 
 import { connectEvents } from './events'
 import { historyKeys, queryKeys } from './query-keys'
@@ -159,14 +161,16 @@ describe('connectEvents', () => {
 
   it('keeps a stream that sends nothing but keep-alive lines', async () => {
     const client = new QueryClient()
-    running.push(connectEvents(client, { ...QUICK, silenceMs: 80 }))
+    // Wide margins: a busy machine can hold a timer for tens of milliseconds, and the stream
+    // must still count as alive. Seven beats take longer than one silence limit in total.
+    running.push(connectEvents(client, { ...QUICK, silenceMs: 400 }))
     await waitFor(() => {
       expect(eventStream.controllers).toHaveLength(1)
     })
 
-    for (let beat = 0; beat < 10; beat++) {
+    for (let beat = 0; beat < 7; beat++) {
       eventStream.controllers[0]?.enqueue(new TextEncoder().encode(': keep-alive\n\n'))
-      await new Promise((resolve) => setTimeout(resolve, 25))
+      await new Promise((resolve) => setTimeout(resolve, 100))
     }
 
     expect(eventStream.authorizations).toHaveLength(1)
@@ -200,5 +204,108 @@ describe('connectEvents', () => {
     // It does not come back.
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(eventStream.authorizations).toHaveLength(1)
+  })
+})
+
+describe('connectEvents pauses', () => {
+  // Taken now, because the tests below replace the global one.
+  const realSetTimeout = globalThis.setTimeout
+  const realSleep = (ms: number) => new Promise((resolve) => realSetTimeout(resolve, ms))
+
+  /** Real time for the app's requests to settle; fake time only moves when the test says so. */
+  async function until(condition: () => boolean): Promise<void> {
+    for (let tries = 0; tries < 500 && !condition(); tries++) await realSleep(4)
+    expect(condition()).toBe(true)
+  }
+
+  /** Lets the app finish its request and start waiting, then returns how many requests it made. */
+  async function untilWaiting(requests: () => number, count: number): Promise<void> {
+    await until(() => requests() === count && vi.getTimerCount() === 1)
+  }
+
+  /** The server is up but never gives a stream. */
+  function refuseAlways(requests: { count: number }): void {
+    server.use(
+      http.get(api('/api/v1/events'), () => {
+        requests.count += 1
+        return new HttpResponse(null, { status: 503 })
+      }),
+    )
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('waits twice as long after each refusal, up to the longest pause', async () => {
+    const requests = { count: 0 }
+    refuseAlways(requests)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    running.push(connectEvents(new QueryClient(), { shortestMs: 100, longestMs: 300 }))
+
+    let seen = 0
+    for (const pause of [100, 200, 300, 300]) {
+      seen += 1
+      await untilWaiting(() => requests.count, seen)
+      await vi.advanceTimersByTimeAsync(pause - 1)
+      await realSleep(25)
+      expect(requests.count).toBe(seen)
+      await vi.advanceTimersByTimeAsync(1)
+    }
+    await until(() => requests.count === seen + 1)
+  })
+
+  it('starts with the shortest pause again after a stream that worked', async () => {
+    const requests = { count: 0 }
+    const states: boolean[] = []
+    // Two refusals, then the usual fake server answers.
+    for (let refusal = 0; refusal < 2; refusal++) {
+      server.use(
+        http.get(
+          api('/api/v1/events'),
+          () => {
+            requests.count += 1
+            return new HttpResponse(null, { status: 503 })
+          },
+          { once: true },
+        ),
+      )
+    }
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    running.push(
+      connectEvents(new QueryClient(), { shortestMs: 100, longestMs: 800 }, (connected) => {
+        states.push(connected)
+      }),
+    )
+
+    await untilWaiting(() => requests.count, 1)
+    await vi.advanceTimersByTimeAsync(100)
+    await untilWaiting(() => requests.count, 2)
+    await vi.advanceTimersByTimeAsync(200)
+    await until(() => eventStream.controllers.length === 1)
+    await until(() => states.includes(true))
+
+    endEventStreams()
+    await until(() => vi.getTimerCount() === 1)
+    await vi.advanceTimersByTimeAsync(99)
+    await realSleep(25)
+    expect(eventStream.authorizations).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await until(() => eventStream.authorizations.length === 2)
+    expect(states).toEqual([false, false, true, false, true])
+  })
+
+  it('stops waiting when it is closed', async () => {
+    const requests = { count: 0 }
+    refuseAlways(requests)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const stop = connectEvents(new QueryClient(), { shortestMs: 100, longestMs: 300 })
+
+    await untilWaiting(() => requests.count, 1)
+    stop()
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await realSleep(25)
+    expect(requests.count).toBe(1)
   })
 })

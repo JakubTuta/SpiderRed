@@ -101,6 +101,30 @@ describe('UpdateSetting', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
+  it('asks again while the app is looking, and stops asking once it is done', async () => {
+    const phases: UpdatePhase[] = [
+      { state: 'checking' },
+      { state: 'checking' },
+      { state: 'upToDate', checkedAt: new Date().toISOString() },
+    ]
+    let asked = 0
+    tauri.invoke.mockImplementation(() => {
+      const phase = phases[Math.min(asked, phases.length - 1)] ?? { state: 'notChecked' }
+      asked += 1
+      return Promise.resolve(status(phase))
+    })
+    renderWithProviders(<SettingsPage />)
+
+    // One answer a second, so the third one takes about two seconds.
+    expect(
+      await screen.findByText(/You have the newest version/, {}, { timeout: 5000 }),
+    ).toBeVisible()
+    expect(asked).toBe(3)
+
+    await new Promise((resolve) => setTimeout(resolve, 1300))
+    expect(asked).toBe(3)
+  })
+
   it('saves the choice when the switch is turned off', async () => {
     const user = userEvent.setup()
     desktop({ update_status: status({ state: 'notChecked' }) })

@@ -29,6 +29,39 @@ describe('draftToTiming', () => {
     })
   })
 
+  it('ends half a minute later when it is half a minute before midnight', () => {
+    const answer = draftToTiming(
+      { ...DEFAULT_DRAFT, kind: 'tomorrow' },
+      new Date(2026, 11, 3, 23, 59, 30),
+    )
+    expect(answer).toEqual({
+      ok: true,
+      timing: { kind: 'until', until: new Date(2026, 11, 4, 0, 0, 0).toISOString() },
+    })
+  })
+
+  it('ends a whole day later when it is exactly midnight', () => {
+    const answer = draftToTiming(
+      { ...DEFAULT_DRAFT, kind: 'tomorrow' },
+      new Date(2026, 11, 4, 0, 0, 0),
+    )
+    expect(answer).toEqual({
+      ok: true,
+      timing: { kind: 'until', until: new Date(2026, 11, 5, 0, 0, 0).toISOString() },
+    })
+  })
+
+  it('ends at the next midnight when the month or year turns', () => {
+    const answer = draftToTiming(
+      { ...DEFAULT_DRAFT, kind: 'tomorrow' },
+      new Date(2026, 11, 31, 18, 0, 0),
+    )
+    expect(answer).toEqual({
+      ok: true,
+      timing: { kind: 'until', until: new Date(2027, 0, 1, 0, 0, 0).toISOString() },
+    })
+  })
+
   it('turns a schedule into minutes, also over midnight', () => {
     expect(timing({ kind: 'schedule', days: 31 })).toEqual({
       ok: true,

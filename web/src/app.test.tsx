@@ -1,8 +1,10 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http } from 'msw'
 import { describe, expect, it } from 'vitest'
 
-import { eventStream, emitEvent, endEventStreams, fake } from '@/test/handlers'
+import { api, eventStream, emitEvent, endEventStreams, fake, problem } from '@/test/handlers'
+import { server } from '@/test/server'
 import { renderApp } from '@/test/render'
 
 /**
@@ -61,6 +63,25 @@ describe('the app', () => {
 
     expect(await screen.findByRole('heading', { name: 'Name lookups' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Lookups' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('keeps the menu and leaves out Lookups when the settings cannot be read', async () => {
+    server.use(http.get(api('/api/v1/settings'), () => problem(500, 'Something went wrong.')))
+    await renderApp('/')
+
+    expect(await screen.findByRole('heading', { name: 'Your network' })).toBeInTheDocument()
+    for (const name of [
+      'Overview',
+      'Devices',
+      'Activity',
+      'History',
+      'Blocking',
+      'Settings',
+      'Help',
+    ]) {
+      expect(screen.getByRole('link', { name })).toBeInTheDocument()
+    }
+    expect(screen.queryByRole('link', { name: 'Lookups' })).not.toBeInTheDocument()
   })
 
   it('opens the Blocking page from the menu', async () => {
