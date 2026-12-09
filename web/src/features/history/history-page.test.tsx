@@ -266,6 +266,11 @@ describe('HistoryPage', () => {
     ).toBeInTheDocument()
     expect(within(devices).getByText('Not seen online')).toBeInTheDocument()
     expect(within(devices).getByText('SpiderRed was not running')).toBeInTheDocument()
+    // Every shade of the strips is explained, not only the first and the last.
+    const shades = within(devices).getByRole('list', { name: 'What the shades mean' })
+    expect(within(shades).getAllByRole('listitem')).toHaveLength(5)
+    expect(within(shades).getByText('Online most of the time')).toBeInTheDocument()
+    expect(within(shades).getByText('Online a little')).toBeInTheDocument()
     expect(within(devices).getByText(/Tell the people you live with/)).toBeInTheDocument()
   })
 

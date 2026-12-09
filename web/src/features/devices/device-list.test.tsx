@@ -291,6 +291,19 @@ describe('DeviceList', () => {
     expect(fake.devices.find((d) => d.id === 3)?.userName).toBe('Anna phone')
   })
 
+  it('does not save the spaces around a name', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<DeviceList />)
+
+    await user.click(await screen.findByRole('button', { name: 'Rename Unnamed device' }))
+    await user.type(await screen.findByLabelText('Device name'), '  Anna phone  ')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(fake.devices.find((d) => d.id === 3)?.userName).toBe('Anna phone')
+    })
+  })
+
   it('removes a name again', async () => {
     fake.devices = fake.devices.map((d) =>
       d.id === 3 ? { ...d, userName: 'Old name', name: 'Old name' } : d,

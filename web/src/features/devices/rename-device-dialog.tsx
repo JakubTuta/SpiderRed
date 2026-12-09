@@ -43,7 +43,8 @@ export function RenameDeviceDialog({ device }: { device: Device }) {
 
   const handleSubmit = (event: SyntheticEvent) => {
     event.preventDefault()
-    save(name.trim() === '' ? null : name)
+    const trimmed = name.trim()
+    save(trimmed === '' ? null : trimmed)
   }
 
   return (

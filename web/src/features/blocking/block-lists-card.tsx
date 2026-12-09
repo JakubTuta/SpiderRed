@@ -76,7 +76,11 @@ export function BlockListsCard({ status }: { status: BlockingStatus }) {
           </p>
         ) : null}
         {generalProblems.map((problem) => (
-          <p key={problem.message} role="alert" className="text-sm text-destructive">
+          <p
+            key={`${problem.id ?? 'all'}:${problem.message}`}
+            role="alert"
+            className="text-sm text-destructive"
+          >
             {problem.message}
           </p>
         ))}

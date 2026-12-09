@@ -111,6 +111,8 @@ function Strip({ device, list }: { device: DevicePresence; list: DevicePresenceL
 function Legend() {
   const items: { state: CellState; text: string }[] = [
     { state: 'all', text: 'Online' },
+    { state: 'most', text: 'Online most of the time' },
+    { state: 'some', text: 'Online a little' },
     { state: 'offline', text: 'Not online' },
     { state: 'unwatched', text: 'SpiderRed was not running' },
   ]

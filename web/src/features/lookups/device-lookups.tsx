@@ -25,19 +25,20 @@ const SHOWN_NAMES = 3
 export function DeviceLookupsCard() {
   const settings = useSettings()
   const [wanted, setWanted] = useState<HistoryRange>('day')
-  if (!settings.isSuccess) return null
-  // Names are kept by the hour and the day, so there is no range of minutes.
-  const choices = availableRanges(settings.data.historyDays).filter(
-    (choice) => choice.value !== 'hour',
-  )
-  const range = fitRange(wanted, settings.data.historyDays)
 
   return (
-    <LookupDevices
-      range={range}
-      onRangeChange={setWanted}
-      choices={choices.map((choice) => ({ value: choice.value, label: choice.label }))}
-    />
+    <Query result={settings}>
+      {(saved) => (
+        <LookupDevices
+          range={fitRange(wanted, saved.historyDays)}
+          onRangeChange={setWanted}
+          // Names are kept by the hour and the day, so there is no range of minutes.
+          choices={availableRanges(saved.historyDays)
+            .filter((choice) => choice.value !== 'hour')
+            .map((choice) => ({ value: choice.value, label: choice.label }))}
+        />
+      )}
+    </Query>
   )
 }
 
