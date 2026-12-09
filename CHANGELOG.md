@@ -31,7 +31,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 - Devices now say who made them ("Made by Samsung") and what they probably are ("Looks like a phone"), with an icon. It is a guess, and the app says so. Phones that use a private address have no maker to show.
 - Smart TVs, speakers, printers and many other devices now show the name and model they report about themselves. With **Search my network** on, SpiderRed asks each one for its short "business card" (a small web page inside your home) once an hour at most.
 - Device names. With **Search my network** on, SpiderRed also asks devices what they are called and shows that name (and the model, when the device tells it), for example "Living Room TV". A name you choose always wins. The questions stay inside your home.
-- Settings page with **Search my network** (off by default). When it is on, SpiderRed asks every address on your home network if a device is there, so the Devices page lists everything, not only devices this PC talked to. The messages stay inside your home.
+- Settings page with **Search my network** (on for a new install). When it is on, SpiderRed asks every address on your home network if a device is there, so the Devices page lists everything, not only devices this PC talked to. The messages stay inside your home.
 - Project foundation: repository, licenses (MIT OR Apache-2.0), roadmap, decisions log, contributor standards, README.
 - Desktop app (Tauri) with a tray icon, close-to-tray and single-instance behavior.
 - Overview screen: how this PC is connected, its address, the router and name servers.
@@ -90,6 +90,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 - When the background helper stops answering, SpiderRed now says so and waits for it, and goes on with the same devices and history when it is back. Before, the app started a second copy of itself with its own empty history.
 - A long look at the history, such as a year, no longer holds up saving or the other pages. SpiderRed reads its database on separate connections.
+- **Search my network** is on when you first install SpiderRed, so the Devices page shows every device at once. It stays off for an install where it was off. The welcome says so, and Devices has a button to turn it on.
 - Block lists now update without the app. The background helper downloads them itself, so they stay fresh when nobody has the app open or when the person who signs in is not an administrator.
 - **SpiderRed keeps all its information in the folder you installed it in**, in a folder called `data`, and no longer in `C:\ProgramData`. An update keeps it, and the information of an earlier version moves in once. The uninstaller removes it only when you tick the box. The installer asks for an empty or a new folder.
 - The background helper now starts on a PC that does not have the Visual C++ runtime installed. Before, it needed that runtime and could not start without it.

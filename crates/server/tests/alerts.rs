@@ -17,6 +17,7 @@ use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use spiderred_core::api::AdapterKind;
+use spiderred_core::api::UpdateSettingsRequest;
 use spiderred_core::fake::FakeNetSource;
 use spiderred_core::host::Host;
 use spiderred_core::model::MacAddress;
@@ -71,6 +72,19 @@ fn neighbor(ip: &str, mac: MacAddress) -> RawNeighbor {
     }
 }
 
+/// A new install searches the network. These tests start with the search off, as the first
+/// installs did, so what they check does not depend on a sweep.
+fn search_off_store() -> Arc<Store> {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .update_settings(&UpdateSettingsRequest {
+            discovery_enabled: Some(false),
+            ..UpdateSettingsRequest::default()
+        })
+        .unwrap();
+    Arc::new(store)
+}
+
 struct Harness {
     app: App,
     router: Router,
@@ -91,7 +105,7 @@ async fn harness() -> Harness {
         ADDR.parse().unwrap(),
         config,
         Host::in_process(Arc::clone(&source)),
-        Arc::new(Store::open_in_memory().unwrap()),
+        search_off_store(),
         CancellationToken::new(),
     )
     .await
@@ -159,7 +173,7 @@ async fn stays_quiet_about_devices_in_the_first_poll() {
         ADDR.parse().unwrap(),
         config(),
         Host::in_process(source),
-        Arc::new(Store::open_in_memory().unwrap()),
+        search_off_store(),
         CancellationToken::new(),
     )
     .await

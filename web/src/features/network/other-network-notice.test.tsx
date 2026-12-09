@@ -51,6 +51,7 @@ describe('OtherNetworkNotice', () => {
   })
 
   it('stays away while searching is off, because there is nothing paused', async () => {
+    fake.settings = { ...fake.settings, discoveryEnabled: false }
     fake.network = { ...connectedNetwork, otherNetwork: true }
     await renderApp('/devices')
 

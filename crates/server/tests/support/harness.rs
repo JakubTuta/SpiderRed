@@ -22,7 +22,7 @@ use http_body_util::BodyExt;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::Value;
-use spiderred_core::api::BackendMode;
+use spiderred_core::api::{BackendMode, UpdateSettingsRequest};
 use spiderred_core::fake::FakeNetSource;
 use spiderred_server::{ApiToken, App, Clock, ServerConfig};
 use spiderred_store::Store;
@@ -95,12 +95,20 @@ pub async fn harness_with(mode: BackendMode, store: Arc<Store>, now_ms: Arc<Atom
 }
 
 pub async fn harness(mode: BackendMode) -> Harness {
-    harness_with(
-        mode,
-        Arc::new(Store::open_in_memory().unwrap()),
-        Arc::new(AtomicI64::new(START_MS)),
-    )
-    .await
+    harness_with(mode, search_off_store(), Arc::new(AtomicI64::new(START_MS))).await
+}
+
+/// A new install searches the network. These tests start with the search off, so what they
+/// check does not depend on a sweep.
+pub fn search_off_store() -> Arc<Store> {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .update_settings(&UpdateSettingsRequest {
+            discovery_enabled: Some(false),
+            ..UpdateSettingsRequest::default()
+        })
+        .unwrap();
+    Arc::new(store)
 }
 
 pub fn request(method: &str, path: &str) -> axum::http::request::Builder {

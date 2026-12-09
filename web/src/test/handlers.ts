@@ -162,7 +162,7 @@ export function initialTraffic(): TrafficList {
 
 export function initialSettings(): Settings {
   return {
-    discoveryEnabled: false,
+    discoveryEnabled: true,
     notifyNewDevices: true,
     historyDays: 30,
     weeklyDigest: false,

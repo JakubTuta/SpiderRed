@@ -80,7 +80,7 @@ describe('the welcome', () => {
     const search = await within(dialog).findByRole('switch', { name: 'Search my network' })
     const notify = within(dialog).getByRole('switch', { name: 'Tell me about new devices' })
     const digest = within(dialog).getByRole('switch', { name: 'Send me a weekly summary' })
-    expect(search).not.toBeChecked()
+    expect(search).toBeChecked()
     expect(notify).toBeChecked()
     expect(digest).not.toBeChecked()
 
@@ -89,13 +89,13 @@ describe('the welcome', () => {
       expect(within(dialog).getByRole('switch', { name: 'Send me a weekly summary' })).toBeChecked()
     })
     expect(fake.settings.weeklyDigest).toBe(true)
-    expect(fake.settings.discoveryEnabled).toBe(false)
+    expect(fake.settings.discoveryEnabled).toBe(true)
 
     await user.click(within(dialog).getByRole('switch', { name: 'Search my network' }))
     await waitFor(() => {
-      expect(within(dialog).getByRole('switch', { name: 'Search my network' })).toBeChecked()
+      expect(within(dialog).getByRole('switch', { name: 'Search my network' })).not.toBeChecked()
     })
-    expect(fake.settings.discoveryEnabled).toBe(true)
+    expect(fake.settings.discoveryEnabled).toBe(false)
     expect(fake.settings.weeklyDigest).toBe(true)
   })
 

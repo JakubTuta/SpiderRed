@@ -168,7 +168,7 @@ function Choices() {
         }}
       >
         SpiderRed asks every address at home who is there, so you see all your devices. The messages
-        stay inside your home.
+        stay inside your home. This is on from the start. Turn it off here if you do not want it.
       </Choice>
       <Choice
         id="welcome-notify"

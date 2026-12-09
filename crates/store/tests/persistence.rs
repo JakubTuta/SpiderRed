@@ -63,15 +63,16 @@ fn keeps_settings_after_reopening() {
 
     {
         let store = Store::open(&path).unwrap();
-        assert!(!store.settings().unwrap().discovery_enabled);
+        assert!(store.settings().unwrap().discovery_enabled);
         store
             .update_settings(&UpdateSettingsRequest {
-                discovery_enabled: Some(true),
+                discovery_enabled: Some(false),
                 ..UpdateSettingsRequest::default()
             })
             .unwrap();
     }
 
+    // No device was saved, and the migration that turns search on must not run again.
     let store = Store::open(&path).unwrap();
-    assert!(store.settings().unwrap().discovery_enabled);
+    assert!(!store.settings().unwrap().discovery_enabled);
 }

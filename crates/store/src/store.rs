@@ -40,6 +40,7 @@ const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0015_device_rules.sql")),
     M::up(include_str!("../migrations/0016_router.sql")),
     M::up(include_str!("../migrations/0017_home_network.sql")),
+    M::up(include_str!("../migrations/0018_search_on_by_default.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 
@@ -1119,10 +1120,36 @@ mod tests {
     }
 
     #[test]
-    fn settings_start_with_search_off() {
+    fn settings_start_with_search_on_for_a_new_install() {
         let store = Store::open_in_memory().unwrap();
-        assert_eq!(store.settings().unwrap(), Settings::default());
-        assert!(!store.settings().unwrap().discovery_enabled);
+        let expected = Settings {
+            discovery_enabled: true,
+            ..Settings::default()
+        };
+        assert_eq!(store.settings().unwrap(), expected);
+    }
+
+    #[test]
+    fn keeps_search_off_for_an_install_that_has_run_before() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        Migrations::from_slice(MIGRATION_LIST)
+            .to_version(&mut connection, 17)
+            .unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO devices (id, mac, first_seen_ms, last_seen_ms) \
+                     VALUES (1, 'da:a1:19:00:00:01', 0, 0);",
+            )
+            .unwrap();
+
+        MIGRATIONS.to_latest(&mut connection).unwrap();
+
+        let on: bool = connection
+            .query_row("SELECT discovery_enabled FROM settings", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert!(!on);
     }
 
     #[test]
@@ -1154,7 +1181,7 @@ mod tests {
         };
         let saved = store.update_settings(&off).unwrap();
         assert!(!saved.notify_new_devices);
-        assert!(!saved.discovery_enabled, "the other setting is untouched");
+        assert!(saved.discovery_enabled, "the other setting is untouched");
         assert!(!store.settings().unwrap().notify_new_devices);
     }
 

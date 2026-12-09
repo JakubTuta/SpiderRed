@@ -21,6 +21,7 @@ describe('NetworkOverview', () => {
   })
 
   it('asks the person to turn on searching before showing home internet use', async () => {
+    fake.settings = { ...fake.settings, discoveryEnabled: false }
     renderWithProviders(<NetworkOverview />)
 
     expect(await screen.findByText('Whole home internet use')).toBeInTheDocument()

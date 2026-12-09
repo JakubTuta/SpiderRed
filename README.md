@@ -107,10 +107,10 @@ Open Windows **Settings**, then **Apps**, find **SpiderRed** and choose **Uninst
 ## Questions
 
 **Will it slow down my internet?**
-No. It does not sit in the path of your traffic. If you turn on **Search my network**, it sends a few hundred tiny messages every 5 minutes. You will not notice them. The **Home name server** is the one exception: when it is on, the small "where is this website?" questions of your devices go through this PC. Passing a question on takes a moment, and it is not noticeable. Pages and videos do not go through this PC.
+No. It does not sit in the path of your traffic. While **Search my network** is on, it sends a few hundred tiny messages every 5 minutes. You will not notice them. The **Home name server** is the one exception: when it is on, the small "where is this website?" questions of your devices go through this PC. Passing a question on takes a moment, and it is not noticeable. Pages and videos do not go through this PC.
 
 **Is it safe?**
-It mostly reads information Windows already has. If you turn on **Search my network**, it also asks devices at home who they are. It does not break into anything and does not change settings. Its design and its limits are written down in [SECURITY.md](SECURITY.md), which also tells you how to report a problem privately.
+It mostly reads information Windows already has. While **Search my network** is on, it also asks devices at home who they are. It does not break into anything and does not change settings. Its design and its limits are written down in [SECURITY.md](SECURITY.md), which also tells you how to report a problem privately.
 
 **Does SpiderRed connect to the internet?**
 Only for one thing, and you can turn it off. Once a day it asks GitHub, where its new versions are published, whether there is one. This is a plain request for a fixed web address. It does not say who you are, which version you use, or anything about your network or devices. GitHub sees, as for any download, that someone at your internet address asked. If you press **Install**, the new installer is downloaded from the same place, and SpiderRed checks that it really comes from the SpiderRed project before it starts it. Everything else SpiderRed shows is read on your own PC and stays there.
@@ -134,10 +134,10 @@ Only the SpiderRed window on this PC can ask it. The helper only answers request
 It is still running in the system tray, next to the clock. Click the **^** arrow if you do not see its icon, then click the icon. You can also open it from the desktop icon or the Start menu.
 
 **Why does the Devices page show so few devices?**
-Until you turn on **Search my network**, SpiderRed only lists devices your PC has talked to recently. Open **Settings** and turn it on to find all of them.
+**Search my network** is on when you first install SpiderRed, so you see all your devices. If you turned it off, SpiderRed only lists devices your PC has talked to recently. Open **Settings** or the **Devices** page and turn it on to find all of them.
 
 **What does Search my network do?**
-It asks each address on your home network, one by one, whether a device is there. A device that is awake answers with its hardware address. A search takes a minute or two and repeats every 5 minutes while the switch is on. Then it also asks the devices it found what they are called, and TVs, speakers and printers for their "business card": a small page that says what they are. The messages are tiny, they stay inside your home, and nothing goes to the internet. It is off until you turn it on.
+It asks each address on your home network, one by one, whether a device is there. A device that is awake answers with its hardware address. A search takes a minute or two and repeats every 5 minutes while the switch is on. Then it also asks the devices it found what they are called, and TVs, speakers and printers for their "business card": a small page that says what they are. The messages are tiny, they stay inside your home, and nothing goes to the internet. It is on when you first install SpiderRed, and you can turn it off in **Settings**. It searches only the network where you first used SpiderRed, until you say that another network is yours too.
 
 **Where do the device names come from?**
 The devices tell SpiderRed themselves when it asks, the same way they introduce themselves to a phone app or a printer list. If a device does not answer, it stays "Unnamed device" until you name it. A name you type always wins.

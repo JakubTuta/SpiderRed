@@ -15,6 +15,7 @@ use http_body_util::BodyExt;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};
+use spiderred_core::api::UpdateSettingsRequest;
 use spiderred_core::api::{AdapterKind, InsightKind, InsightReport, WeekComparison};
 use spiderred_core::fake::FakeNetSource;
 use spiderred_core::history::{HistoryBatch, NameKind, NameRow, Scope, Totals, UsageRow};
@@ -36,6 +37,19 @@ const PC: MacAddress = MacAddress::new([0x74, 0x56, 0x3c, 0xe5, 0xcb, 0xbe]);
 const NOW: &str = "2026-12-02T10:00:00Z";
 const DAY_MS: i64 = 86_400_000;
 
+/// A new install searches the network. These tests start with the search off, as the first
+/// installs did, so what they check does not depend on a sweep.
+fn search_off_store() -> Arc<Store> {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .update_settings(&UpdateSettingsRequest {
+            discovery_enabled: Some(false),
+            ..UpdateSettingsRequest::default()
+        })
+        .unwrap();
+    Arc::new(store)
+}
+
 struct Harness {
     router: Router,
     store: Arc<Store>,
@@ -50,6 +64,10 @@ fn at(text: &str) -> i64 {
 }
 
 async fn harness() -> Harness {
+    harness_with(search_off_store()).await
+}
+
+async fn harness_with(store: Arc<Store>) -> Harness {
     let source = Arc::new(FakeNetSource::new());
     source.set_network(Some(RawNetwork {
         interface_index: 16,
@@ -63,7 +81,6 @@ async fn harness() -> Harness {
         dns_servers: vec![ip("192.168.1.1")],
         ipv6_prefixes: Vec::new(),
     }));
-    let store = Arc::new(Store::open_in_memory().unwrap());
     let mut config = ServerConfig::new(ApiToken::from_hex(TOKEN).unwrap());
     config.time_zone = TimeZone::UTC.into();
     config.clock = Clock::from_fn(|| NOW.parse().unwrap());
@@ -160,7 +177,7 @@ fn kinds(report: &InsightReport) -> Vec<InsightKind> {
 }
 
 #[tokio::test]
-async fn gives_only_tips_on_a_new_installation() {
+async fn gives_only_tips_before_anything_was_watched() {
     let h = harness().await;
     let report = insights(&h).await;
 
@@ -172,6 +189,15 @@ async fn gives_only_tips_on_a_new_installation() {
         [InsightKind::PerProgramUnavailable, InsightKind::SearchOff],
         "no news yet: traffic per program is not measured and search is off"
     );
+}
+
+#[tokio::test]
+async fn does_not_tell_a_new_install_to_switch_search_on() {
+    let h = harness_with(Arc::new(Store::open_in_memory().unwrap())).await;
+
+    let report = insights(&h).await;
+
+    assert_eq!(kinds(&report), [InsightKind::PerProgramUnavailable]);
 }
 
 #[tokio::test]

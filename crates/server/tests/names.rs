@@ -18,6 +18,7 @@ use http_body_util::BodyExt;
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use spiderred_core::api::AdapterKind;
+use spiderred_core::api::UpdateSettingsRequest;
 use spiderred_core::devices::Sighting;
 use spiderred_core::discovery::allowed_udp_target;
 use spiderred_core::fake::FakeNetSource;
@@ -67,6 +68,19 @@ fn network(dns: &str) -> RawNetwork {
     }
 }
 
+/// A new install searches the network. These tests start with the search off, as the first
+/// installs did, so what they check does not depend on a sweep.
+fn search_off_store() -> Arc<Store> {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .update_settings(&UpdateSettingsRequest {
+            discovery_enabled: Some(false),
+            ..UpdateSettingsRequest::default()
+        })
+        .unwrap();
+    Arc::new(store)
+}
+
 struct Harness {
     app: App,
     router: Router,
@@ -86,7 +100,7 @@ async fn harness(dns: &str) -> Harness {
         probe_spacing: Duration::ZERO,
         ..config()
     };
-    let store = Arc::new(Store::open_in_memory().unwrap());
+    let store = search_off_store();
     let app = App::new(
         ADDR.parse().unwrap(),
         config,
@@ -446,7 +460,7 @@ async fn ignores_answers_from_outside_the_subnet() {
 
 #[tokio::test]
 async fn keeps_names_after_the_server_starts_again() {
-    let store = Arc::new(Store::open_in_memory().unwrap());
+    let store = search_off_store();
     let source = Arc::new(FakeNetSource::new());
     source.set_network(Some(network("192.168.1.1")));
     source.set_arp_replies(HashMap::from([(TV_IP, TV)]));

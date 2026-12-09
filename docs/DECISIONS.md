@@ -156,7 +156,7 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - **Methods.** Each lands in its own M1 slice: ARP requests through `SendARP`; mDNS, SSDP and NetBIOS name queries; reverse DNS (PTR) lookups only to LAN DNS servers (skipped when the PC uses a public resolver); UPnP IGD requests to the router.
 - **Sockets.** UDP only, on ephemeral ports, bound for the length of one query window and then closed. No permanent listener beyond `127.0.0.1`, and nothing accepts TCP connections.
 - **Rate limits.** At most 8 probes in flight, at least 20 ms between probes, at most 1024 addresses per sweep (a subnet larger than /22 is swept only in this PC's own /24, and the Settings page says so), one sweep every 5 minutes. The limit is on what a sweep asks. "Own subnet" means the whole subnet everywhere else: replies, TCP exchanges (ADR-017), who may ask the home name server and the router, which may be outside the swept /24.
-- **One switch.** All active discovery sits behind one setting, "Search my network" (Settings page). It is **off by default**.
+- **One switch.** All active discovery sits behind one setting, "Search my network" (Settings page). It was off by default; ADR-039 turns it on for a new install.
 - **Home network only (added 2026-12-09).** A sweep runs only where the default gateway's hardware address is the remembered one (table `home_network`). The first network a sweep runs on is remembered without asking: the welcome says SpiderRed is for your own network. On another router nothing is swept, the traffic counters of the old router are dropped, and the Devices and Settings pages say so with a button, "This is my network" (`POST /api/v1/network/home`), that replaces the remembered router. Open to every user, like the switch. If the gateway does not answer while a home is remembered, nothing is swept that time. The gateway is asked once per sweep, outside the probe limits. The notice clears when this PC changes network and is set again by the next sweep, so after a move it can lag by up to one sweep interval.
 - **Data.** Metadata only (addresses, names). Nothing leaves the LAN. ADR-011 still applies to everything else.
 
@@ -725,3 +725,23 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 - Moving the install folder moves the data with it. The installer then removes the program files it had put in the old folder, because the registry no longer points there and nothing could uninstall them. The old folder goes too unless something else is inside.
 - Starting the service from a folder that someone later opened up fails with exit code 1 and a line in no log (the folder is not trusted for a log either). The installer reports the same problem at install time.
 - The copy of the per-user database of the first M2 builds is dropped: it was never released.
+
+---
+
+## ADR-039: "Search my network" is on for a new install
+
+**Status:** Accepted (2026-12-10). Amends ADR-015 (the switch was off by default).
+
+**Context.** Finding every device is what people install SpiderRed for. With the switch off, Devices lists only what this PC has talked to, and the first thing a new person sees is a half-empty list and a hint. A sweep is about 250 small ARP packets every 5 minutes inside the person's own subnet (ADR-015), and it runs only on the remembered home network.
+
+**Decision.**
+
+- **A new install has the switch on.** Migration `0018_search_on_by_default.sql` turns it on when the database has no device yet. An install that has run before always has one (this PC), so it keeps what its person chose.
+- **The welcome shows it first, already on,** with the words that it is on from the start and can be turned off there. Devices shows a button to turn it on whenever it is off.
+- **The fallback stays off.** `Settings::default()` is what the server uses when it cannot read its settings, and that stays off: fail open (ground rule 2).
+- **Consent.** The first sweep can start before the person reads the welcome. What keeps it to the right place is the home network check (ADR-015): nothing is searched on a second router until the person says it is theirs. The installer and the README say SpiderRed is for your own network.
+
+**Consequences.**
+
+- A new person sees all devices within a few minutes, without a visit to Settings.
+- A PC installed on a network that is not the person's own would be searched once, as the home network, before the welcome. The installer text is the only warning before that.

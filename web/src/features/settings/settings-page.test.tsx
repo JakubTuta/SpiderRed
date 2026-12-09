@@ -9,8 +9,20 @@ import { server } from '@/test/server'
 
 import { SettingsPage } from './settings-page'
 
+/** A new install searches the network. These tests start from a person who turned it off. */
+function searchOff(): void {
+  fake.settings = { ...fake.settings, discoveryEnabled: false }
+}
+
 describe('SettingsPage', () => {
+  it('searches the network on a new install', async () => {
+    renderWithProviders(<SettingsPage />)
+
+    expect(await screen.findByRole('switch', { name: 'Search my network' })).toBeChecked()
+  })
+
   it('shows that searching is off until the person turns it on', async () => {
+    searchOff()
     renderWithProviders(<SettingsPage />)
 
     const search = await screen.findByRole('switch', { name: 'Search my network' })
@@ -21,6 +33,7 @@ describe('SettingsPage', () => {
   })
 
   it('saves the choice when the switch is turned on', async () => {
+    searchOff()
     const user = userEvent.setup()
     renderWithProviders(<SettingsPage />)
 
@@ -60,10 +73,11 @@ describe('SettingsPage', () => {
       expect(screen.getByRole('switch', { name: 'Tell me about new devices' })).not.toBeChecked()
     })
     expect(fake.settings.notifyNewDevices).toBe(false)
-    expect(fake.settings.discoveryEnabled).toBe(false)
+    expect(fake.settings.discoveryEnabled).toBe(true)
   })
 
   it('keeps the two switches apart', async () => {
+    searchOff()
     const user = userEvent.setup()
     renderWithProviders(<SettingsPage />)
 
@@ -75,6 +89,7 @@ describe('SettingsPage', () => {
   })
 
   it('says new devices are only noticed partly while searching is off', async () => {
+    searchOff()
     renderWithProviders(<SettingsPage />)
     expect(
       await screen.findByText(/only notices devices that this PC talks to/),
@@ -185,7 +200,7 @@ describe('SettingsPage', () => {
     })
     expect(fake.settings.weeklyDigest).toBe(true)
     expect(fake.settings.notifyNewDevices).toBe(true)
-    expect(fake.settings.discoveryEnabled).toBe(false)
+    expect(fake.settings.discoveryEnabled).toBe(true)
 
     await user.click(screen.getByRole('switch', { name: 'Send me a weekly summary' }))
     await waitFor(() => {
@@ -240,7 +255,7 @@ describe('SettingsPage', () => {
       expect(screen.getByRole('radio', { name: '3 months' })).toBeChecked()
     })
     expect(fake.settings.historyDays).toBe(90)
-    expect(fake.settings.discoveryEnabled).toBe(false)
+    expect(fake.settings.discoveryEnabled).toBe(true)
   })
 
   it('asks before a shorter time deletes the older history, and saves it when the person agrees', async () => {
@@ -417,6 +432,7 @@ describe('SettingsPage', () => {
         problem(500, 'SpiderRed hit a problem. Try again.'),
       ),
     )
+    searchOff()
     const user = userEvent.setup()
     renderWithProviders(<SettingsPage />)
 

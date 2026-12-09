@@ -17,6 +17,7 @@ use axum::http::{Request, Response, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use spiderred_core::api::AdapterKind;
+use spiderred_core::api::UpdateSettingsRequest;
 use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::fake::FakeNetSource;
 use spiderred_core::host::Host;
@@ -70,6 +71,19 @@ fn fast_config() -> ServerConfig {
     }
 }
 
+/// A new install searches the network. These tests start with the search off, as the first
+/// installs did, so what they check does not depend on a sweep.
+fn search_off_store() -> Arc<Store> {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .update_settings(&UpdateSettingsRequest {
+            discovery_enabled: Some(false),
+            ..UpdateSettingsRequest::default()
+        })
+        .unwrap();
+    Arc::new(store)
+}
+
 struct Harness {
     app: App,
     router: Router,
@@ -101,7 +115,7 @@ async fn harness_with(store: Arc<Store>) -> Harness {
 }
 
 async fn harness() -> Harness {
-    harness_with(Arc::new(Store::open_in_memory().unwrap())).await
+    harness_with(search_off_store()).await
 }
 
 fn request(method: &str, path: &str) -> axum::http::request::Builder {
@@ -153,14 +167,14 @@ fn device_names(devices: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn returns_search_off_when_never_changed() {
-    let h = harness().await;
+async fn returns_search_on_when_never_changed() {
+    let h = harness_with(Arc::new(Store::open_in_memory().unwrap())).await;
     let (status, body) = get_json(&h.router, "/api/v1/settings").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body,
         json!({
-            "discoveryEnabled": false,
+            "discoveryEnabled": true,
             "notifyNewDevices": true,
             "historyDays": 30,
             "weeklyDigest": false,
@@ -168,6 +182,17 @@ async fn returns_search_off_when_never_changed() {
             "checkUpdates": true
         })
     );
+}
+
+#[tokio::test]
+async fn finds_the_devices_of_a_new_install_without_being_asked() {
+    let mut h = harness_with(Arc::new(Store::open_in_memory().unwrap())).await;
+
+    h.app.sweep_now().await;
+
+    let (_, devices) = get_json(&h.router, "/api/v1/devices").await;
+    assert_eq!(devices["items"].as_array().unwrap().len(), 3);
+    assert!(!h.source.probed().is_empty());
 }
 
 #[tokio::test]
@@ -209,7 +234,7 @@ async fn saves_settings_when_patched() {
 
 #[tokio::test]
 async fn keeps_search_on_when_the_server_starts_again() {
-    let store = Arc::new(Store::open_in_memory().unwrap());
+    let store = search_off_store();
     let first = harness_with(Arc::clone(&store)).await;
     set_search(&first.router, true).await;
     drop(first);
@@ -418,7 +443,7 @@ async fn never_has_more_than_eight_probes_in_flight_when_sweeping() {
         ADDR.parse().unwrap(),
         fast_config(),
         Host::in_process(Arc::clone(&source)),
-        Arc::new(Store::open_in_memory().unwrap()),
+        search_off_store(),
         CancellationToken::new(),
     )
     .await
@@ -454,7 +479,7 @@ async fn background_search_finds_devices_when_switched_on() {
         addr,
         config,
         Host::in_process(Arc::clone(&source)),
-        Arc::new(Store::open_in_memory().unwrap()),
+        search_off_store(),
         shutdown.clone(),
     )
     .await
@@ -520,7 +545,7 @@ fn accept_network_request() -> Request<Body> {
 
 #[tokio::test]
 async fn does_not_search_a_network_other_than_the_home_network_until_told_to() {
-    let store = Arc::new(Store::open_in_memory().unwrap());
+    let store = search_off_store();
     store
         .set_home_gateway(HOME_ROUTER, jiff::Timestamp::now())
         .unwrap();
@@ -560,7 +585,7 @@ async fn does_not_search_a_network_other_than_the_home_network_until_told_to() {
 
 #[tokio::test]
 async fn makes_the_first_network_the_home_network_without_asking() {
-    let store = Arc::new(Store::open_in_memory().unwrap());
+    let store = search_off_store();
     let mut harness = harness_with(Arc::clone(&store)).await;
     router_answers_with(&harness.source, HOME_ROUTER);
     set_search(&harness.router, true).await;
@@ -589,7 +614,7 @@ async fn refuses_to_make_a_network_home_when_the_router_does_not_answer() {
 
 #[tokio::test]
 async fn stops_saying_the_network_is_another_one_when_this_pc_moves_to_a_new_network() {
-    let store = Arc::new(Store::open_in_memory().unwrap());
+    let store = search_off_store();
     store
         .set_home_gateway(HOME_ROUTER, jiff::Timestamp::now())
         .unwrap();
