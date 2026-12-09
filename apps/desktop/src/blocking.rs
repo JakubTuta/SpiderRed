@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use spiderred_core::lan::http::JsonMethod;
+use reqwest::Method;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
 
@@ -40,7 +40,7 @@ pub(crate) async fn change(app: &AppHandle, choice: Choice) {
     let status = match app.state::<Backend>().connection().await {
         Ok(connection) => connect::send(
             &connection,
-            JsonMethod::Patch,
+            Method::PATCH,
             "/api/v1/blocking",
             choice.body(),
             ANSWER_WITHIN,

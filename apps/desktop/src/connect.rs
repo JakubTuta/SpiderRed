@@ -1,22 +1,17 @@
 //! Finding the backend service and talking to it over loopback HTTP (ADR-020).
 
-use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::Duration;
 
-use spiderred_core::lan::http::{
-    HttpUrl, JsonMethod, Response, authorized_get_request, authorized_json_request,
-    authorized_text_request, parse_response,
-};
+use reqwest::Method;
 use spiderred_server::{ApiToken, ENDPOINT_FILE, Endpoint, data_dir_beside};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 
 /// How long the service gets to answer the "are you there" question.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(1);
 
-/// The most bytes read from one answer: the head plus the largest body we accept.
-const MAX_ANSWER: u64 = 128 * 1024;
+/// The most bytes read from the body of one answer.
+const MAX_ANSWER: usize = 128 * 1024;
 
 /// Where a backend listens and the token it expects. `Debug` hides the token.
 #[derive(Debug, Clone)]
@@ -86,72 +81,122 @@ fn is_the_service(listeners: &[u32], service: Option<u32>) -> bool {
     })
 }
 
+/// What a backend answered.
+#[derive(Debug)]
+pub(crate) struct Answer {
+    /// The status code, for example 200.
+    pub(crate) status: u16,
+    /// The body, at most [`MAX_ANSWER`] bytes.
+    pub(crate) body: Vec<u8>,
+}
+
+impl Answer {
+    /// The body as text, with anything that is not UTF-8 replaced.
+    #[cfg(test)]
+    pub(crate) fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+/// The one HTTP client for talking to a backend. It sends the token, so it never uses a proxy
+/// (whatever the PC's settings say) and never follows a redirect to another address.
+fn client() -> Option<&'static reqwest::Client> {
+    static CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .user_agent("SpiderRed")
+                .build()
+                .inspect_err(|error| tracing::error!(%error, "could not make an HTTP client"))
+                .ok()
+        })
+        .as_ref()
+}
+
 /// Asks the backend for `path`. `None` when it does not answer in time or answers nonsense.
-pub(crate) async fn get(connection: &Connection, path: &str, wait: Duration) -> Option<Response> {
-    let url = local_url(connection, path);
-    let request = authorized_get_request(&url, connection.token.as_str());
-    exchange(&url, request, wait).await
+pub(crate) async fn get(connection: &Connection, path: &str, wait: Duration) -> Option<Answer> {
+    exchange(connection, Method::GET, path, None, wait).await
 }
 
 /// Sends `json` to `path` with `method`. `None` when the backend does not answer in time or
-/// answers nonsense. The token goes only to the loopback address, in one request of ours: no
-/// HTTP library, no proxy settings.
+/// answers nonsense.
 pub(crate) async fn send(
     connection: &Connection,
-    method: JsonMethod,
+    method: Method,
     path: &str,
     json: &str,
     wait: Duration,
-) -> Option<Response> {
-    let url = local_url(connection, path);
-    let request = authorized_json_request(method, &url, connection.token.as_str(), json);
-    exchange(&url, request, wait).await
+) -> Option<Answer> {
+    let body = Body {
+        content_type: "application/json",
+        bytes: json.as_bytes().to_vec(),
+    };
+    exchange(connection, method, path, Some(body), wait).await
 }
 
 /// Posts `text` to `path` as plain text, the way the copy of a block list goes to the service
-/// (ADR-033). `None` when the backend does not answer in time or answers nonsense. As with
-/// [`send`], the token goes only to the loopback address.
+/// (ADR-033). `None` when the backend does not answer in time or answers nonsense.
 pub(crate) async fn send_text(
     connection: &Connection,
     path: &str,
     text: &[u8],
     wait: Duration,
-) -> Option<Response> {
-    let url = local_url(connection, path);
-    let request = authorized_text_request(&url, connection.token.as_str(), text);
-    exchange(&url, request, wait).await
+) -> Option<Answer> {
+    let body = Body {
+        content_type: "text/plain; charset=utf-8",
+        bytes: text.to_vec(),
+    };
+    exchange(connection, Method::POST, path, Some(body), wait).await
 }
 
-fn local_url(connection: &Connection, path: &str) -> HttpUrl {
-    HttpUrl {
-        host: Ipv4Addr::LOCALHOST,
-        port: connection.port,
-        path: path.to_owned(),
+struct Body {
+    content_type: &'static str,
+    bytes: Vec<u8>,
+}
+
+/// Sends one request to the backend at `127.0.0.1` and reads the answer, all within `wait`. The
+/// token goes only to the loopback address of the connection.
+async fn exchange(
+    connection: &Connection,
+    method: Method,
+    path: &str,
+    body: Option<Body>,
+    wait: Duration,
+) -> Option<Answer> {
+    let mut request = client()?
+        .request(method, format!("{}{path}", connection.base_url()))
+        .bearer_auth(connection.token.as_str())
+        .header(reqwest::header::ACCEPT, "application/json")
+        .timeout(wait);
+    if let Some(body) = body {
+        request = request
+            .header(reqwest::header::CONTENT_TYPE, body.content_type)
+            .body(body.bytes);
     }
-}
-
-/// Sends one request and reads the answer to the end of the connection.
-async fn exchange(url: &HttpUrl, request: Vec<u8>, wait: Duration) -> Option<Response> {
-    tokio::time::timeout(wait, async {
-        let mut stream = TcpStream::connect(url.address()).await.ok()?;
-        stream.write_all(&request).await.ok()?;
-        // The request asks the server to close the connection, so the answer ends at the close.
-        let mut bytes = Vec::new();
-        stream.take(MAX_ANSWER).read_to_end(&mut bytes).await.ok()?;
-        parse_response(&bytes)
-    })
-    .await
-    .ok()
-    .flatten()
+    let mut response = request.send().await.ok()?;
+    let status = response.status().as_u16();
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if body.len() + chunk.len() > MAX_ANSWER {
+            return None;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Some(Answer { status, body })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::net::Ipv4Addr;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use spiderred_core::fake::FakeNetSource;
     use spiderred_server::{App, ServerConfig};
     use spiderred_store::Store;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio_util::sync::CancellationToken;
 
@@ -214,7 +259,7 @@ mod tests {
         let (connection, shutdown) = server().await;
         let answer = send(
             &connection,
-            JsonMethod::Patch,
+            Method::PATCH,
             "/api/v1/blocking",
             r#"{"pause":"oneHour"}"#,
             Duration::from_secs(2),
@@ -238,6 +283,95 @@ mod tests {
             .unwrap();
         assert_eq!(answer.status, 401);
         shutdown.cancel();
+    }
+
+    /// A server that answers every connection with `reply`, whatever it is asked, and counts
+    /// the connections.
+    async fn raw_server(reply: Vec<u8>) -> (u16, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let connections = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&connections);
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                counted.fetch_add(1, Ordering::SeqCst);
+                let reply = reply.clone();
+                tokio::spawn(async move {
+                    let mut request = [0u8; 4096];
+                    let _ = stream.read(&mut request).await;
+                    let _ = stream.write_all(&reply).await;
+                    let _ = stream.shutdown().await;
+                });
+            }
+        });
+        (port, connections)
+    }
+
+    fn connection_to(port: u16) -> Connection {
+        Connection {
+            port,
+            token: ApiToken::generate().unwrap(),
+        }
+    }
+
+    #[tokio::test]
+    async fn does_not_follow_a_redirect_with_the_token() {
+        let (elsewhere, visits) =
+            raw_server(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec()).await;
+        let redirect = format!(
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{elsewhere}/\r\nContent-Length: 0\r\n\r\n"
+        );
+        let (port, _) = raw_server(redirect.into_bytes()).await;
+
+        let answer = get(
+            &connection_to(port),
+            "/api/v1/health",
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(answer.status, 302);
+        assert_eq!(
+            visits.load(Ordering::SeqCst),
+            0,
+            "the redirect was followed"
+        );
+    }
+
+    #[tokio::test]
+    async fn gives_up_on_an_answer_that_is_too_big() {
+        let body = "x".repeat(MAX_ANSWER + 1);
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let (port, _) = raw_server(reply.into_bytes()).await;
+
+        assert!(
+            get(
+                &connection_to(port),
+                "/api/v1/alerts",
+                Duration::from_secs(2)
+            )
+            .await
+            .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn gives_up_on_an_answer_that_is_not_http() {
+        let (port, _) = raw_server(b"hello".to_vec()).await;
+
+        assert!(
+            get(
+                &connection_to(port),
+                "/api/v1/health",
+                Duration::from_secs(2)
+            )
+            .await
+            .is_none()
+        );
     }
 
     #[tokio::test]

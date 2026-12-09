@@ -456,7 +456,7 @@ mod tests {
         let body = r#"{"enabled":true}"#;
         let answer = connect::send(
             connection,
-            spiderred_core::lan::http::JsonMethod::Patch,
+            reqwest::Method::PATCH,
             &format!("/api/v1/block-lists/{id}"),
             body,
             Duration::from_secs(3),
