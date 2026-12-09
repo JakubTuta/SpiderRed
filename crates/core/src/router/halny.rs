@@ -48,6 +48,10 @@ pub fn default_password(router: MacAddress) -> String {
 /// Reads the list of devices: a JSON object (or list) of devices, each an object of text
 /// fields. A device without a usable hardware address or address is left out, and so is
 /// everything after [`MAX_HOSTS`] devices.
+///
+/// An answer in which no entry has a `mac_address` is not this list: it is another page, an
+/// error message or an empty object. A router that is read always lists at least this PC, so
+/// such an answer is [`Answer::Unreadable`] and the password is not kept.
 pub fn parse_hosts(body: &[u8]) -> Answer {
     let Ok(root) = serde_json::from_slice::<Value>(body) else {
         return Answer::Unreadable;
@@ -57,6 +61,12 @@ pub fn parse_hosts(body: &[u8]) -> Answer {
         Value::Array(items) => items.iter().collect(),
         _ => return Answer::Unreadable,
     };
+    if !entries
+        .iter()
+        .any(|entry| entry.get("mac_address").is_some_and(Value::is_string))
+    {
+        return Answer::Unreadable;
+    }
     let mut hosts: Vec<RouterHost> = Vec::new();
     for entry in entries {
         if hosts.len() >= MAX_HOSTS {
@@ -270,7 +280,27 @@ mod tests {
         for body in ["", "<html>login</html>", "42", "\"text\"", "null"] {
             assert_eq!(parse_hosts(body.as_bytes()), Answer::Unreadable, "{body:?}");
         }
-        assert_eq!(parse_hosts(b"{}"), Answer::Hosts(Vec::new()));
+    }
+
+    #[test]
+    fn refuses_an_answer_from_another_page_even_when_it_is_json() {
+        for body in [
+            "{}",
+            "[]",
+            r#"{"status":"ok"}"#,
+            r#"{"error":"not found","code":404}"#,
+            r#"{"1":{"hostname":"x"},"2":"text"}"#,
+            r#"[{"ip_address":"192.168.1.5"}]"#,
+        ] {
+            assert_eq!(parse_hosts(body.as_bytes()), Answer::Unreadable, "{body:?}");
+        }
+    }
+
+    #[test]
+    fn reads_a_list_in_which_no_device_can_be_used() {
+        // The shape is right, the devices have no address on the home network.
+        let body = r#"{"1":{"mac_address":"00:00:00:00:00:00","ip_address":"8.8.8.8"}}"#;
+        assert_eq!(parse_hosts(body.as_bytes()), Answer::Hosts(Vec::new()));
     }
 
     #[test]

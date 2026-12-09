@@ -506,6 +506,20 @@ async fn leaves_the_router_alone_after_three_failures_in_a_row() {
 }
 
 #[tokio::test]
+async fn keeps_no_password_when_the_answer_is_json_but_not_the_list() {
+    let home = home().await;
+    // Something else answers at this address and port, for example another page of the API.
+    *home.list.lock().unwrap() = r#"{"status":"ok"}"#.to_owned();
+
+    let (status, body) = connect(&home, PASSWORD).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["type"], "urn:spiderred:problem:router-unreachable");
+    assert_eq!(home.h.store.router_connection().unwrap(), None);
+    assert_eq!(home.h.store.router_password_sealed().unwrap(), None);
+}
+
+#[tokio::test]
 async fn says_not_working_when_the_router_answers_with_something_else() {
     let mut home = home().await;
     connect(&home, PASSWORD).await;
