@@ -16,6 +16,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use spiderred_core::etw::dns_client::{self, DnsAnswer};
 use spiderred_core::etw::kernel_network::{self, Direction, KEYWORD_IPV4, KEYWORD_IPV6};
@@ -23,16 +24,36 @@ use spiderred_core::net_source::NetSourceError;
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS, WIN32_ERROR};
 use windows::Win32::System::Diagnostics::Etw::{
     CONTROLTRACE_HANDLE, CloseTrace, ControlTraceW, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
-    EVENT_RECORD, EVENT_TRACE_CONTROL_STOP, EVENT_TRACE_LOGFILEW, EVENT_TRACE_PROPERTIES,
-    EVENT_TRACE_REAL_TIME_MODE, EnableTraceEx2, OpenTraceW, PROCESS_TRACE_MODE_EVENT_RECORD,
-    PROCESS_TRACE_MODE_REAL_TIME, ProcessTrace, StartTraceW, WNODE_FLAG_TRACED_GUID,
+    EVENT_RECORD, EVENT_TRACE_CONTROL_QUERY, EVENT_TRACE_CONTROL_STOP, EVENT_TRACE_LOGFILEW,
+    EVENT_TRACE_PROPERTIES, EVENT_TRACE_REAL_TIME_MODE, EnableTraceEx2, OpenTraceW,
+    PROCESS_TRACE_MODE_EVENT_RECORD, PROCESS_TRACE_MODE_REAL_TIME, ProcessTrace, StartTraceW,
+    WNODE_FLAG_TRACED_GUID,
 };
 use windows::core::{GUID, PCWSTR, PWSTR};
 
 use super::os_error;
 
-/// The name of the session, as `logman query -ets` shows it.
-const SESSION_NAME: &str = "SpiderRed";
+/// How often a loss of events is reported at most.
+const LOSS_WARNING_EVERY: Duration = Duration::from_secs(60);
+
+/// The name of the session, as `logman query -ets` shows it. A number made from the path of the
+/// program is part of it: another copy of SpiderRed, for example a build from source next to the
+/// installed one, would otherwise find this session by its name and stop it, and the two would
+/// stop each other every minute.
+fn session_name() -> String {
+    let path = std::env::current_exe()
+        .map(|path| path.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    name_for(&path)
+}
+
+fn name_for(path: &str) -> String {
+    // FNV-1a: a short number that is the same for the same path on every start.
+    let hash = path.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
+    format!("SpiderRed-{hash:08x}")
+}
 
 /// `Microsoft-Windows-Kernel-Network`.
 const KERNEL_NETWORK: GUID = GUID::from_u128(0x7DD4_2A49_5329_4832_8DFD_43D9_7915_3A88);
@@ -100,14 +121,23 @@ pub(crate) struct Session {
     control: CONTROLTRACE_HANDLE,
     enabled: Enabled,
     alive: Arc<AtomicBool>,
+    /// Set when this program stops the session, so that its end is not reported as a problem.
+    stopping: Arc<AtomicBool>,
+    losses: Mutex<Losses>,
     thread: Option<JoinHandle<()>>,
+}
+
+/// How many events Windows dropped so far, and when that was last reported.
+struct Losses {
+    seen: u64,
+    reported: Option<Instant>,
 }
 
 impl Session {
     /// Starts the session. One that an earlier run left behind is stopped first. Fails when
     /// neither provider can be switched on.
     pub(crate) fn start() -> Result<Self, NetSourceError> {
-        let name = wide(SESSION_NAME);
+        let name = wide(&session_name());
         let mut control = CONTROLTRACE_HANDLE::default();
         let mut status = start_trace(&mut control, &name);
         if status == ERROR_ALREADY_EXISTS {
@@ -132,14 +162,16 @@ impl Session {
 
         let shared: Arc<Shared> = Arc::new(Mutex::new(Collected::default()));
         let alive = Arc::new(AtomicBool::new(true));
+        let stopping = Arc::new(AtomicBool::new(false));
         let thread = {
             let shared = Arc::clone(&shared);
             let alive = Arc::clone(&alive);
+            let stopping = Arc::clone(&stopping);
             let name = name.clone();
             std::thread::Builder::new()
                 .name("spiderred-etw".to_owned())
                 .spawn(move || {
-                    consume(name, &shared);
+                    consume(name, &shared, &stopping);
                     alive.store(false, Ordering::Release);
                 })
         };
@@ -163,6 +195,11 @@ impl Session {
             control,
             enabled,
             alive,
+            stopping,
+            losses: Mutex::new(Losses {
+                seen: 0,
+                reported: None,
+            }),
             thread: Some(thread),
         })
     }
@@ -180,6 +217,7 @@ impl Session {
 
     /// What every process moved to or from every address since the last call.
     pub(crate) fn take_bytes(&self) -> Vec<Moved> {
+        self.report_losses();
         let taken = std::mem::take(&mut self.lock().bytes);
         taken
             .into_iter()
@@ -197,6 +235,31 @@ impl Session {
         std::mem::take(&mut self.lock().lookups)
     }
 
+    /// Says so in the log when Windows dropped events because they came faster than they were
+    /// read. The bytes per program are then too low.
+    fn report_losses(&self) {
+        let Some(total) = lost_events(self.control, &self.name) else {
+            return;
+        };
+        let mut losses = self.losses.lock().unwrap_or_else(PoisonError::into_inner);
+        if total <= losses.seen {
+            return;
+        }
+        let newly = total - losses.seen;
+        losses.seen = total;
+        if losses
+            .reported
+            .is_none_or(|at| at.elapsed() >= LOSS_WARNING_EVERY)
+        {
+            losses.reported = Some(Instant::now());
+            tracing::warn!(
+                newly,
+                total,
+                "network events were lost, so the bytes per program may be too low"
+            );
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, Collected> {
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -204,6 +267,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        self.stopping.store(true, Ordering::Release);
         stop_trace(self.control, &self.name);
         if let Some(thread) = self.thread.take() {
             // Stopping the session makes `ProcessTrace` return, which ends the thread.
@@ -232,7 +296,7 @@ fn enable(control: CONTROLTRACE_HANDLE, provider: &GUID, keywords: u64) -> WIN32
 }
 
 /// Opens the session and hands every event to [`on_event`] until the session stops.
-fn consume(mut name: Vec<u16>, shared: &Arc<Shared>) {
+fn consume(mut name: Vec<u16>, shared: &Arc<Shared>, stopping: &AtomicBool) {
     let mut logfile = EVENT_TRACE_LOGFILEW {
         LoggerName: PWSTR(name.as_mut_ptr()),
         Context: Arc::as_ptr(shared).cast_mut().cast::<c_void>(),
@@ -251,10 +315,15 @@ fn consume(mut name: Vec<u16>, shared: &Arc<Shared>) {
         return;
     }
     // SAFETY: `handle` was just returned by `OpenTraceW`. `ProcessTrace` blocks until the
-    // session stops and calls `on_event` on this thread; `CloseTrace` then releases the handle.
-    unsafe {
-        let _ = ProcessTrace(&[handle], None, None);
-        let _ = CloseTrace(handle);
+    // session stops and calls `on_event` on this thread.
+    let status = unsafe { ProcessTrace(&[handle], None, None) };
+    // SAFETY: `handle` is still the one `OpenTraceW` returned, and is closed only here.
+    let _ = unsafe { CloseTrace(handle) };
+    if status != ERROR_SUCCESS && !stopping.load(Ordering::Acquire) {
+        tracing::warn!(
+            code = status.0,
+            "reading network events ended with an error"
+        );
     }
 }
 
@@ -395,7 +464,53 @@ fn stop_trace(control: CONTROLTRACE_HANDLE, name: &[u16]) {
     };
 }
 
+/// How many events the session lost so far: events Windows had no room for, and buffers it could
+/// not hand over in time. `None` when the session cannot be asked.
+fn lost_events(control: CONTROLTRACE_HANDLE, name: &[u16]) -> Option<u64> {
+    let mut properties = Properties::new(name);
+    // SAFETY: the name is NUL-terminated; the properties buffer is valid, aligned and large
+    // enough, and lives until the call returns.
+    let status = unsafe {
+        ControlTraceW(
+            control,
+            PCWSTR(name.as_ptr()),
+            properties.as_mut_ptr(),
+            EVENT_TRACE_CONTROL_QUERY,
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+    // SAFETY: the call succeeded, so Windows filled in the struct at the start of the buffer.
+    let (events, buffers) = unsafe {
+        let filled = properties.as_mut_ptr();
+        ((*filled).EventsLost, (*filled).RealTimeBuffersLost)
+    };
+    Some(u64::from(events) + u64::from(buffers))
+}
+
 /// `text` as UTF-16 with a closing NUL.
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_the_session_after_the_program_so_two_copies_do_not_meet() {
+        let installed = name_for(r"c:\program files\spiderred\spiderred-service.exe");
+        let built = name_for(r"d:\projekty\spiderred\target\debug\spiderred-service.exe");
+        assert_ne!(installed, built);
+        assert!(installed.starts_with("SpiderRed-"));
+        assert_eq!(installed.len(), "SpiderRed-".len() + 8);
+    }
+
+    #[test]
+    fn gives_the_same_name_to_the_same_program_every_time() {
+        let path = r"c:\program files\spiderred\spiderred-service.exe";
+        assert_eq!(name_for(path), name_for(path));
+        assert_eq!(session_name(), session_name());
+    }
 }

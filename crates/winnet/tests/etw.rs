@@ -18,7 +18,8 @@ use std::time::Duration;
 use spiderred_core::net_source::{NetSource, TrafficReading};
 use spiderred_winnet::WinNetSource;
 
-/// The trace session has one fixed name, and a source that finds one by that name stops it.
+/// The trace session is named after the path of the program, and a source that finds one by
+/// that name stops it.
 /// Tests that run side by side would stop each other's session, so each takes this first.
 static ONE_SESSION: Mutex<()> = Mutex::new(());
 

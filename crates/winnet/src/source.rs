@@ -104,8 +104,12 @@ fn running(trace: &mut Trace) -> Option<&Session> {
         *trace = match Session::start() {
             Ok(session) => Trace::Running(session),
             Err(error) => {
-                // Not having the rights is normal outside the service.
-                tracing::info!(%error, "network events are not available");
+                // Not having the rights is normal outside the service, so it is said once.
+                if matches!(trace, Trace::NotStarted) {
+                    tracing::info!(%error, "network events are not available");
+                } else {
+                    tracing::debug!(%error, "network events are still not available");
+                }
                 Trace::Failed(Instant::now())
             }
         };

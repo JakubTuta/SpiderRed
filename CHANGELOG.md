@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- Two copies of SpiderRed that run at the same time (for example one built from source next to the installed one) no longer stop each other's reading of network use every minute. SpiderRed also says in its log when Windows dropped network events, and says only once that it cannot read network use without administrator rights.
 - SpiderRed forgets the addresses of a device that it has not seen for a week, and keeps the newest one. Phones and PCs get a new IPv6 address every day, so the list of addresses grew for ever and was read again every few seconds.
 - A device with an entry that was made by hand in the Windows neighbor table is no longer shown as online for good. Only a device that answers counts as online.
 - On a very big home network (more than 1,022 addresses, for example `10.0.0.0/16`) SpiderRed now still reaches the router when it is outside the 254 addresses around this PC, and the home name server answers every device of the network, not only those next to this PC. The Settings page says when a search asks only part of the network.
