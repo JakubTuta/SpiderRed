@@ -64,6 +64,14 @@ struct LoadedList {
     exceptions: Arc<NameSet>,
 }
 
+/// What the Blocker reads from the database each look.
+#[derive(Clone)]
+struct StoreRead {
+    rules: Vec<Rule>,
+    pause: Option<PauseState>,
+    lists: Vec<BlockListRow>,
+}
+
 /// What the Blocker reads and writes besides the database and Windows.
 pub(crate) struct Links {
     /// The devices, to tell which device an address belongs to.
@@ -92,8 +100,13 @@ pub(crate) struct Blocker {
     hits_saved_at: Option<Timestamp>,
     /// The block lists that are switched on and were read, by id.
     lists: HashMap<String, LoadedList>,
-    /// The copy of a list, by its time, that could not be read. It is not tried again.
-    unreadable: HashMap<String, i64>,
+    /// The copy of a list, by its time, that could not be read, and when it is tried again.
+    unreadable: HashMap<String, (i64, Timestamp)>,
+    /// What the database said last time. When it cannot be read, rules and the pause go on
+    /// following the clock: a timer or a schedule still ends.
+    last_read: Option<StoreRead>,
+    /// The last read of the database failed, so that the log says so once, not every look.
+    store_failing: bool,
     /// The program files that were seen, by program name.
     known: KnownPaths,
     /// The files that were last asked to be blocked, and that Windows took.
@@ -134,6 +147,8 @@ impl Blocker {
             hits_saved_at: None,
             lists: HashMap::new(),
             unreadable: HashMap::new(),
+            last_read: None,
+            store_failing: false,
             known: KnownPaths::new(),
             applied: Vec::new(),
             taken: HashSet::new(),
@@ -279,22 +294,39 @@ impl Blocker {
     async fn apply(&mut self) {
         let now = self.clock.now();
         let loaded = with_store(&self.store, |store| {
-            Ok((
-                store.list_rules()?,
-                store.pause_state()?,
-                store.block_lists()?,
-            ))
+            Ok(StoreRead {
+                rules: store.list_rules()?,
+                pause: store.pause_state()?,
+                lists: store.block_lists()?,
+            })
         })
         .await;
-        let (rules, pause, lists) = match loaded {
-            Ok(loaded) => loaded,
+        let StoreRead {
+            rules,
+            pause,
+            lists,
+        } = match loaded {
+            Ok(read) => {
+                if self.store_failing {
+                    tracing::info!("the rules can be read again");
+                    self.store_failing = false;
+                }
+                self.last_read = Some(read.clone());
+                read
+            }
             Err(error) => {
-                tracing::warn!(%error, "could not read the rules; blocks stay as they are");
-                return;
+                if !self.store_failing {
+                    tracing::warn!(%error, "could not read the rules; going on with what was read last");
+                    self.store_failing = true;
+                }
+                let Some(read) = self.last_read.clone() else {
+                    return;
+                };
+                read
             }
         };
         let paused = effective_pause(pause, now).is_some();
-        self.load_lists(&lists).await;
+        self.load_lists(&lists, now).await;
         let lists = if paused {
             Vec::new()
         } else {
@@ -367,9 +399,9 @@ impl Blocker {
     }
 
     /// Reads the copies of the lists that are switched on and forgets the others. A copy is read
-    /// again only when a new one came. One that cannot be read is left out, and is not tried
-    /// again until a new copy comes, so the old one keeps working.
-    async fn load_lists(&mut self, rows: &[BlockListRow]) {
+    /// again only when a new one came. One that cannot be read is left out and tried again after
+    /// a minute, so the old one keeps working meanwhile.
+    async fn load_lists(&mut self, rows: &[BlockListRow], now: Timestamp) {
         let on = |id: &str| rows.iter().any(|row| row.enabled && row.id == id);
         self.lists.retain(|id, _| on(id));
         self.unreadable.retain(|id, _| on(id));
@@ -383,17 +415,20 @@ impl Blocker {
                 .lists
                 .get(&row.id)
                 .is_some_and(|list| list.updated_ms == updated_ms);
-            if current || self.unreadable.get(&row.id) == Some(&updated_ms) {
+            let waiting = self
+                .unreadable
+                .get(&row.id)
+                .is_some_and(|(copy, retry_at)| *copy == updated_ms && now < *retry_at);
+            if current || waiting {
                 continue;
             }
-            match read_list(&self.store, &row.id, updated_ms).await {
-                Some(list) => {
-                    self.unreadable.remove(&row.id);
-                    self.lists.insert(row.id.clone(), list);
-                }
-                None => {
-                    self.unreadable.insert(row.id.clone(), updated_ms);
-                }
+            if let Some(list) = read_list(&self.store, &row.id, updated_ms).await {
+                self.unreadable.remove(&row.id);
+                self.lists.insert(row.id.clone(), list);
+            } else {
+                let retry_at = now.checked_add(RETRY_AFTER).unwrap_or(Timestamp::MAX);
+                self.unreadable
+                    .insert(row.id.clone(), (updated_ms, retry_at));
             }
         }
     }

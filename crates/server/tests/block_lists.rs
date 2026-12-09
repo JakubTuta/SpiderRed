@@ -8,13 +8,16 @@
 )]
 
 use std::net::Ipv4Addr;
+use std::sync::atomic::Ordering;
 
 use axum::body::Body;
 use axum::http::{StatusCode, header};
+use jiff::Timestamp;
 use serde_json::{Value, json};
 use spiderred_core::api::BackendMode;
 use spiderred_core::blocklists::MAX_LIST_BYTES;
 use spiderred_core::net_source::CallerRights;
+use spiderred_store::CopyCounts;
 
 #[path = "support/harness.rs"]
 mod harness_support;
@@ -93,6 +96,40 @@ async fn use_list(h: &mut Harness, id: &str, watch_only: bool) {
 
 async fn answer(h: &Harness, id: u16, name: &str) -> Option<Ipv4Addr> {
     address_of(&ask(h.sensor_port(), &lookup(id, name, 1)).await)
+}
+
+#[tokio::test]
+async fn reads_a_copy_again_after_a_minute_when_it_could_not_be_read() {
+    let mut h = harness().await;
+    let (status, _) = patch_list(&h, STEVENBLACK, &json!({ "enabled": true })).await;
+    assert_eq!(status, StatusCode::OK);
+    let at = Timestamp::from_millisecond(h.now_ms.load(Ordering::SeqCst)).unwrap();
+    let counts = CopyCounts {
+        names: 1,
+        exceptions: 0,
+        skipped: 0,
+    };
+    // A copy that cannot be used, as when the file was locked while it was read.
+    h.store
+        .save_block_list(STEVENBLACK, "<html>not a list</html>", counts, at)
+        .unwrap();
+    h.settle().await;
+    assert_eq!(answer(&h, 1, "ads.example.com").await, PASSED);
+
+    // The same copy, readable now.
+    h.store
+        .save_block_list(STEVENBLACK, LIST, counts, at)
+        .unwrap();
+    h.settle().await;
+    assert_eq!(
+        answer(&h, 2, "ads.example.com").await,
+        PASSED,
+        "it waits a minute"
+    );
+
+    h.move_clock_seconds(61);
+    h.settle().await;
+    assert_eq!(answer(&h, 3, "ads.example.com").await, BLOCKED);
 }
 
 #[tokio::test]

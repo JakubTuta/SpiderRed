@@ -43,6 +43,8 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- When the database cannot be read for a while, blocking now goes on with the rules it read last and keeps following the clock, so a timer or a schedule still ends. Before, every block stayed as it was until the database could be read again.
+- A block list copy that could not be read, for example because a virus scanner held the file, is tried again after a minute. Before, the list stayed out until a new copy was downloaded.
 - A block list that is saved twice at the same moment, or saved while the database refuses the write, can no longer end up with a copy that does not match its counts. Each copy now has its own file, and the database says which one is current.
 - One damaged rule in the database no longer stops every other rule from working. SpiderRed leaves it out, notes it in its log and keeps blocking with the rest.
 - When the home name server blocks a website, or cannot get an answer, its reply now carries the extra record that modern resolvers expect when they sent one. Before, some resolvers treated the reply as coming from a broken server and retried or went to another one.

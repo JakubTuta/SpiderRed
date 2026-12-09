@@ -113,6 +113,18 @@ impl Store {
         Ok(())
     }
 
+    /// Makes the rules unreadable until they are shown again, like a damaged table. For tests.
+    #[cfg(feature = "testing")]
+    pub fn hide_rules(&self, hidden: bool) -> Result<(), StoreError> {
+        let statement = if hidden {
+            "ALTER TABLE rules RENAME TO rules_hidden"
+        } else {
+            "ALTER TABLE rules_hidden RENAME TO rules"
+        };
+        self.connection().execute_batch(statement)?;
+        Ok(())
+    }
+
     pub(crate) fn connection(&self) -> MutexGuard<'_, Connection> {
         self.connection
             .lock()

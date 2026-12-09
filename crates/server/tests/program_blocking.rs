@@ -278,6 +278,50 @@ async fn follows_a_timer() {
 }
 
 #[tokio::test]
+async fn keeps_following_the_clock_while_the_database_cannot_be_read() {
+    let mut h = harness(BackendMode::Service).await;
+    h.source.set_program_paths(vec![seen("chrome", CHROME)]);
+    let (status, _) = send_json(
+        &h.router,
+        "POST",
+        "/api/v1/rules",
+        &json!({
+            "subject": { "kind": "program", "program": "chrome" },
+            "action": "block",
+            "mode": "enforce",
+            "timing": { "kind": "until", "until": "2026-12-03T11:00:00Z" },
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    h.app.blocking_now().await;
+    assert_eq!(blocked(&h), [CHROME]);
+
+    h.store.hide_rules(true).unwrap();
+    h.move_clock_minutes(30);
+    h.app.blocking_now().await;
+    assert_eq!(
+        blocked(&h),
+        [CHROME],
+        "10:30: what was read last still holds"
+    );
+
+    h.move_clock_minutes(31);
+    h.app.blocking_now().await;
+    assert!(
+        blocked(&h).is_empty(),
+        "11:01: the timer ends although the rules cannot be read"
+    );
+
+    h.store.hide_rules(false).unwrap();
+    h.app.blocking_now().await;
+    assert!(
+        blocked(&h).is_empty(),
+        "the database is back and says the same"
+    );
+}
+
+#[tokio::test]
 async fn lets_go_when_a_rule_is_switched_off_or_removed_and_takes_hold_again_on_undo() {
     let mut h = harness(BackendMode::Service).await;
     h.source.set_program_paths(vec![seen("chrome", CHROME)]);
