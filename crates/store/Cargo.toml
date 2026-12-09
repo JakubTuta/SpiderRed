@@ -8,6 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Lets tests make writes fail, to check how callers cope with it.
+testing = []
+
 [dependencies]
 jiff.workspace = true
 rusqlite.workspace = true

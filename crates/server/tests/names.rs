@@ -67,6 +67,7 @@ struct Harness {
     app: App,
     router: Router,
     source: Arc<FakeNetSource>,
+    store: Arc<Store>,
 }
 
 async fn harness(dns: &str) -> Harness {
@@ -81,11 +82,12 @@ async fn harness(dns: &str) -> Harness {
         probe_spacing: Duration::ZERO,
         ..config()
     };
+    let store = Arc::new(Store::open_in_memory().unwrap());
     let app = App::new(
         ADDR.parse().unwrap(),
         config,
         Arc::clone(&source) as _,
-        Arc::new(Store::open_in_memory().unwrap()),
+        Arc::clone(&store),
         CancellationToken::new(),
     )
     .await
@@ -95,6 +97,7 @@ async fn harness(dns: &str) -> Harness {
         app,
         router,
         source,
+        store,
     }
 }
 
@@ -276,6 +279,22 @@ async fn names_devices_from_mdns_netbios_and_the_routers_dns() {
     assert_eq!(device(&list, PC)["kind"], "computer");
     assert_eq!(device(&list, LAPTOP)["name"], "ANNA-LAPTOP");
     assert_eq!(device(&list, PRINTER)["name"], "office-printer");
+}
+
+#[tokio::test]
+async fn keeps_found_names_when_saving_fails_and_saves_them_on_the_next_try() {
+    let mut h = harness("192.168.1.1").await;
+    install_network(&h.source);
+    search_on(&h).await;
+    h.store.refuse_writes(true).unwrap();
+    h.app.sweep_now().await;
+    h.store.refuse_writes(false).unwrap();
+
+    h.app.poll_now().await;
+
+    let list = devices(&h).await;
+    assert_eq!(device(&list, TV)["name"], "Living Room TV");
+    assert_eq!(device(&list, LAPTOP)["name"], "ANNA-LAPTOP");
 }
 
 #[tokio::test]

@@ -26,6 +26,7 @@ tracing.workspace = true
 [dev-dependencies]
 http-body-util.workspace = true
 spiderred-core = { workspace = true, features = ["testing"] }
+spiderred-store = { workspace = true, features = ["testing"] }
 tower.workspace = true
 
 [lints]

@@ -89,6 +89,14 @@ impl Store {
         Ok(())
     }
 
+    /// Makes every write fail until it is allowed again, like a full or locked disk. For tests.
+    #[cfg(feature = "testing")]
+    pub fn refuse_writes(&self, refuse: bool) -> Result<(), StoreError> {
+        self.connection()
+            .pragma_update(None, "query_only", refuse)?;
+        Ok(())
+    }
+
     pub(crate) fn connection(&self) -> MutexGuard<'_, Connection> {
         self.connection
             .lock()

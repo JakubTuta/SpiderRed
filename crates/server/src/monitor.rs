@@ -331,7 +331,8 @@ impl Monitor {
         let store = Arc::clone(&self.store);
         let mut to_save = self.sightings.clone();
         to_save.extend(self.swept.values().cloned());
-        let hints = std::mem::take(&mut self.pending_hints);
+        // Kept until the save worked, like the sweep results above.
+        let hints = self.pending_hints.clone();
         let saved = tokio::task::spawn_blocking(move || -> Result<_, StoreError> {
             let inserted = store.record_sightings(&to_save, now)?;
             store.record_hints(&hints, now)?;
@@ -342,6 +343,7 @@ impl Monitor {
             Ok((mut inserted, stored)) => {
                 self.stored = stored;
                 self.swept.clear();
+                self.pending_hints.clear();
                 let quiet = std::mem::take(&mut self.quiet_macs);
                 inserted.retain(|mac| !quiet.contains(mac));
                 self.note_success();
