@@ -65,6 +65,8 @@ pub enum MergeOutcome {
 pub struct Store {
     connection: Mutex<Connection>,
     pub(crate) lists: ListFiles,
+    /// Held while a new copy of a block list is written, so two saves never overlap.
+    pub(crate) list_saves: Mutex<()>,
 }
 
 impl Store {
@@ -79,6 +81,7 @@ impl Store {
         Ok(Self {
             connection: Mutex::new(connection),
             lists: ListFiles::beside(path),
+            list_saves: Mutex::new(()),
         })
     }
 
@@ -89,6 +92,7 @@ impl Store {
         Ok(Self {
             connection: Mutex::new(connection),
             lists: ListFiles::in_memory(),
+            list_saves: Mutex::new(()),
         })
     }
 
@@ -97,6 +101,7 @@ impl Store {
         connection.pragma_update(None, "synchronous", "NORMAL")?;
         connection.busy_timeout(std::time::Duration::from_millis(5000))?;
         MIGRATIONS.to_latest(connection)?;
+        crate::lists::seed(connection)?;
         Ok(())
     }
 

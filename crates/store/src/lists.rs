@@ -3,10 +3,11 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use jiff::Timestamp;
-use rusqlite::{Row, params};
+use rusqlite::{Connection, Row, params};
 use spiderred_core::blocklists::{SOURCES, source};
 
 use crate::control::add_change;
@@ -48,13 +49,19 @@ pub struct CopyCounts {
 }
 
 /// Where the names of the lists are kept.
+///
+/// A copy is named after the time it arrived (`<id>.<ms>.txt`) and is never overwritten. The
+/// database says which time is current, so the file and the row cannot disagree.
 #[derive(Debug)]
 pub(crate) enum ListFiles {
     /// In files in this folder.
     Folder(PathBuf),
     /// In memory. For tests, and for a database that is in memory.
-    Memory(Mutex<HashMap<String, String>>),
+    Memory(Mutex<HashMap<(String, i64), String>>),
 }
+
+/// Makes the name of a half written file differ from every other one.
+static NEXT_PART: AtomicU64 = AtomicU64::new(0);
 
 impl ListFiles {
     pub(crate) fn beside(database: &Path) -> Self {
@@ -72,45 +79,102 @@ impl ListFiles {
         Self::Memory(Mutex::new(HashMap::new()))
     }
 
-    pub(crate) fn write(&self, id: &str, text: &str) -> Result<(), StoreError> {
+    /// Writes the copy that arrived at `version_ms`.
+    pub(crate) fn write(&self, id: &str, version_ms: i64, text: &str) -> Result<(), StoreError> {
         match self {
             Self::Folder(folder) => {
                 std::fs::create_dir_all(folder)?;
-                let target = folder.join(format!("{id}.txt"));
-                let partial = folder.join(format!("{id}.txt.part"));
-                let mut file = std::fs::File::create(&partial)?;
-                file.write_all(text.as_bytes())?;
-                file.sync_all()?;
-                drop(file);
-                // Replacing the old copy in one step: a copy is never half written.
-                std::fs::rename(&partial, &target)?;
-                Ok(())
+                let target = folder.join(format!("{id}.{version_ms}.txt"));
+                let part = NEXT_PART.fetch_add(1, Ordering::Relaxed);
+                let partial = folder.join(format!(
+                    "{id}.{version_ms}.{}-{part}.part",
+                    std::process::id()
+                ));
+                let written = write_synced(&partial, text)
+                    // One step, so a copy is never half written.
+                    .and_then(|()| std::fs::rename(&partial, &target));
+                if written.is_err() {
+                    let _ = std::fs::remove_file(&partial);
+                }
+                Ok(written?)
             }
             Self::Memory(texts) => {
                 texts
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
-                    .insert(id.to_owned(), text.to_owned());
+                    .insert((id.to_owned(), version_ms), text.to_owned());
                 Ok(())
             }
         }
     }
 
-    pub(crate) fn read(&self, id: &str) -> Result<Option<String>, StoreError> {
+    /// The copy that arrived at `version_ms`. A copy from before the files carried the time in
+    /// their name (`<id>.txt`) is found too.
+    pub(crate) fn read(&self, id: &str, version_ms: i64) -> Result<Option<String>, StoreError> {
         match self {
-            Self::Folder(folder) => match std::fs::read_to_string(folder.join(format!("{id}.txt")))
-            {
-                Ok(text) => Ok(Some(text)),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(error) => Err(error.into()),
-            },
+            Self::Folder(folder) => {
+                for name in [format!("{id}.{version_ms}.txt"), format!("{id}.txt")] {
+                    match std::fs::read_to_string(folder.join(name)) {
+                        Ok(text) => return Ok(Some(text)),
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+                Ok(None)
+            }
             Self::Memory(texts) => Ok(texts
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .get(id)
+                .get(&(id.to_owned(), version_ms))
                 .cloned()),
         }
     }
+
+    /// Deletes every copy of `id` except the one of `keep_ms`, and half written files. Nothing
+    /// depends on it: a file that stays is only wasted space.
+    pub(crate) fn keep_only(&self, id: &str, keep_ms: Option<i64>) {
+        match self {
+            Self::Folder(folder) => {
+                let keep = keep_ms.map(|ms| format!("{id}.{ms}.txt"));
+                let prefix = format!("{id}.");
+                let Ok(entries) = std::fs::read_dir(folder) else {
+                    return;
+                };
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    let path = entry.path();
+                    let ours = name.starts_with(&prefix)
+                        && path.extension().is_some_and(|extension| {
+                            extension.eq_ignore_ascii_case("txt")
+                                || extension.eq_ignore_ascii_case("part")
+                        });
+                    if ours && keep.as_deref() != Some(name.as_str()) {
+                        let _ = std::fs::remove_file(path);
+                    }
+                }
+            }
+            Self::Memory(texts) => texts
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .retain(|(other, version), _| other != id || Some(*version) == keep_ms),
+        }
+    }
+}
+
+fn write_synced(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut file = std::fs::File::create(path)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()
+}
+
+/// Puts a row for every list of the catalog into the database, switched off, unless there is
+/// one. Done once when the database is opened.
+pub(crate) fn seed(connection: &Connection) -> Result<(), StoreError> {
+    let mut insert = connection.prepare("INSERT OR IGNORE INTO block_lists (id) VALUES (?1)")?;
+    for source in SOURCES {
+        insert.execute([source.id])?;
+    }
+    Ok(())
 }
 
 const SELECT: &str = "SELECT id, enabled, watch_only, updated_ms, name_count, exception_count, skipped_lines, blocked_lookups, would_block_lookups FROM block_lists";
@@ -152,11 +216,6 @@ impl Store {
     /// is there too, switched off.
     pub fn block_lists(&self) -> Result<Vec<BlockListRow>, StoreError> {
         let connection = self.connection();
-        let mut insert =
-            connection.prepare_cached("INSERT OR IGNORE INTO block_lists (id) VALUES (?1)")?;
-        for source in SOURCES {
-            insert.execute([source.id])?;
-        }
         let mut statement = connection.prepare_cached(SELECT)?;
         let mut rows = statement
             .query_map([], row_of)?
@@ -204,9 +263,9 @@ impl Store {
         Ok(Some((before, after)))
     }
 
-    /// Keeps a new copy of a list: the cleaned text goes to its file, and the counts and the
-    /// time to the database. `None` when the catalog has no such list. When the file cannot be
-    /// written, the old copy stays.
+    /// Keeps a new copy of a list: the cleaned text goes to a file named after `now`, and the
+    /// counts and the time to the database, which decides which file is current. `None` when the
+    /// catalog has no such list. When the file or the row cannot be written, the old copy stays.
     pub fn save_block_list(
         &self,
         id: &str,
@@ -214,32 +273,43 @@ impl Store {
         counts: CopyCounts,
         now: Timestamp,
     ) -> Result<Option<BlockListRow>, StoreError> {
-        if source(id).is_none() {
+        let Some(before) = self.block_list(id)? else {
             return Ok(None);
-        }
-        self.block_lists()?;
-        self.lists.write(id, text)?;
+        };
+        // One save at a time, so that the file and the row are always of the same copy.
+        let _saving = self
+            .list_saves
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let version = now.as_millisecond();
+        self.lists.write(id, version, text)?;
         let clamp = |count: u64| i64::try_from(count).unwrap_or(i64::MAX);
-        self.connection().execute(
+        let saved = self.connection().execute(
             "UPDATE block_lists SET updated_ms = ?2, name_count = ?3, exception_count = ?4, \
              skipped_lines = ?5 WHERE id = ?1",
             params![
                 id,
-                now.as_millisecond(),
+                version,
                 clamp(counts.names),
                 clamp(counts.exceptions),
                 clamp(counts.skipped)
             ],
-        )?;
+        );
+        if let Err(error) = saved {
+            self.lists
+                .keep_only(id, before.updated.map(Timestamp::as_millisecond));
+            return Err(error.into());
+        }
+        self.lists.keep_only(id, Some(version));
         self.block_list(id)
     }
 
     /// The kept copy of a list, as the cleaned text. `None` when there is none.
     pub fn block_list_text(&self, id: &str) -> Result<Option<String>, StoreError> {
-        if source(id).is_none() {
+        let Some(updated) = self.block_list(id)?.and_then(|row| row.updated) else {
             return Ok(None);
-        }
-        self.lists.read(id)
+        };
+        self.lists.read(id, updated.as_millisecond())
     }
 
     /// Adds what the name filter did since the last time to the lists. Each item is a list id,
@@ -388,6 +458,151 @@ mod tests {
         assert_eq!((row.blocked_lookups, row.would_block_lookups), (5, 3));
     }
 
+    /// A folder that is removed when the test ends.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(label: &str) -> Self {
+            let path =
+                std::env::temp_dir().join(format!("spiderred-{label}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            Self(path)
+        }
+
+        fn database(&self) -> PathBuf {
+            self.0.join("spiderred.db")
+        }
+
+        fn files(&self) -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(self.0.join("blocklists"))
+                .map(|entries| {
+                    entries
+                        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                        .collect()
+                })
+                .unwrap_or_default();
+            names.sort();
+            names
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn keeps_the_old_copy_when_the_database_refuses_the_new_one() {
+        let scratch = Scratch::new("lists-refused");
+        let store = Store::open(&scratch.database()).unwrap();
+        let id = SOURCES[0].id;
+        store
+            .save_block_list(id, "old.example\n", COUNTS, ts(1))
+            .unwrap();
+        store
+            .connection()
+            .execute_batch(
+                "CREATE TRIGGER refuse BEFORE UPDATE ON block_lists \
+                 BEGIN SELECT RAISE(ABORT, 'refused'); END",
+            )
+            .unwrap();
+
+        let saved = store.save_block_list(id, "new.example\n", COUNTS, ts(2));
+
+        assert!(saved.is_err());
+        assert_eq!(
+            store.block_list_text(id).unwrap().as_deref(),
+            Some("old.example\n")
+        );
+        assert_eq!(store.block_list(id).unwrap().unwrap().updated, Some(ts(1)));
+        assert_eq!(
+            scratch.files(),
+            [format!("{id}.1.txt")],
+            "the new file is gone"
+        );
+    }
+
+    #[test]
+    fn never_mixes_two_copies_that_are_saved_at_the_same_time() {
+        let scratch = Scratch::new("lists-race");
+        let store = std::sync::Arc::new(Store::open(&scratch.database()).unwrap());
+        let id = SOURCES[0].id;
+        let big = |name: &str| format!("{name}.example\n").repeat(200_000);
+        for round in 0..10 {
+            let saves: Vec<_> = [("a", 1_u64), ("b", 2_u64)]
+                .into_iter()
+                .map(|(name, names)| {
+                    let store = std::sync::Arc::clone(&store);
+                    let text = big(name);
+                    std::thread::spawn(move || {
+                        let counts = CopyCounts {
+                            names,
+                            exceptions: 0,
+                            skipped: 0,
+                        };
+                        store
+                            .save_block_list(id, &text, counts, ts(1_000 + round))
+                            .unwrap();
+                    })
+                })
+                .collect();
+            for save in saves {
+                save.join().unwrap();
+            }
+
+            let text = store.block_list_text(id).unwrap().unwrap();
+            let first = text.chars().next().unwrap();
+            assert!(
+                text.lines().all(|line| line.starts_with(first)),
+                "round {round}: the copy is one writer's, not a mix"
+            );
+            let row = store.block_list(id).unwrap().unwrap();
+            let expected = if first == 'a' { 1 } else { 2 };
+            assert_eq!(
+                row.name_count, expected,
+                "round {round}: the counts are of that copy"
+            );
+        }
+        assert_eq!(
+            scratch.files().len(),
+            1,
+            "one copy stays: {:?}",
+            scratch.files()
+        );
+    }
+
+    #[test]
+    fn reads_a_copy_that_was_kept_before_files_carried_a_time() {
+        let scratch = Scratch::new("lists-legacy");
+        let store = Store::open(&scratch.database()).unwrap();
+        let id = SOURCES[0].id;
+        store
+            .save_block_list(id, "new.example\n", COUNTS, ts(5))
+            .unwrap();
+        let folder = scratch.0.join("blocklists");
+        std::fs::remove_file(folder.join(format!("{id}.5.txt"))).unwrap();
+        std::fs::write(folder.join(format!("{id}.txt")), "old.example\n").unwrap();
+
+        assert_eq!(
+            store.block_list_text(id).unwrap().as_deref(),
+            Some("old.example\n")
+        );
+    }
+
+    #[test]
+    fn lists_the_catalog_without_writing() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .connection()
+            .pragma_update(None, "query_only", true)
+            .unwrap();
+
+        let lists = store.block_lists().unwrap();
+
+        assert_eq!(lists.len(), SOURCES.len());
+    }
+
     #[test]
     fn keeps_copies_in_files_beside_the_database() {
         let folder = std::env::temp_dir().join(format!("spiderred-lists-{}", std::process::id()));
@@ -399,14 +614,16 @@ mod tests {
                 .save_block_list(id, "a.example\n", COUNTS, ts(1))
                 .unwrap();
         }
-        let file = folder.join("blocklists").join(format!("{id}.txt"));
+        let file = folder.join("blocklists").join(format!("{id}.1.txt"));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "a.example\n");
-        assert!(
-            !folder
-                .join("blocklists")
-                .join(format!("{id}.txt.part"))
-                .exists()
-        );
+        let leftovers = std::fs::read_dir(folder.join("blocklists"))
+            .unwrap()
+            .filter(|entry| {
+                let name = entry.as_ref().unwrap().file_name();
+                name.to_string_lossy().ends_with(".part")
+            })
+            .count();
+        assert_eq!(leftovers, 0, "no half written file stays");
         let reopened = Store::open(&database).unwrap();
         assert_eq!(
             reopened.block_list_text(id).unwrap().as_deref(),

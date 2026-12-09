@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- A block list that is saved twice at the same moment, or saved while the database refuses the write, can no longer end up with a copy that does not match its counts. Each copy now has its own file, and the database says which one is current.
 - One damaged rule in the database no longer stops every other rule from working. SpiderRed leaves it out, notes it in its log and keeps blocking with the rest.
 - When the home name server blocks a website, or cannot get an answer, its reply now carries the extra record that modern resolvers expect when they sent one. Before, some resolvers treated the reply as coming from a broken server and retried or went to another one.
 - One device that opens many idle connections to the home name server can no longer lock every other device out of connections. Each device may keep four open.
