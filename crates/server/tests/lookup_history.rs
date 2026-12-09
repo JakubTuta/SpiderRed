@@ -5,13 +5,14 @@
     reason = "test helpers may panic on failure"
 )]
 
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
+use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use jiff::Timestamp;
@@ -100,7 +101,10 @@ async fn harness() -> Harness {
     )
     .await
     .unwrap();
-    let router = app.router();
+    // The address a request came from is how the service finds out who sent it.
+    let router = app
+        .router()
+        .layer(MockConnectInfo(SocketAddr::from(([127, 0, 0, 1], 50_000))));
     Harness { app, router, store }
 }
 

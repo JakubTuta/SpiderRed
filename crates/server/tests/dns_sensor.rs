@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
+use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Request, Response, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -21,7 +22,7 @@ use spiderred_core::dns_sensor::SELF_TEST_NAME;
 use spiderred_core::fake::FakeNetSource;
 use spiderred_core::lan::dns::{QueryType, build_query, first_question, parse_header, set_id};
 use spiderred_core::model::MacAddress;
-use spiderred_core::net_source::{HostFacts, RawNetwork};
+use spiderred_core::net_source::{CallerRights, HostFacts, RawNetwork};
 use spiderred_server::{ApiToken, App, ServerConfig};
 use spiderred_store::Store;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -180,7 +181,10 @@ async fn harness_in(mode: BackendMode) -> Harness {
     )
     .await
     .unwrap();
-    let router = app.router();
+    // The address a request came from is how the service finds out who sent it.
+    let router = app
+        .router()
+        .layer(MockConnectInfo(SocketAddr::from(([127, 0, 0, 1], 50_000))));
     Harness {
         app,
         router,
@@ -282,6 +286,38 @@ async fn refuses_to_turn_on_without_the_background_helper() {
     let (_, settings) = get_json(&h.router, "/api/v1/settings").await;
     assert_eq!(settings["dnsSensor"], false, "nothing was saved");
     // Turning it off is always allowed.
+    assert_eq!(set_sensor(&h.router, false).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn needs_an_administrator_to_switch_the_sensor_on_or_off() {
+    let mut h = harness().await;
+    turn_on(&mut h).await;
+
+    for rights in [CallerRights::Standard, CallerRights::Unknown] {
+        h.source.set_caller_rights(rights);
+        for on in [false, true] {
+            let response = set_sensor(&h.router, on).await;
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{rights:?} {on}");
+            let body = json_of(response).await;
+            assert_eq!(body["type"], "urn:spiderred:problem:needs-admin");
+        }
+    }
+    let (_, settings) = get_json(&h.router, "/api/v1/settings").await;
+    assert_eq!(settings["dnsSensor"], true, "nothing was saved");
+
+    // Other settings stay open to every user.
+    let response = send(
+        &h.router,
+        request("PATCH", "/api/v1/settings")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({ "notifyNewDevices": false }).to_string()))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    h.source.set_caller_rights(CallerRights::Administrator);
     assert_eq!(set_sensor(&h.router, false).await.status(), StatusCode::OK);
 }
 

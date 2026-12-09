@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { useBlocking } from '@/features/blocking/use-blocking'
 import { statusSentence } from '@/features/lookups/sensor-text'
 import { SetupWizard } from '@/features/lookups/setup-wizard'
 import { useLookupSensor } from '@/features/lookups/use-lookups'
@@ -18,6 +19,11 @@ import { useUpdateSettings } from './use-settings'
 /** The advanced choice to let other devices ask this PC for names. Off until set up (ADR-027). */
 export function DnsSensorSetting({ settings }: { settings: Settings }) {
   const update = useUpdateSettings()
+  const blocking = useBlocking()
+  // Only a Windows administrator may switch it. Without the helper the setup explains what is
+  // missing, so the button stays.
+  const adminOnly =
+    blocking.isSuccess && blocking.data.state !== 'needsService' && !blocking.data.canChange
   const [setupOpen, setSetupOpen] = useState(false)
   // While a change is being saved, show the new choice right away.
   const enabled = update.isPending
@@ -39,7 +45,7 @@ export function DnsSensorSetting({ settings }: { settings: Settings }) {
             <Switch
               id="home-name-server"
               checked
-              disabled={update.isPending}
+              disabled={update.isPending || adminOnly}
               onCheckedChange={() => {
                 update.mutate({ dnsSensor: false })
               }}
@@ -62,6 +68,7 @@ export function DnsSensorSetting({ settings }: { settings: Settings }) {
             <Button
               variant="outline"
               size="sm"
+              disabled={adminOnly}
               onClick={() => {
                 setSetupOpen(true)
               }}
@@ -70,6 +77,11 @@ export function DnsSensorSetting({ settings }: { settings: Settings }) {
             </Button>
           </>
         )}
+        {adminOnly ? (
+          <p className="text-sm text-muted-foreground">
+            Only a Windows administrator can change this. Open SpiderRed as one to switch it.
+          </p>
+        ) : null}
         {update.isError ? (
           <Alert variant="destructive">
             <AlertTitle>We could not save this</AlertTitle>

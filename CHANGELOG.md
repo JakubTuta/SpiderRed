@@ -41,6 +41,10 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 - Windows installer (`bun run build`): per-user, no administrator prompt, desktop shortcut, optional start with Windows (tray only).
 - Local-only HTTP API (`/api/v1`) with Host and Origin checks, and a standalone `spiderred-service` for development.
 
+### Fixed
+
+- Only a Windows administrator can switch the home name server on or off. Before, any account on the PC could switch it off and so stop every website and device rule.
+
 ### Changed
 
 - The background helper now starts on a PC that does not have the Visual C++ runtime installed. Before, it needed that runtime and could not start without it.

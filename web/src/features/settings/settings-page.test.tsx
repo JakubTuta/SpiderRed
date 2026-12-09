@@ -332,6 +332,18 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('button', { name: 'Set up…' })).toBeInTheDocument()
   })
 
+  it('leaves the home name server to an administrator', async () => {
+    fake.settings = { ...fake.settings, dnsSensor: true }
+    fake.blocking = { ...fake.blocking, canChange: false }
+    await renderApp('/settings')
+
+    const home = await screen.findByRole('switch', { name: 'Home name server' })
+    await waitFor(() => {
+      expect(home).toBeDisabled()
+    })
+    expect(screen.getByText(/Only a Windows administrator can change this/)).toBeInTheDocument()
+  })
+
   it('shows an error when the settings cannot be loaded', async () => {
     server.use(http.get(api('/api/v1/settings'), () => problem(500, 'SpiderRed hit a problem.')))
     renderWithProviders(<SettingsPage />)

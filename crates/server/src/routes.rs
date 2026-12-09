@@ -158,6 +158,7 @@ async fn lookups(State(state): State<AppState>) -> Result<Json<DnsSensorStatus>,
 /// Saves the settings that are present in the body. The sweeper notices the change right away.
 async fn update_settings(
     State(state): State<AppState>,
+    caller: Caller,
     ApiJson(request): ApiJson<UpdateSettingsRequest>,
 ) -> Result<Json<Settings>, ApiError> {
     if let Some(days) = request.history_days
@@ -167,7 +168,12 @@ async fn update_settings(
             "SpiderRed can keep history for 7, 30, 90 or 365 days.",
         ));
     }
-    // The home name server needs the background helper (ADR-027). Turning it off is always fine.
+    // The home name server needs the background helper (ADR-027). Switching it either way changes
+    // what the website and device rules do and opens or closes a firewall rule, so it needs an
+    // administrator. Without the helper there is nothing to switch off.
+    if request.dns_sensor.is_some() && state.mode == BackendMode::Service {
+        caller.require_admin(&state)?;
+    }
     if request.dns_sensor == Some(true) && state.mode != BackendMode::Service {
         return Err(ApiError::needs_service());
     }
