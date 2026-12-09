@@ -14,6 +14,14 @@ use windows::Win32::Networking::WinSock::{
 
 use super::os_error;
 
+const BAD_HANDLE: NetSourceError = NetSourceError::Invalid {
+    what: "the socket handle",
+};
+
+const BAD_ADDRESS: NetSourceError = NetSourceError::Invalid {
+    what: "the socket address",
+};
+
 /// Makes multicast packets from `socket` leave through the adapter that owns `local`.
 ///
 /// Without this Windows picks the adapter by route metric, which may be a VPN or a virtual
@@ -24,8 +32,7 @@ pub(crate) fn set_multicast_interface(
 ) -> Result<(), NetSourceError> {
     // `IP_MULTICAST_IF` takes an `IN_ADDR`: the four octets in network byte order.
     let value = local.octets();
-    let raw = usize::try_from(socket.as_raw_socket())
-        .map_err(|_| NetSourceError::Other("socket handle is out of range".to_owned()))?;
+    let raw = usize::try_from(socket.as_raw_socket()).map_err(|_| BAD_HANDLE)?;
 
     // SAFETY: `raw` is the handle of a socket that `socket` keeps open for the whole call, and
     // `value` is a live four-byte array, which is the size `IP_MULTICAST_IF` expects. Nothing is
@@ -74,8 +81,7 @@ fn exclusive_socket(
     // SAFETY: plain call with no pointers.
     let created = unsafe { socket(i32::from(AF_INET.0), kind, protocol.0) }
         .map_err(|_| last_error("socket"))?;
-    let handle = u64::try_from(created.0)
-        .map_err(|_| NetSourceError::Other("socket handle is out of range".to_owned()))?;
+    let handle = u64::try_from(created.0).map_err(|_| BAD_HANDLE)?;
     // SAFETY: `created` is a socket this function just made and nothing else owns. `OwnedSocket`
     // takes it over, so it is closed on every error path below.
     let owned = unsafe { OwnedSocket::from_raw_socket(handle) };
@@ -98,8 +104,7 @@ fn exclusive_socket(
         },
         sin_zero: [0; 8],
     };
-    let length = i32::try_from(size_of::<SOCKADDR_IN>())
-        .map_err(|_| NetSourceError::Other("address is too long".to_owned()))?;
+    let length = i32::try_from(size_of::<SOCKADDR_IN>()).map_err(|_| BAD_ADDRESS)?;
     // SAFETY: `name` is a live, fully initialized `SOCKADDR_IN` and `length` is its size. `bind`
     // copies it and keeps no pointer.
     if unsafe { bind(raw, (&raw const name).cast::<SOCKADDR>(), length) } != 0 {
@@ -111,7 +116,7 @@ fn exclusive_socket(
 fn raw_of(socket: &OwnedSocket) -> Result<SOCKET, NetSourceError> {
     usize::try_from(socket.as_raw_socket())
         .map(SOCKET)
-        .map_err(|_| NetSourceError::Other("socket handle is out of range".to_owned()))
+        .map_err(|_| BAD_HANDLE)
 }
 
 /// Starts Winsock for this process, once. The standard library does the same on its first

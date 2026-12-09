@@ -26,7 +26,7 @@ use spiderred_core::lan::dns::{
     servfail_for, set_id,
 };
 use spiderred_core::live::Resource;
-use spiderred_core::net_source::{DnsListener, HostFacts, NetSource, NetSourceError, RawNetwork};
+use spiderred_core::net_source::{DnsListener, HostFacts, NetSource, RawNetwork};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::{broadcast, watch};
@@ -38,6 +38,7 @@ use crate::alert_log::AlertLog;
 use crate::clock::Clock;
 use crate::config::ServerConfig;
 use crate::name_filter::FilterLink;
+use crate::task::blocking;
 
 /// The biggest UDP lookup that is read. Devices send 512 bytes, or about 1232 with EDNS.
 const UDP_QUERY_BYTES: usize = 4096;
@@ -1032,15 +1033,6 @@ fn random_id() -> u16 {
             .to_be_bytes();
     }
     u16::from_be_bytes(bytes)
-}
-
-/// Runs a blocking operating-system call off the async runtime.
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, NetSourceError> + Send + 'static,
-) -> Result<T, NetSourceError> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|error| NetSourceError::Other(format!("task failed: {error}")))?
 }
 
 /// A plain sentence for each problem.

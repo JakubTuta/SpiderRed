@@ -145,9 +145,10 @@ impl Session {
             Ok(thread) => thread,
             Err(error) => {
                 stop_trace(control, &name);
-                return Err(NetSourceError::Other(format!(
-                    "could not start the trace thread: {error}"
-                )));
+                return Err(NetSourceError::Io {
+                    operation: "starting the trace thread",
+                    kind: error.kind(),
+                });
             }
         };
         tracing::info!(

@@ -213,7 +213,7 @@ impl FakeNetSource {
 
     fn check(state: &State) -> Result<(), NetSourceError> {
         if state.fail {
-            Err(NetSourceError::Other("fake failure".to_owned()))
+            Err(fake_failure())
         } else {
             Ok(())
         }
@@ -270,7 +270,7 @@ impl NetSource for FakeNetSource {
             .is_some_and(|count| state.probed.len() >= count);
         state.probed.push(target);
         if failing {
-            return Err(NetSourceError::Other("fake failure".to_owned()));
+            return Err(fake_failure());
         }
         Ok(state.arp_replies.get(&target).copied())
     }
@@ -301,9 +301,13 @@ impl NetSource for FakeNetSource {
             .tcp_responder
             .as_ref()
             .and_then(|respond| respond(target, request))
-            .ok_or_else(|| NetSourceError::Other("fake: connection failed".to_owned()))?;
+            .ok_or(NetSourceError::NoAnswer {
+                operation: "fake TCP exchange",
+            })?;
         if answer.len() > limits.max_bytes {
-            return Err(NetSourceError::Other("fake: answer too long".to_owned()));
+            return Err(NetSourceError::TooLarge {
+                what: "the fake TCP answer",
+            });
         }
         Ok(answer)
     }
@@ -329,9 +333,10 @@ impl NetSource for FakeNetSource {
                 return Ok(DnsListener { udp, tcp });
             }
         }
-        Err(NetSourceError::Other(
-            "fake: no free port for both UDP and TCP".to_owned(),
-        ))
+        Err(NetSourceError::Io {
+            operation: "fake DNS listener",
+            kind: std::io::ErrorKind::AddrInUse,
+        })
     }
 
     fn set_dns_firewall(&self, open: bool) -> Result<(), NetSourceError> {
@@ -376,7 +381,9 @@ impl NetSource for FakeNetSource {
         Self::check(&self.state())?;
         let body = sealed
             .strip_prefix(b"sealed:")
-            .ok_or_else(|| NetSourceError::Other("not a sealed secret".to_owned()))?;
+            .ok_or(NetSourceError::Invalid {
+                what: "a sealed secret",
+            })?;
         Ok(body.iter().rev().copied().collect())
     }
 
@@ -412,7 +419,18 @@ impl NetSource for FakeNetSource {
 }
 
 fn fake_io(error: &std::io::Error) -> NetSourceError {
-    NetSourceError::Other(format!("fake: {error}"))
+    NetSourceError::Io {
+        operation: "fake socket",
+        kind: error.kind(),
+    }
+}
+
+/// What a source made to fail answers with.
+fn fake_failure() -> NetSourceError {
+    NetSourceError::Io {
+        operation: "fake network read",
+        kind: std::io::ErrorKind::Other,
+    }
 }
 
 #[cfg(test)]
@@ -528,6 +546,6 @@ mod tests {
         assert!(os(10048).is_port_in_use());
         assert!(os(10013).is_port_in_use());
         assert!(!os(10049).is_port_in_use());
-        assert!(!NetSourceError::Other("x".to_owned()).is_port_in_use());
+        assert!(!NetSourceError::Offline.is_port_in_use());
     }
 }

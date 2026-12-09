@@ -22,6 +22,8 @@ const ENTROPY: &[u8] = b"SpiderRed router connection v1";
 /// The most bytes sealed or opened. A password is a few dozen.
 const MAX_BYTES: usize = 4096;
 
+const TOO_LARGE: NetSourceError = NetSourceError::TooLarge { what: "the secret" };
+
 /// Seals `plain`. The answer is opaque and bigger than the input.
 pub(crate) fn protect(plain: &[u8]) -> Result<Vec<u8>, NetSourceError> {
     let input = blob(plain)?;
@@ -71,10 +73,9 @@ pub(crate) fn unprotect(sealed: &[u8]) -> Result<Vec<u8>, NetSourceError> {
 /// A view of `bytes` for the API. It borrows the slice: the caller keeps it alive.
 fn blob(bytes: &[u8]) -> Result<CRYPT_INTEGER_BLOB, NetSourceError> {
     if bytes.len() > MAX_BYTES {
-        return Err(NetSourceError::Other("the secret is too long".to_owned()));
+        return Err(TOO_LARGE);
     }
-    let length = u32::try_from(bytes.len())
-        .map_err(|_| NetSourceError::Other("the secret is too long".to_owned()))?;
+    let length = u32::try_from(bytes.len()).map_err(|_| TOO_LARGE)?;
     Ok(CRYPT_INTEGER_BLOB {
         cbData: length,
         // The API takes a mutable pointer but only reads from it.

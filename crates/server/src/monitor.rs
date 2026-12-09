@@ -34,6 +34,7 @@ use tokio_util::sync::CancellationToken;
 use crate::announcer::Announcer;
 use crate::config::ServerConfig;
 use crate::sweeper::{DiscoveryUpdate, RouterReport, TrafficReport};
+use crate::task::blocking;
 
 /// Batches of history that could not be written are kept up to this many (about an hour).
 const MAX_PENDING_BATCHES: usize = 60;
@@ -312,14 +313,14 @@ impl Monitor {
 
     async fn poll_network(&mut self) {
         let source = Arc::clone(&self.source);
-        let read = tokio::task::spawn_blocking(move || -> Result<_, NetSourceError> {
+        let read = blocking(move || -> Result<_, NetSourceError> {
             let network = source.network()?;
             let neighbors = source.neighbors()?;
             Ok((network, neighbors))
         })
         .await;
 
-        let (network, neighbors) = match flatten(read) {
+        let (network, neighbors) = match read {
             Ok(values) => values,
             Err(error) => {
                 self.note_failure("reading the network", &error);
@@ -356,14 +357,14 @@ impl Monitor {
         to_save.extend(self.swept.values().cloned());
         // Kept until the save worked, like the sweep results above.
         let hints = self.pending_hints.clone();
-        let saved = tokio::task::spawn_blocking(move || -> Result<_, StoreError> {
+        let saved = blocking(move || -> Result<_, StoreError> {
             let inserted = store.record_sightings(&to_save, now)?;
             store.record_hints(&hints, now)?;
             Ok((inserted, store.list_devices()?))
         })
         .await;
         let mut devices = None;
-        match flatten(saved) {
+        match saved {
             Ok((mut inserted, stored)) => {
                 self.stored = stored;
                 self.swept.clear();
@@ -460,8 +461,8 @@ impl Monitor {
 
     async fn poll_connections(&mut self) {
         let source = Arc::clone(&self.source);
-        let read = tokio::task::spawn_blocking(move || source.connections()).await;
-        match flatten(read) {
+        let read = blocking(move || source.connections()).await;
+        match read {
             Ok(connections) => {
                 self.connections = connections;
                 self.note_success();
@@ -478,8 +479,8 @@ impl Monitor {
     /// connection can show a website name instead of "Internet". Seeing none is normal.
     async fn read_lookups(&mut self) {
         let source = Arc::clone(&self.source);
-        let read = tokio::task::spawn_blocking(move || source.dns_answers()).await;
-        match flatten(read) {
+        let read = blocking(move || source.dns_answers()).await;
+        match read {
             Ok(answers) => {
                 let now = Timestamp::now();
                 for answer in &answers {
@@ -494,8 +495,8 @@ impl Monitor {
     /// normal: most files were read already.
     async fn read_program_files(&mut self) {
         let source = Arc::clone(&self.source);
-        let read = tokio::task::spawn_blocking(move || source.program_files()).await;
-        match flatten(read) {
+        let read = blocking(move || source.program_files()).await;
+        match read {
             Ok(files) => {
                 for file in &files {
                     self.program_files.record(file);
@@ -509,8 +510,8 @@ impl Monitor {
     /// the app starts with none (fail open): they are read again.
     pub(crate) async fn load_program_files(&mut self) {
         let store = Arc::clone(&self.store);
-        let loaded = tokio::task::spawn_blocking(move || store.program_files()).await;
-        match flatten(loaded) {
+        let loaded = blocking(move || store.program_files()).await;
+        match loaded {
             Ok(rows) => self.program_files = ProgramFiles::from_saved(rows),
             Err(error) => tracing::warn!(%error, "could not read saved program files"),
         }
@@ -521,9 +522,9 @@ impl Monitor {
     /// changes.
     async fn read_traffic(&mut self) {
         let source = Arc::clone(&self.source);
-        let read = tokio::task::spawn_blocking(move || source.program_traffic()).await;
+        let read = blocking(move || source.program_traffic()).await;
         let now = Instant::now();
-        match flatten(read) {
+        match read {
             Ok(TrafficReading::Counters(programs)) => {
                 self.record_pc_history(&programs);
                 // The first reading has no start time to measure from, so it only starts the clock.
@@ -550,8 +551,8 @@ impl Monitor {
     /// Reloads stored devices (after a rename) and republishes.
     async fn reload_devices(&mut self) {
         let store = Arc::clone(&self.store);
-        let loaded = tokio::task::spawn_blocking(move || store.list_devices()).await;
-        match flatten(loaded) {
+        let loaded = blocking(move || store.list_devices()).await;
+        match loaded {
             Ok(stored) => {
                 self.stored = stored;
                 self.publish();
@@ -772,17 +773,5 @@ fn elapsed_since(before: Timestamp, now: Timestamp, longest: Duration) -> Option
         Some(passed.unsigned_abs().min(longest))
     } else {
         None
-    }
-}
-
-/// Merges a `spawn_blocking` join error with the task's own error.
-fn flatten<T, E>(result: Result<Result<T, E>, tokio::task::JoinError>) -> Result<T, String>
-where
-    E: std::fmt::Display,
-{
-    match result {
-        Ok(Ok(value)) => Ok(value),
-        Ok(Err(error)) => Err(error.to_string()),
-        Err(join_error) => Err(format!("background task failed: {join_error}")),
     }
 }

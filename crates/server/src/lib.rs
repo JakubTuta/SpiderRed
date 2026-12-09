@@ -34,6 +34,7 @@ mod routes;
 mod security;
 mod state;
 mod sweeper;
+mod task;
 mod zone;
 
 pub use app::{App, run};

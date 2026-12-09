@@ -74,8 +74,10 @@ pub(crate) fn set_dns_rules(open: bool) -> Result<(), NetSourceError> {
         return Ok(());
     }
 
-    let program = std::env::current_exe()
-        .map_err(|error| NetSourceError::Other(format!("cannot find this program: {error}")))?;
+    let program = std::env::current_exe().map_err(|error| NetSourceError::Io {
+        operation: "finding this program",
+        kind: error.kind(),
+    })?;
     for (name, protocol) in [
         (UDP_RULE, NET_FW_IP_PROTOCOL_UDP.0),
         (TCP_RULE, NET_FW_IP_PROTOCOL_TCP.0),

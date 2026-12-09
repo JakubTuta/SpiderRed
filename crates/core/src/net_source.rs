@@ -22,9 +22,51 @@ pub enum NetSourceError {
         /// Windows error code.
         code: u32,
     },
-    /// Any other failure.
-    #[error("{0}")]
-    Other(String),
+    /// A socket, a thread or a file failed in the standard library.
+    #[error("{operation} failed: {kind}")]
+    Io {
+        /// What was being done.
+        operation: &'static str,
+        /// What the standard library says went wrong.
+        kind: std::io::ErrorKind,
+    },
+    /// The other side did not answer in time.
+    #[error("{operation} timed out")]
+    TimedOut {
+        /// What was being done.
+        operation: &'static str,
+    },
+    /// The other side closed the connection without sending anything.
+    #[error("{operation} got no answer")]
+    NoAnswer {
+        /// What was being done.
+        operation: &'static str,
+    },
+    /// An answer or an input is bigger than the limit.
+    #[error("{what} is too large")]
+    TooLarge {
+        /// What was too large.
+        what: &'static str,
+    },
+    /// An input that cannot be used, for example a number that does not fit a handle.
+    #[error("{what} is not valid")]
+    Invalid {
+        /// What was not valid.
+        what: &'static str,
+    },
+    /// This source cannot do that: it has no access to it (a test source, or a backend that does
+    /// not run as the service).
+    #[error("this source cannot {what}")]
+    Unsupported {
+        /// What it was asked to do.
+        what: &'static str,
+    },
+    /// This PC has no network connection.
+    #[error("this PC is offline")]
+    Offline,
+    /// The thread that ran a blocking call panicked or was cancelled.
+    #[error("a background task failed")]
+    TaskFailed,
 }
 
 impl NetSourceError {
@@ -110,17 +152,17 @@ pub trait NetSource: Send + Sync {
     /// `address` must be this PC's own private address. Fails when the port is taken (see
     /// [`NetSourceError::is_port_in_use`]).
     fn open_dns_listener(&self, _address: Ipv4Addr) -> Result<DnsListener, NetSourceError> {
-        Err(NetSourceError::Other(
-            "this source cannot open the DNS sensor's ports".to_owned(),
-        ))
+        Err(NetSourceError::Unsupported {
+            what: "open the DNS sensor's ports",
+        })
     }
 
     /// Opens (`true`) or closes (`false`) port 53 in the firewall for the DNS sensor, for this
     /// program, on the local subnet only (ADR-027). Closing when nothing is open is not an error.
     fn set_dns_firewall(&self, _open: bool) -> Result<(), NetSourceError> {
-        Err(NetSourceError::Other(
-            "this source cannot change the firewall".to_owned(),
-        ))
+        Err(NetSourceError::Unsupported {
+            what: "change the firewall",
+        })
     }
 
     /// Facts about this PC that the DNS sensor warns about. A fact that cannot be read is
@@ -148,17 +190,17 @@ pub trait NetSource: Send + Sync {
     ///
     /// The default is an error: a source that cannot seal a secret never stores one.
     fn protect_secret(&self, _plain: &[u8]) -> Result<Vec<u8>, NetSourceError> {
-        Err(NetSourceError::Other(
-            "this source cannot protect a secret".to_owned(),
-        ))
+        Err(NetSourceError::Unsupported {
+            what: "protect a secret",
+        })
     }
 
     /// Opens what [`NetSource::protect_secret`] sealed. Fails for anything else, and for a
     /// secret sealed by another account or another PC.
     fn unprotect_secret(&self, _sealed: &[u8]) -> Result<Vec<u8>, NetSourceError> {
-        Err(NetSourceError::Other(
-            "this source cannot protect a secret".to_owned(),
-        ))
+        Err(NetSourceError::Unsupported {
+            what: "open a protected secret",
+        })
     }
 
     /// The program files that were seen since the previous call, with the name each is known
@@ -177,9 +219,9 @@ pub trait NetSource: Send + Sync {
     /// Fails as a whole when the blocks cannot be changed. The report says what happened to
     /// each path.
     fn set_program_blocks(&self, _paths: &[String]) -> Result<ProgramBlockReport, NetSourceError> {
-        Err(NetSourceError::Other(
-            "this source cannot block programs".to_owned(),
-        ))
+        Err(NetSourceError::Unsupported {
+            what: "block programs",
+        })
     }
 }
 

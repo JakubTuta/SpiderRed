@@ -87,7 +87,10 @@ pub(crate) fn udp_exchange(query: &UdpQuery) -> Result<Vec<UdpReply>, NetSourceE
 }
 
 fn io_error(action: &'static str) -> impl FnOnce(std::io::Error) -> NetSourceError {
-    move |error| NetSourceError::Other(format!("UDP {action} failed: {}", error.kind()))
+    move |error| NetSourceError::Io {
+        operation: action,
+        kind: error.kind(),
+    }
 }
 
 /// Connects, sends `request` and reads until the other side closes the connection.
@@ -118,7 +121,9 @@ pub(crate) fn tcp_exchange(
             Ok(0) => break,
             Ok(length) => {
                 if answer.len() + length > limits.max_bytes {
-                    return Err(NetSourceError::Other("TCP answer is too long".to_owned()));
+                    return Err(NetSourceError::TooLarge {
+                        what: "the TCP answer",
+                    });
                 }
                 answer.extend_from_slice(buffer.get(..length).unwrap_or_default());
             }
@@ -130,9 +135,9 @@ pub(crate) fn tcp_exchange(
         }
     }
     if answer.is_empty() {
-        return Err(NetSourceError::Other(
-            "TCP exchange got no answer".to_owned(),
-        ));
+        return Err(NetSourceError::NoAnswer {
+            operation: "TCP exchange",
+        });
     }
     Ok(answer)
 }
@@ -140,8 +145,132 @@ pub(crate) fn tcp_exchange(
 fn time_left(deadline: Instant) -> Result<Duration, NetSourceError> {
     let remaining = deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() {
-        Err(NetSourceError::Other("TCP exchange timed out".to_owned()))
+        Err(NetSourceError::TimedOut {
+            operation: "TCP exchange",
+        })
     } else {
         Ok(remaining)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{Ipv4Addr, TcpListener};
+
+    use super::*;
+
+    /// A server on a free loopback port that runs `serve` for the first connection.
+    fn serve_once(
+        serve: impl FnOnce(TcpStream) + Send + 'static,
+    ) -> (SocketAddrV4, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let SocketAddr::V4(address) = listener.local_addr().unwrap() else {
+            unreachable!("bound to an IPv4 address")
+        };
+        let thread = std::thread::spawn(move || {
+            if let Ok((stream, _)) = listener.accept() {
+                serve(stream);
+            }
+        });
+        (address, thread)
+    }
+
+    /// Reads the four bytes of the request. A server that closes with them unread makes Windows
+    /// reset the connection, which is a different failure from the ones tested here.
+    fn read_request(stream: &mut TcpStream) {
+        stream.read_exact(&mut [0u8; 4]).unwrap();
+    }
+
+    fn limits(max_bytes: usize) -> TcpLimits {
+        TcpLimits {
+            timeout: Duration::from_secs(2),
+            max_bytes,
+        }
+    }
+
+    #[test]
+    fn reads_the_answer_until_the_other_side_closes() {
+        let (address, server) = serve_once(|mut stream| {
+            read_request(&mut stream);
+            stream.write_all(b"pong").unwrap();
+        });
+        let answer = tcp_exchange(address, b"ping", limits(1024)).unwrap();
+        assert_eq!(answer, b"pong");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn refuses_an_answer_over_the_limit() {
+        let (address, server) = serve_once(|mut stream| {
+            read_request(&mut stream);
+            stream.write_all(&[b'x'; 100]).unwrap();
+        });
+        let error = tcp_exchange(address, b"ping", limits(10)).unwrap_err();
+        assert!(
+            matches!(error, NetSourceError::TooLarge { .. }),
+            "{error:?}"
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn says_there_was_no_answer_when_the_other_side_sends_nothing() {
+        let (address, server) = serve_once(|mut stream| read_request(&mut stream));
+        let error = tcp_exchange(address, b"ping", limits(1024)).unwrap_err();
+        assert!(
+            matches!(error, NetSourceError::NoAnswer { .. }),
+            "{error:?}"
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn keeps_what_arrived_when_the_other_side_stays_silent_afterwards() {
+        let (address, server) = serve_once(|mut stream| {
+            read_request(&mut stream);
+            stream.write_all(b"part").unwrap();
+            // Holds the connection open past the time the caller waits.
+            std::thread::sleep(Duration::from_millis(600));
+        });
+        let short = TcpLimits {
+            timeout: Duration::from_millis(300),
+            max_bytes: 1024,
+        };
+        assert_eq!(tcp_exchange(address, b"ping", short).unwrap(), b"part");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn times_out_when_no_time_is_left() {
+        let (address, _server) = serve_once(drop);
+        let none = TcpLimits {
+            timeout: Duration::ZERO,
+            max_bytes: 1024,
+        };
+        let error = tcp_exchange(address, b"ping", none).unwrap_err();
+        assert!(
+            matches!(error, NetSourceError::TimedOut { .. }),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn says_the_connection_failed_when_nothing_listens() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let SocketAddr::V4(address) = listener.local_addr().unwrap() else {
+            unreachable!("bound to an IPv4 address")
+        };
+        drop(listener);
+        let error = tcp_exchange(address, b"ping", limits(1024)).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                NetSourceError::Io {
+                    operation: "connect",
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
     }
 }

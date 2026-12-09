@@ -602,13 +602,7 @@ pub(crate) async fn with_store<T: Send + 'static>(
     call: impl FnOnce(&Store) -> Result<T, StoreError> + Send + 'static,
 ) -> Result<T, StoreError> {
     let store = Arc::clone(store);
-    match tokio::task::spawn_blocking(move || call(&store)).await {
-        Ok(result) => result,
-        Err(error) => {
-            tracing::error!(%error, "a database task failed");
-            Err(StoreError::Corrupt("a database task failed".to_owned()))
-        }
-    }
+    crate::task::blocking(move || call(&store)).await
 }
 
 #[cfg(test)]

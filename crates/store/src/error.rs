@@ -13,4 +13,7 @@ pub enum StoreError {
     /// Stored data is not in the expected form.
     #[error("stored data is invalid: {0}")]
     Corrupt(String),
+    /// The thread that ran a database call panicked or was cancelled.
+    #[error("a database task failed")]
+    TaskFailed,
 }
