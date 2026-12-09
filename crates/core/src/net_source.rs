@@ -394,12 +394,10 @@ impl NeighborState {
         !matches!(self, Self::Unreachable | Self::Incomplete)
     }
 
-    /// The device answered recently, so it is online now.
+    /// The device answered recently, so it is online now. An entry made by hand says nothing:
+    /// it stays whether or not the device is there.
     pub const fn is_confirmed(self) -> bool {
-        matches!(
-            self,
-            Self::Probe | Self::Delay | Self::Reachable | Self::Permanent
-        )
+        matches!(self, Self::Probe | Self::Delay | Self::Reachable)
     }
 }
 

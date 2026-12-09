@@ -473,6 +473,18 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_made_by_hand_is_not_a_confirmation() {
+        // It stays in the table whether or not the device is there.
+        let neighbors = [neighbor(7, "192.168.1.20", PHONE, NeighborState::Permanent)];
+        let phone = sightings(&net(), &neighbors)
+            .into_iter()
+            .find(|s| s.mac == PHONE)
+            .unwrap();
+        assert!(!phone.confirmed);
+        assert_eq!(phone.ips, vec![ip("192.168.1.20")], "it is still listed");
+    }
+
+    #[test]
     fn stale_only_entries_are_not_confirmed() {
         let neighbors = [neighbor(7, "192.168.1.20", PHONE, NeighborState::Stale)];
         let result = sightings(&net(), &neighbors);
