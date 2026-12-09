@@ -373,6 +373,14 @@ pub struct RawNetwork {
 }
 
 impl RawNetwork {
+    /// The first IPv4 default gateway: the router.
+    pub fn gateway_v4(&self) -> Option<Ipv4Addr> {
+        self.gateways.iter().find_map(|ip| match ip {
+            IpAddr::V4(v4) => Some(*v4),
+            IpAddr::V6(_) => None,
+        })
+    }
+
     /// Where `ip` lives, as seen from this network: like [`ip_scope`], but a public IPv6 address
     /// that is in one of this adapter's own IPv6 networks is [`IpScope::Lan`].
     pub fn scope_of(&self, ip: IpAddr) -> IpScope {

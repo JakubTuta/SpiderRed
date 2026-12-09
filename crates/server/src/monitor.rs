@@ -331,6 +331,18 @@ impl Monitor {
             .as_ref()
             .map(|net| sightings(net, &neighbors))
             .unwrap_or_default();
+        // The next search tells again whether this is the home network. Until then the old
+        // answer is about another one.
+        if network
+            .as_ref()
+            .map(|net| (net.interface_index, &net.gateways))
+            != self
+                .network
+                .as_ref()
+                .map(|net| (net.interface_index, &net.gateways))
+        {
+            self.discovery.elsewhere = false;
+        }
         self.network = network;
 
         let now = Timestamp::now();
@@ -551,6 +563,7 @@ impl Monitor {
     /// Records what discovery reported. Callers publish afterwards.
     fn apply_discovery_update(&mut self, update: DiscoveryUpdate) {
         match update {
+            DiscoveryUpdate::Elsewhere(elsewhere) => self.discovery.elsewhere = elsewhere,
             DiscoveryUpdate::Started => self.discovery.searching = true,
             DiscoveryUpdate::Found(sighting) => {
                 self.presence.confirm(sighting.mac, Timestamp::now());

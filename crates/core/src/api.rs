@@ -87,6 +87,10 @@ pub struct HomeTraffic {
 }
 
 /// Answer of `GET /api/v1/network`: the network this PC is on right now.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "flat JSON flags are the clearest API shape"
+)]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -115,6 +119,9 @@ pub struct NetworkSummary {
     pub searching: bool,
     /// The network has more than 1,022 addresses, so a search asks only the 254 around this PC.
     pub search_limited: bool,
+    /// This is not the home network SpiderRed remembers, so a search does not run here until
+    /// the person says this network is theirs too.
+    pub other_network: bool,
     /// When the last search ended. `None` if none has finished since SpiderRed started.
     pub last_search_at: Option<Timestamp>,
     /// How fast the whole home uses the internet. `None` until measured, and while search is off.

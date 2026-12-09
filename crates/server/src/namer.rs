@@ -202,10 +202,7 @@ impl Namer {
         local: Ipv4Addr,
         shutdown: &CancellationToken,
     ) -> (Vec<DeviceHint>, Option<WanEndpoint>) {
-        let gateway = net.gateways.iter().find_map(|ip| match ip {
-            IpAddr::V4(v4) => Some(*v4),
-            IpAddr::V6(_) => None,
-        });
+        let gateway = net.gateway_v4();
         let group = SocketAddrV4::new(ssdp::GROUP, ssdp::PORT);
         // Devices wait up to `MAX_WAIT_SECS` before they answer, so listen a little longer.
         let listen = self

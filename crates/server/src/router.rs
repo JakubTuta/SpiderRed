@@ -122,10 +122,7 @@ pub(crate) struct Gateway {
 /// Finds the default gateway and its hardware address. Blocks.
 pub(crate) fn find_gateway(source: &dyn NetSource) -> Option<Gateway> {
     let net = source.network().ok()??;
-    let address = net.gateways.iter().find_map(|ip| match ip {
-        std::net::IpAddr::V4(ip) => Some(*ip),
-        std::net::IpAddr::V6(_) => None,
-    })?;
+    let address = net.gateway_v4()?;
     let mac = source.arp_probe(address).ok()??;
     Some(Gateway { net, address, mac })
 }

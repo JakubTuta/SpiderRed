@@ -23,6 +23,7 @@ use crate::config::{ServerConfig, ServerError};
 use crate::digest::DigestSender;
 use crate::dns_sensor::DnsSensor;
 use crate::history_keeper::HistoryKeeper;
+use crate::home_network::HomeNetwork;
 use crate::home_traffic::HomeTrafficPoller;
 use crate::monitor::Monitor;
 use crate::name_filter;
@@ -78,9 +79,11 @@ impl App {
 
         let alert_log = AlertLog::default();
         let router_handle = RouterHandle::new(config.mode);
+        let home = Arc::new(HomeNetwork::new(Arc::clone(&source), Arc::clone(&store)));
         let context = Context {
             source: &source,
             store: &store,
+            home: &home,
             settings: &settings,
             events: &events,
             alerts: &alert_log,
@@ -106,6 +109,7 @@ impl App {
             local_addr,
             blocking,
             router: router_handle.clone(),
+            home: Arc::clone(&home),
         };
         let router = build_router(
             state,
@@ -312,6 +316,7 @@ async fn name_server_and_blocker(
 struct Context<'a> {
     source: &'a Arc<dyn NetSource>,
     store: &'a Arc<Store>,
+    home: &'a Arc<HomeNetwork>,
     settings: &'a Arc<watch::Sender<Settings>>,
     events: &'a broadcast::Sender<Resource>,
     alerts: &'a AlertLog,
@@ -356,6 +361,7 @@ impl Helpers {
             context.settings.subscribe(),
             discovery,
             wan_tx,
+            Arc::clone(context.home),
             context.config,
         );
         let keeper = HistoryKeeper::new(

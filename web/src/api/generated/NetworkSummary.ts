@@ -55,6 +55,11 @@ searching: boolean,
  */
 searchLimited: boolean, 
 /**
+ * This is not the home network SpiderRed remembers, so a search does not run here until
+ * the person says this network is theirs too.
+ */
+otherNetwork: boolean, 
+/**
  * When the last search ended. `None` if none has finished since SpiderRed started.
  */
 lastSearchAt: string | null, 

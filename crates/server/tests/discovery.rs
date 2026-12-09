@@ -282,7 +282,11 @@ async fn probes_only_own_subnet_and_skips_this_pc_when_sweeping() {
     h.app.sweep_now().await;
 
     let probed = h.source.probed();
-    assert_eq!(probed.len(), 253, "254 hosts minus this PC");
+    assert_eq!(
+        probed.len(),
+        254,
+        "253 hosts besides this PC, and the router once more to tell which network this is"
+    );
     assert!(!probed.contains(&Ipv4Addr::new(192, 168, 1, 57)));
     assert!(
         probed.iter().all(|ip| ip.octets()[..3] == [192, 168, 1]
@@ -411,7 +415,11 @@ async fn never_has_more_than_eight_probes_in_flight_when_sweeping() {
     let most = source.most_at_once.load(Ordering::SeqCst);
     assert!(most <= 8, "{most} probes ran at once");
     assert!(most > 1, "probes should overlap, only {most} at once");
-    assert_eq!(source.inner.probed().len(), 253);
+    assert_eq!(
+        source.inner.probed().len(),
+        254,
+        "253 hosts, and the router once more to tell which network this is"
+    );
 }
 
 #[tokio::test]
@@ -476,4 +484,118 @@ async fn background_search_finds_devices_when_switched_on() {
         .expect("server stops")
         .unwrap()
         .unwrap();
+}
+
+const HOME_ROUTER: MacAddress = MacAddress::new([0x54, 0xdb, 0xa2, 0x92, 0x15, 0xa0]);
+const OTHER_ROUTER: MacAddress = MacAddress::new([0x10, 0x20, 0x30, 0x40, 0x50, 0x60]);
+
+fn router_answers_with(source: &FakeNetSource, router: MacAddress) {
+    source.set_arp_replies(HashMap::from([
+        (Ipv4Addr::new(192, 168, 1, 1), router),
+        (Ipv4Addr::new(192, 168, 1, 30), TV),
+    ]));
+}
+
+fn accept_network_request() -> Request<Body> {
+    request("POST", "/api/v1/network/home")
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn does_not_search_a_network_other_than_the_home_network_until_told_to() {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    store
+        .set_home_gateway(HOME_ROUTER, jiff::Timestamp::now())
+        .unwrap();
+    let mut harness = harness_with(store).await;
+    router_answers_with(&harness.source, OTHER_ROUTER);
+    set_search(&harness.router, true).await;
+
+    harness.app.sweep_now().await;
+
+    let (_, network) = get_json(&harness.router, "/api/v1/network").await;
+    assert_eq!(network["otherNetwork"], true);
+    assert_eq!(network["lastSearchAt"], Value::Null);
+    let (_, devices) = get_json(&harness.router, "/api/v1/devices").await;
+    assert!(
+        !device_names(&devices)
+            .iter()
+            .any(|name| name.contains("1.30")),
+        "nobody was found: {devices}"
+    );
+
+    let response = send(&harness.router, accept_network_request()).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_of(response).await["otherNetwork"], false);
+
+    harness.app.sweep_now().await;
+
+    let (_, network) = get_json(&harness.router, "/api/v1/network").await;
+    assert_eq!(network["otherNetwork"], false);
+    assert_ne!(network["lastSearchAt"], Value::Null, "the search ran");
+    assert!(
+        harness
+            .source
+            .probed()
+            .contains(&Ipv4Addr::new(192, 168, 1, 30))
+    );
+}
+
+#[tokio::test]
+async fn makes_the_first_network_the_home_network_without_asking() {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    let mut harness = harness_with(Arc::clone(&store)).await;
+    router_answers_with(&harness.source, HOME_ROUTER);
+    set_search(&harness.router, true).await;
+
+    harness.app.sweep_now().await;
+
+    assert_eq!(store.home_gateway().unwrap(), Some(HOME_ROUTER));
+    let (_, network) = get_json(&harness.router, "/api/v1/network").await;
+    assert_eq!(network["otherNetwork"], false);
+    assert_ne!(network["lastSearchAt"], Value::Null);
+}
+
+#[tokio::test]
+async fn refuses_to_make_a_network_home_when_the_router_does_not_answer() {
+    let harness = harness().await;
+    harness.source.set_arp_replies(HashMap::new());
+
+    let response = send(&harness.router, accept_network_request()).await;
+
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        json_of(response).await["type"],
+        "urn:spiderred:problem:network-unknown"
+    );
+}
+
+#[tokio::test]
+async fn stops_saying_the_network_is_another_one_when_this_pc_moves_to_a_new_network() {
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    store
+        .set_home_gateway(HOME_ROUTER, jiff::Timestamp::now())
+        .unwrap();
+    let mut harness = harness_with(store).await;
+    router_answers_with(&harness.source, OTHER_ROUTER);
+    set_search(&harness.router, true).await;
+    harness.app.sweep_now().await;
+    let (_, network) = get_json(&harness.router, "/api/v1/network").await;
+    assert_eq!(network["otherNetwork"], true);
+
+    let mut moved = network_for_move();
+    moved.gateways = vec!["10.0.0.1".parse().unwrap()];
+    harness.source.set_network(Some(moved));
+    harness.app.poll_now().await;
+
+    let (_, network) = get_json(&harness.router, "/api/v1/network").await;
+    assert_eq!(
+        network["otherNetwork"], false,
+        "the old answer is about the network this PC left"
+    );
+}
+
+fn network_for_move() -> RawNetwork {
+    network()
 }

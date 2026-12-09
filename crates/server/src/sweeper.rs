@@ -13,7 +13,7 @@ use std::time::Duration;
 use jiff::Timestamp;
 use spiderred_core::api::{HomeTraffic, Settings};
 use spiderred_core::devices::Sighting;
-use spiderred_core::discovery::{DeviceHint, sweep_is_cut, sweep_targets};
+use spiderred_core::discovery::{DeviceHint, HomeCheck, sweep_is_cut, sweep_targets};
 use spiderred_core::home_traffic::Moved;
 use spiderred_core::lan::upnp::WanEndpoint;
 use spiderred_core::model::{IpScope, MacAddress, ip_scope};
@@ -24,6 +24,7 @@ use tokio::time::{MissedTickBehavior, interval, sleep};
 use tokio_util::sync::CancellationToken;
 
 use crate::config::ServerConfig;
+use crate::home_network::HomeNetwork;
 use crate::namer::{NameSearch, Namer};
 
 /// Room for every update of one sweep (at most 1024 addresses answer) plus its start and end.
@@ -35,6 +36,9 @@ const MAX_ERRORS_IN_A_ROW: u32 = 5;
 /// What discovery tells the monitor.
 #[derive(Debug)]
 pub(crate) enum DiscoveryUpdate {
+    /// Whether the network is not the home network, so it is not searched. Sent before every
+    /// sweep that gets that far.
+    Elsewhere(bool),
     /// A sweep began.
     Started,
     /// An address answered with this hardware address.
@@ -92,6 +96,8 @@ pub(crate) struct Sweeper {
     settings: watch::Receiver<Settings>,
     updates: mpsc::Sender<DiscoveryUpdate>,
     namer: Namer,
+    /// Tells the home network from another one.
+    home: Arc<HomeNetwork>,
     /// Where the router answers counter requests, as found by the last searches.
     wan: watch::Sender<Option<WanEndpoint>>,
     /// Searches in a row that did not find the router's counters.
@@ -107,10 +113,12 @@ impl Sweeper {
         settings: watch::Receiver<Settings>,
         updates: mpsc::Sender<DiscoveryUpdate>,
         wan: watch::Sender<Option<WanEndpoint>>,
+        home: Arc<HomeNetwork>,
         config: &ServerConfig,
     ) -> Self {
         Self {
             namer: Namer::new(Arc::clone(&source), config),
+            home,
             wan,
             wan_misses: 0,
             source,
@@ -128,11 +136,19 @@ impl Sweeper {
         let mut tick = interval(self.sweep_interval);
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut was_on = false;
+        let home = Arc::clone(&self.home);
         loop {
             tokio::select! {
                 () = shutdown.cancelled() => break,
                 _ = tick.tick() => {
                     self.sweep_once(&shutdown).await;
+                    was_on = self.enabled();
+                }
+                () = home.accepted.notified() => {
+                    // The person said this network is theirs: it is home now, searched or not.
+                    self.emit(DiscoveryUpdate::Elsewhere(false)).await;
+                    self.sweep_once(&shutdown).await;
+                    tick.reset();
                     was_on = self.enabled();
                 }
                 changed = self.settings.changed() => {
@@ -166,6 +182,24 @@ impl Sweeper {
         if targets.is_empty() {
             tracing::debug!("no addresses to search on this network");
             return;
+        }
+        match self.home.check(&network).await {
+            HomeCheck::Home | HomeCheck::Remember(_) => {
+                if !self.emit(DiscoveryUpdate::Elsewhere(false)).await {
+                    return;
+                }
+            }
+            HomeCheck::Elsewhere => {
+                tracing::info!("this is not the home network, so it is not searched");
+                self.emit(DiscoveryUpdate::Elsewhere(true)).await;
+                self.forget_wan().await;
+                return;
+            }
+            HomeCheck::Unsure => {
+                tracing::debug!("the router did not answer, so the network is not searched now");
+                self.forget_wan().await;
+                return;
+            }
         }
         if !self.emit(DiscoveryUpdate::Started).await {
             return;
@@ -244,6 +278,18 @@ impl Sweeper {
             self.wan
                 .send_if_modified(|current| current.take().is_some());
             self.emit(DiscoveryUpdate::Traffic(TrafficReport::Unavailable))
+                .await;
+        }
+    }
+
+    /// Stops the traffic poller: the router it was reading may belong to another network.
+    async fn forget_wan(&mut self) {
+        self.wan_misses = 0;
+        if self
+            .wan
+            .send_if_modified(|current| current.take().is_some())
+        {
+            self.emit(DiscoveryUpdate::Traffic(TrafficReport::Cleared))
                 .await;
         }
     }
@@ -389,9 +435,11 @@ mod tests {
     use spiderred_core::api::AdapterKind;
     use spiderred_core::fake::FakeNetSource;
     use spiderred_core::lan::http::HttpUrl;
+    use spiderred_store::Store;
 
     use super::*;
     use crate::auth::ApiToken;
+    use crate::home_network::Accepted;
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -429,8 +477,13 @@ mod tests {
         }
     }
 
+    const HOME_ROUTER: MacAddress = MacAddress::new([0x54, 0xdb, 0xa2, 0x92, 0x15, 0xa0]);
+    const OTHER_ROUTER: MacAddress = MacAddress::new([0x10, 0x20, 0x30, 0x40, 0x50, 0x60]);
+
     struct Rig {
         source: Arc<FakeNetSource>,
+        store: Arc<Store>,
+        home: Arc<HomeNetwork>,
         sweeper: Sweeper,
         settings: watch::Sender<Settings>,
         wan: watch::Receiver<Option<WanEndpoint>>,
@@ -446,15 +499,23 @@ mod tests {
         });
         let (updates_tx, updates_rx) = mpsc::channel(UPDATE_BACKLOG);
         let (wan_tx, wan_rx) = watch::channel(None);
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let home = Arc::new(HomeNetwork::new(
+            Arc::clone(&source) as _,
+            Arc::clone(&store),
+        ));
         let sweeper = Sweeper::new(
             Arc::clone(&source) as _,
             settings_rx,
             updates_tx,
             wan_tx,
+            Arc::clone(&home),
             &config(),
         );
         Rig {
             source,
+            store,
+            home,
             sweeper,
             settings: settings_tx,
             wan: wan_rx,
@@ -491,12 +552,162 @@ mod tests {
         assert_eq!(*rig.wan.borrow(), Some(other));
     }
 
-    /// Waits for the next update, or `None` if nothing comes in a short while.
+    /// Waits for the next update that is not about the home network, or `None` if nothing comes
+    /// in a short while.
     async fn next(updates: &mut mpsc::Receiver<DiscoveryUpdate>) -> Option<DiscoveryUpdate> {
-        tokio::time::timeout(Duration::from_millis(300), updates.recv())
-            .await
-            .ok()
-            .flatten()
+        loop {
+            let update = tokio::time::timeout(Duration::from_millis(300), updates.recv())
+                .await
+                .ok()
+                .flatten();
+            if !matches!(update, Some(DiscoveryUpdate::Elsewhere(_))) {
+                return update;
+            }
+        }
+    }
+
+    /// Everything the sweeper has sent so far.
+    fn sent(updates: &mut mpsc::Receiver<DiscoveryUpdate>) -> Vec<DiscoveryUpdate> {
+        std::iter::from_fn(|| updates.try_recv().ok()).collect()
+    }
+
+    fn router_answers_with(source: &FakeNetSource, mac: MacAddress) {
+        source.set_arp_replies(std::collections::HashMap::from([(
+            "192.168.1.1".parse().unwrap(),
+            mac,
+        )]));
+    }
+
+    #[tokio::test]
+    async fn remembers_the_router_of_the_first_network_it_searches() {
+        let mut rig = rig(true);
+        router_answers_with(&rig.source, HOME_ROUTER);
+
+        rig.sweeper.sweep_once(&CancellationToken::new()).await;
+
+        assert_eq!(rig.store.home_gateway().unwrap(), Some(HOME_ROUTER));
+        let updates = sent(&mut rig.updates);
+        assert!(
+            updates
+                .iter()
+                .any(|update| matches!(update, DiscoveryUpdate::Started)),
+            "the first network is searched"
+        );
+        assert!(matches!(updates[0], DiscoveryUpdate::Elsewhere(false)));
+    }
+
+    #[tokio::test]
+    async fn searches_a_network_whose_router_cannot_be_asked_when_no_home_is_remembered_yet() {
+        let mut rig = rig(true);
+
+        rig.sweeper.sweep_once(&CancellationToken::new()).await;
+
+        assert_eq!(
+            rig.store.home_gateway().unwrap(),
+            None,
+            "nothing to remember"
+        );
+        assert!(
+            sent(&mut rig.updates)
+                .iter()
+                .any(|update| matches!(update, DiscoveryUpdate::Started))
+        );
+    }
+
+    #[tokio::test]
+    async fn does_not_search_a_network_with_another_router_than_home() {
+        let mut rig = rig(true);
+        rig.store
+            .set_home_gateway(HOME_ROUTER, Timestamp::now())
+            .unwrap();
+        router_answers_with(&rig.source, OTHER_ROUTER);
+        rig.sweeper.publish_wan(Some(endpoint())).await;
+        rig.wan.borrow_and_update();
+
+        rig.sweeper.sweep_once(&CancellationToken::new()).await;
+
+        let updates = sent(&mut rig.updates);
+        assert!(
+            matches!(updates.first(), Some(DiscoveryUpdate::Elsewhere(true))),
+            "the screen is told: {updates:?}"
+        );
+        assert!(
+            !updates
+                .iter()
+                .any(|update| matches!(update, DiscoveryUpdate::Started)),
+            "no search starts"
+        );
+        assert_eq!(
+            rig.source.probed(),
+            vec!["192.168.1.1".parse::<Ipv4Addr>().unwrap()],
+            "only the router is asked who it is"
+        );
+        assert_eq!(
+            *rig.wan.borrow(),
+            None,
+            "the router of the other network is left alone"
+        );
+        assert_eq!(rig.store.home_gateway().unwrap(), Some(HOME_ROUTER));
+    }
+
+    #[tokio::test]
+    async fn waits_when_the_router_does_not_answer_and_a_home_is_remembered() {
+        let mut rig = rig(true);
+        rig.store
+            .set_home_gateway(HOME_ROUTER, Timestamp::now())
+            .unwrap();
+
+        rig.sweeper.sweep_once(&CancellationToken::new()).await;
+
+        assert!(
+            sent(&mut rig.updates).is_empty(),
+            "nothing is said and nothing is searched"
+        );
+    }
+
+    #[tokio::test]
+    async fn searches_again_once_the_person_says_the_network_is_theirs() {
+        let rig = rig(true);
+        rig.store
+            .set_home_gateway(HOME_ROUTER, Timestamp::now())
+            .unwrap();
+        router_answers_with(&rig.source, OTHER_ROUTER);
+        let Rig {
+            home,
+            store,
+            sweeper,
+            mut updates,
+            ..
+        } = rig;
+        let shutdown = CancellationToken::new();
+        let task = tokio::spawn(sweeper.run(shutdown.clone()));
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(2), updates.recv()).await,
+            Ok(Some(DiscoveryUpdate::Elsewhere(true)))
+        ));
+
+        assert_eq!(home.accept().await.unwrap(), Accepted::Done);
+
+        assert_eq!(store.home_gateway().unwrap(), Some(OTHER_ROUTER));
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(2), updates.recv()).await,
+            Ok(Some(DiscoveryUpdate::Elsewhere(false)))
+        ));
+        assert!(matches!(
+            next(&mut updates).await,
+            Some(DiscoveryUpdate::Started)
+        ));
+        shutdown.cancel();
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn cannot_make_a_network_home_when_its_router_does_not_answer() {
+        let rig = rig(true);
+
+        assert_eq!(rig.home.accept().await.unwrap(), Accepted::RouterUnknown);
+
+        assert_eq!(rig.store.home_gateway().unwrap(), None);
     }
 
     #[tokio::test]

@@ -98,6 +98,11 @@ export function getNetwork(): Promise<NetworkSummary> {
   return request('/api/v1/network')
 }
 
+/** Says the network this PC is on is the person's own, so a search may run here. */
+export function acceptNetwork(): Promise<NetworkSummary> {
+  return request('/api/v1/network/home', { method: 'POST' })
+}
+
 export async function getDevices(): Promise<Device[]> {
   return (await request<DeviceList>('/api/v1/devices')).items
 }

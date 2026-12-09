@@ -49,6 +49,7 @@ export const connectedNetwork: NetworkSummary = {
   onlineDeviceCount: 2,
   searching: false,
   searchLimited: false,
+  otherNetwork: false,
   lastSearchAt: null,
   homeTraffic: null,
   routerSharesTraffic: null,
@@ -67,6 +68,7 @@ export const disconnectedNetwork: NetworkSummary = {
   onlineDeviceCount: 0,
   searching: false,
   searchLimited: false,
+  otherNetwork: false,
   lastSearchAt: null,
   homeTraffic: null,
   routerSharesTraffic: null,
@@ -520,6 +522,10 @@ export const handlers = [
   ),
   http.get(api('/api/v1/alerts'), () => HttpResponse.json({ items: [] })),
   http.get(api('/api/v1/network'), () => HttpResponse.json(fake.network)),
+  http.post(api('/api/v1/network/home'), () => {
+    fake.network = { ...fake.network, otherNetwork: false }
+    return HttpResponse.json(fake.network)
+  }),
   http.get(api('/api/v1/devices'), () => HttpResponse.json({ items: fake.devices })),
   http.get(api('/api/v1/connections'), () =>
     HttpResponse.json({ items: fake.connections, about: fake.connectionAbout }),

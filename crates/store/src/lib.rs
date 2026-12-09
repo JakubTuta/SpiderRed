@@ -7,6 +7,7 @@
 mod control;
 mod error;
 mod history;
+mod home_network;
 mod lists;
 mod router;
 mod store;

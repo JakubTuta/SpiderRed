@@ -123,6 +123,15 @@ describe('SettingsPage', () => {
     ).toBeInTheDocument()
   })
 
+  it('says the search is paused on a network that is not the home network', async () => {
+    fake.settings = { ...fake.settings, discoveryEnabled: true }
+    fake.network = { ...connectedNetwork, otherNetwork: true }
+    renderWithProviders(<SettingsPage />)
+
+    expect(await screen.findByText('Paused. This is not your home network.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'This is my network' })).toBeInTheDocument()
+  })
+
   it('says nothing about the size of the network when a search covers it all', async () => {
     fake.settings = { ...fake.settings, discoveryEnabled: true }
     renderWithProviders(<SettingsPage />)

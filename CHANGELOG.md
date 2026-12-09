@@ -43,6 +43,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Fixed
 
+- SpiderRed no longer searches a network that is not yours. It remembers your home router. On another network, for example at a hotel or an office, nothing is searched and the Devices and Settings pages say so, with a button **This is my network** for a network that is yours too. The first network you use SpiderRed on is taken as home.
 - Routers that print a 32-bit byte counter as a negative number (above 2 GB) are now read correctly, so the whole-home speed does not drop out for them. SpiderRed also builds the device list less often while it searches the network, and checks the size of the Windows connection table before it reads it.
 - A device at home that is reached through its public IPv6 address is no longer counted as the internet. SpiderRed now knows the IPv6 network of your adapter, so Activity shows such a device as a device at home and History does not add its traffic to the internet totals.
 - Two copies of SpiderRed that run at the same time (for example one built from source next to the installed one) no longer stop each other's reading of network use every minute. SpiderRed also says in its log when Windows dropped network events, and says only once that it cannot read network use without administrator rights.

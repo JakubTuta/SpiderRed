@@ -6,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { OtherNetworkNotice } from '@/features/network/other-network-notice'
 import { useNetwork } from '@/features/network/use-network'
 import { UpdateSetting } from '@/features/updates/update-setting'
 import { timeAgo } from '@/lib/format'
@@ -76,6 +77,7 @@ function SearchSetting({ settings }: { settings: Settings }) {
         <p role="status" className="text-sm font-medium">
           {searchStatus(enabled, network.data)}
         </p>
+        <OtherNetworkNotice />
         {enabled && network.data?.searchLimited ? (
           <p className="text-sm text-muted-foreground">
             Your network is very big. A search asks only the 254 addresses next to this PC. Devices
@@ -156,6 +158,7 @@ function NotifySetting({ settings }: { settings: Settings }) {
 /** One plain sentence about what searching is doing right now. */
 function searchStatus(enabled: boolean, network: NetworkSummary | undefined): string {
   if (!enabled) return 'Off. Only devices this PC has talked to are listed.'
+  if (network?.otherNetwork) return 'Paused. This is not your home network.'
   if (network?.searching) return 'Searching your network now…'
   if (network?.lastSearchAt) return `Last search finished ${timeAgo(network.lastSearchAt)}.`
   return 'On. The first search starts in a moment.'

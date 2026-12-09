@@ -50,6 +50,7 @@ pub fn network_summary(
         online_device_count,
         searching,
         search_limited: sweep_is_cut(net),
+        other_network: discovery.elsewhere,
         last_search_at,
         home_traffic: discovery.home_traffic,
         router_shares_traffic: discovery.router_shares_traffic,
@@ -159,6 +160,16 @@ mod tests {
             assert!(summary.searching);
             assert_eq!(summary.last_search_at, Some(ended));
         }
+    }
+
+    #[test]
+    fn says_when_the_network_is_not_the_home_network() {
+        let elsewhere = DiscoveryStatus {
+            elsewhere: true,
+            ..DiscoveryStatus::default()
+        };
+        assert!(network_summary(Some(&net()), &[], &elsewhere).other_network);
+        assert!(!network_summary(Some(&net()), &[], &DiscoveryStatus::default()).other_network);
     }
 
     #[test]

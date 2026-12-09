@@ -111,6 +111,16 @@ impl ApiError {
         )
     }
 
+    /// The router of this network did not answer, so SpiderRed cannot tell which network it is.
+    pub(crate) fn network_unknown() -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:spiderred:problem:network-unknown",
+            "SpiderRed cannot tell which network this is",
+            "Your router did not answer. Check that this PC is connected, then try again.",
+        )
+    }
+
     /// The router said no to the user name or the password (ADR-035).
     pub(crate) fn router_refused() -> Self {
         Self::new(

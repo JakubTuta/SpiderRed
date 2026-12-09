@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 use crate::alert_log::AlertLog;
 use crate::blocking::BlockingHandle;
 use crate::clock::Clock;
+use crate::home_network::HomeNetwork;
 use crate::router::RouterHandle;
 use crate::zone::Zone;
 
@@ -55,4 +56,6 @@ pub(crate) struct AppState {
     pub blocking: BlockingHandle,
     /// How the router connector is doing, and how to wake it (ADR-035).
     pub router: RouterHandle,
+    /// Tells the home network from another one, and takes the person's word that a network is theirs.
+    pub home: Arc<HomeNetwork>,
 }

@@ -28,6 +28,7 @@ use crate::blocking_routes;
 use crate::caller::Caller;
 use crate::error::{ApiError, ApiJson};
 use crate::history_routes;
+use crate::home_network::Accepted;
 use crate::insight_routes;
 use crate::list_routes;
 use crate::router_routes;
@@ -40,6 +41,7 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/health", get(health))
         .route("/api/v1/network", get(network))
+        .route("/api/v1/network/home", post(accept_network))
         .route("/api/v1/devices", get(devices))
         .route("/api/v1/devices/{id}", patch(update_device))
         .route("/api/v1/devices/{id}/merge", post(merge_device))
@@ -78,6 +80,18 @@ async fn health(State(state): State<AppState>) -> Json<Health> {
 async fn network(State(state): State<AppState>) -> Json<NetworkSummary> {
     let live = state.live.borrow().clone();
     Json(live.network.clone())
+}
+
+/// The person says the network this PC is on is theirs too. A search may run here from now on.
+/// Anyone may say so: searching is not control (ground rule 1), and the switch for it is open too.
+async fn accept_network(State(state): State<AppState>) -> Result<Json<NetworkSummary>, ApiError> {
+    match state.home.accept().await? {
+        Accepted::Done => {}
+        Accepted::RouterUnknown => return Err(ApiError::network_unknown()),
+    }
+    let mut summary = state.live.borrow().network.clone();
+    summary.other_network = false;
+    Ok(Json(summary))
 }
 
 async fn devices(State(state): State<AppState>) -> Json<DeviceList> {

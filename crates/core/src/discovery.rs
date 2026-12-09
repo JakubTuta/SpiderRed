@@ -7,7 +7,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
 use jiff::Timestamp;
 
 use crate::api::HomeTraffic;
-use crate::model::{IpScope, ip_scope};
+use crate::model::{IpScope, MacAddress, ip_scope};
 use crate::net_source::RawNetwork;
 
 /// A subnet with a shorter prefix than this (more than 1022 hosts) is swept only in this PC's
@@ -28,6 +28,8 @@ pub struct DiscoveryStatus {
     pub router_shares_traffic: Option<bool>,
     /// The latest whole-home speed, if one was measured.
     pub home_traffic: Option<HomeTraffic>,
+    /// The network is not the remembered home network, so it is not searched.
+    pub elsewhere: bool,
 }
 
 /// The addresses a sweep asks: every host address in this PC's own private IPv4 subnet, except
@@ -183,6 +185,33 @@ const SSDP_PORT: u16 = 1900;
 pub fn sweep_is_cut(net: &RawNetwork) -> bool {
     SubnetRange::of(net, Reach::Subnet).is_some()
         && net.ipv4_prefix_len.is_some_and(|len| len < WIDEST_PREFIX)
+}
+
+/// What a search may do on the network this PC is on now. Searching asks every address of the
+/// subnet, so it is done only at home: ground rule 3, own network only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HomeCheck {
+    /// This is the home network, or there is nothing to compare with. Search.
+    Home,
+    /// No home network is remembered yet and the router answered: this one becomes the home
+    /// network. Search.
+    Remember(MacAddress),
+    /// A different router than the home network has. Do not search.
+    Elsewhere,
+    /// A home network is remembered but this one's router did not answer, so it cannot be
+    /// told apart. Do not search this time.
+    Unsure,
+}
+
+/// Compares the router's hardware address on this network with the remembered home network.
+pub fn check_home(saved: Option<MacAddress>, router: Option<MacAddress>) -> HomeCheck {
+    match (saved, router) {
+        (None, Some(router)) => HomeCheck::Remember(router),
+        (None, None) => HomeCheck::Home,
+        (Some(saved), Some(router)) if saved == router => HomeCheck::Home,
+        (Some(_), Some(_)) => HomeCheck::Elsewhere,
+        (Some(_), None) => HomeCheck::Unsure,
+    }
 }
 
 /// Whether `ip` is another device of this PC's own private subnet, the whole of it, also when a
@@ -422,6 +451,22 @@ mod tests {
             !allowed_udp_target(target("192.168.1.9:53"), &net),
             "not this PC's server"
         );
+    }
+
+    #[test]
+    fn remembers_the_first_router_and_searches_there() {
+        let router = MacAddress::new([1, 2, 3, 4, 5, 6]);
+        assert_eq!(check_home(None, Some(router)), HomeCheck::Remember(router));
+        assert_eq!(check_home(None, None), HomeCheck::Home);
+    }
+
+    #[test]
+    fn searches_only_where_the_router_is_the_remembered_one() {
+        let home = MacAddress::new([1, 2, 3, 4, 5, 6]);
+        let other = MacAddress::new([6, 5, 4, 3, 2, 1]);
+        assert_eq!(check_home(Some(home), Some(home)), HomeCheck::Home);
+        assert_eq!(check_home(Some(home), Some(other)), HomeCheck::Elsewhere);
+        assert_eq!(check_home(Some(home), None), HomeCheck::Unsure);
     }
 
     #[test]
