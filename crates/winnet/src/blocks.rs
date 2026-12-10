@@ -12,6 +12,27 @@ use spiderred_core::net_source::{
     NetSourceError, ProgramBlockOutcome, ProgramBlockReport, ProgramBlockStatus,
 };
 
+/// The path as Windows knows the file: long names, links followed, no `\\?\` prefix. Windows
+/// matches a program by that path, so a block on `C:\PROGRA~1\App\app.exe` would match nothing
+/// and say nothing. The path as given when the file cannot be opened (it may be gone).
+pub(crate) fn real_path(path: &str) -> String {
+    match std::fs::canonicalize(path) {
+        Ok(real) => without_verbatim_prefix(&real.to_string_lossy()),
+        Err(_) => path.to_owned(),
+    }
+}
+
+/// `\\?\C:\a` is `C:\a`, and `\\?\UNC\server\share` is `\\server\share`.
+fn without_verbatim_prefix(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = path.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        path.to_owned()
+    }
+}
+
 /// What came of asking Windows to block one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Added {
@@ -100,7 +121,11 @@ impl<E: Engine> Blocks<E> {
             if !seen.insert(key.clone()) {
                 continue;
             }
-            if path_is_protected(path, &folders.system_root, &folders.own) {
+            // The protected folders are named as Windows names them, and a file can be reached
+            // by a short or a linked name too.
+            let protected =
+                |name: &str| path_is_protected(name, &folders.system_root, &folders.own);
+            if protected(path) || protected(&real_path(path)) {
                 outcomes.push(outcome(path, ProgramBlockStatus::Protected));
             } else {
                 files.push((key, path));
@@ -204,7 +229,7 @@ impl Changes<'_> {
         }
         let mut done = Vec::with_capacity(self.add.len());
         for (key, path) in self.add.iter().copied() {
-            done.push((key.clone(), held.engine.block(path)?));
+            done.push((key.clone(), held.engine.block(&real_path(path))?));
         }
         held.engine.commit()?;
         Ok(done)
@@ -397,6 +422,37 @@ mod tests {
         // Asking again opens a new session.
         blocks.apply(&paths(&[r"C:\A\a.exe"]), &folders()).unwrap();
         assert_eq!(log()[1], "open");
+    }
+
+    #[test]
+    fn takes_the_prefix_off_a_path_that_windows_spells_the_long_way() {
+        assert_eq!(without_verbatim_prefix(r"\\?\C:\A\a.exe"), r"C:\A\a.exe");
+        assert_eq!(
+            without_verbatim_prefix(r"\\?\UNC\server\share\a.exe"),
+            r"\\server\share\a.exe"
+        );
+        assert_eq!(without_verbatim_prefix(r"C:\A\a.exe"), r"C:\A\a.exe");
+    }
+
+    #[test]
+    fn spells_an_existing_file_the_way_windows_does_and_leaves_a_missing_one_alone() {
+        let folder =
+            std::env::temp_dir().join(format!("spiderred-real-path-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("Real.EXE");
+        std::fs::write(&file, b"x").unwrap();
+        // A way round the folder: `..` and a folder that is gone from the middle.
+        let roundabout = folder
+            .join("..")
+            .join(folder.file_name().unwrap())
+            .join("Real.EXE");
+        let real = real_path(&roundabout.to_string_lossy());
+        std::fs::remove_dir_all(&folder).unwrap();
+
+        assert!(!real.starts_with(r"\\?\"), "{real}");
+        assert!(!real.contains(".."), "{real}");
+        assert!(real.ends_with(r"Real.EXE"), "{real}");
+        assert_eq!(real_path(r"C:\missing\m.exe"), r"C:\missing\m.exe");
     }
 
     #[test]

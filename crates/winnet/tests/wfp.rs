@@ -175,6 +175,42 @@ fn reports_protected_and_missing_files_without_blocking_them() {
     source.set_program_blocks(&[]).unwrap();
 }
 
+/// The 8.3 name of a file, as an old program or a hosted runner (`RUNNER~1`) spells it.
+fn short_path(file: &Path) -> String {
+    let script = format!(
+        "(New-Object -ComObject Scripting.FileSystemObject).GetFile('{}').ShortPath",
+        file.display()
+    );
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-Command", &script])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+#[test]
+#[ignore = "needs an elevated shell and the internet"]
+fn blocks_a_program_that_is_named_by_its_short_path() {
+    // Windows matches a program by its long path. A block on the short spelling must still bite.
+    let curl = Copy::of(
+        &system_file("curl.exe"),
+        "spiderred-test-curl-short-name.exe",
+    );
+    let short = short_path(&curl.file);
+    assert!(
+        short.contains('~'),
+        "the file has no short name here: {short}"
+    );
+    let internet = "http://1.1.1.1/";
+    assert_eq!(fetch(&curl, internet), 0, "this test needs the internet");
+
+    let source = WinNetSource::new();
+    let report = source.set_program_blocks(&[short]).unwrap();
+    assert_eq!(report.applied(), 1, "{report:?}");
+    assert_ne!(fetch(&curl, internet), 0, "the program was not stopped");
+    source.set_program_blocks(&[]).unwrap();
+}
+
 #[test]
 #[ignore = "needs an elevated shell and the internet"]
 fn cuts_a_connection_that_was_open_before_the_block_came() {
