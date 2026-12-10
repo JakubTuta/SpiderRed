@@ -13,6 +13,7 @@ use spiderred_store::{Store, StoreError};
 use tokio::sync::Notify;
 
 use crate::blocking::with_store;
+use crate::task::blocking;
 
 /// What came of the person saying this network is theirs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,9 +67,7 @@ impl HomeNetwork {
     /// Makes the network this PC is on the home network.
     pub(crate) async fn accept(&self) -> Result<Accepted, StoreError> {
         let reader = Arc::clone(&self.reader);
-        let net = tokio::task::spawn_blocking(move || reader.network().ok().flatten())
-            .await
-            .unwrap_or(None);
+        let net = blocking(move || reader.network()).await.ok().flatten();
         let Some(net) = net else {
             return Ok(Accepted::RouterUnknown);
         };
@@ -92,8 +91,9 @@ impl HomeNetwork {
     async fn router_mac(&self, net: &RawNetwork) -> Option<MacAddress> {
         let gateway = net.gateway_v4()?;
         let probe = Arc::clone(&self.probe);
-        tokio::task::spawn_blocking(move || probe.arp_probe(gateway).ok().flatten())
+        blocking(move || probe.arp_probe(gateway))
             .await
-            .unwrap_or(None)
+            .ok()
+            .flatten()
     }
 }

@@ -29,6 +29,7 @@ use crate::alert_log::AlertLog;
 use crate::clock::Clock;
 use crate::config::ServerConfig;
 use crate::name_filter::FilterPublisher;
+use crate::task::blocking;
 use crate::zone::Zone;
 
 /// What the Blocker found out about how well blocking works. Published for the status route.
@@ -262,14 +263,10 @@ impl Blocker {
         let Some(blocker) = self.programs.clone() else {
             return;
         };
-        let seen = match tokio::task::spawn_blocking(move || blocker.program_paths()).await {
-            Ok(Ok(seen)) => seen,
-            Ok(Err(error)) => {
-                tracing::debug!(%error, "could not read the program files");
-                return;
-            }
+        let seen = match blocking(move || blocker.program_paths()).await {
+            Ok(seen) => seen,
             Err(error) => {
-                tracing::warn!(%error, "the task that reads program files failed");
+                tracing::debug!(%error, "could not read the program files");
                 return;
             }
         };
@@ -353,9 +350,8 @@ impl Blocker {
             return;
         };
         let paths = desired.paths.clone();
-        let result = tokio::task::spawn_blocking(move || blocker.set_program_blocks(&paths)).await;
-        match result {
-            Ok(Ok(report)) => {
+        match blocking(move || blocker.set_program_blocks(&paths)).await {
+            Ok(report) => {
                 self.taken = report
                     .outcomes
                     .iter()
@@ -372,12 +368,8 @@ impl Blocker {
                     );
                 }
             }
-            Ok(Err(error)) => {
-                tracing::warn!(%error, "could not set the program blocks; trying again");
-                self.failed = true;
-            }
             Err(error) => {
-                tracing::warn!(%error, "the task that sets program blocks failed");
+                tracing::warn!(%error, "could not set the program blocks; trying again");
                 self.failed = true;
             }
         }
@@ -550,8 +542,7 @@ impl Blocker {
         self.save_hits(true).await;
         if let Some(blocker) = self.programs.clone()
             && (!self.applied.is_empty() || self.failed)
-            && let Ok(Err(error)) =
-                tokio::task::spawn_blocking(move || blocker.set_program_blocks(&[])).await
+            && let Err(error) = blocking(move || blocker.set_program_blocks(&[])).await
         {
             tracing::warn!(%error, "could not lift the program blocks at the end");
         }
@@ -605,7 +596,7 @@ pub(crate) async fn with_store<T: Send + 'static>(
     call: impl FnOnce(&Store) -> Result<T, StoreError> + Send + 'static,
 ) -> Result<T, StoreError> {
     let store = Arc::clone(store);
-    crate::task::blocking(move || call(&store)).await
+    blocking(move || call(&store)).await
 }
 
 #[cfg(test)]

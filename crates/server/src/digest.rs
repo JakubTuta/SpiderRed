@@ -31,6 +31,7 @@ use crate::alert_log::AlertLog;
 use crate::clock::Clock;
 use crate::config::ServerConfig;
 use crate::report::gather;
+use crate::task::blocking;
 use crate::zone::Zone;
 
 /// The summary is sent from this hour of the day on this PC (included).
@@ -114,21 +115,19 @@ impl DigestSender {
         let live = self.live.borrow().clone();
         let settings = *self.settings.borrow();
         let zone = self.time_zone.get();
-        let due =
-            tokio::task::spawn_blocking(move || prepare(&store, &live, settings, now, &zone)).await;
+        let due = blocking(move || prepare(&store, &live, settings, now, &zone)).await;
         match due {
-            Ok(Ok(Due::Say(text))) => {
+            Ok(Due::Say(text)) => {
                 tracing::info!("sending the weekly summary");
                 self.log.push(text.title, text.body);
             }
-            Ok(Ok(Due::Nothing)) => {
+            Ok(Due::Nothing) => {
                 tracing::info!("the week was watched too little for a weekly summary");
             }
-            Ok(Ok(Due::No)) => {}
-            Ok(Err(error)) => {
+            Ok(Due::No) => {}
+            Err(error) => {
                 tracing::warn!(%error, "could not prepare the weekly summary; will try again");
             }
-            Err(error) => tracing::warn!(%error, "weekly summary task failed; will try again"),
         }
     }
 }

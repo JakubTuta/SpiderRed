@@ -12,11 +12,12 @@ use jiff::Timestamp;
 use spiderred_core::api::Settings;
 use spiderred_core::history::cutoffs;
 use spiderred_core::live::Resource;
-use spiderred_store::{Store, StoreError};
+use spiderred_store::Store;
 use tokio::sync::{broadcast, watch};
 use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 
+use crate::blocking::with_store;
 use crate::clock::Clock;
 use crate::config::ServerConfig;
 use crate::zone::Zone;
@@ -81,9 +82,8 @@ impl HistoryKeeper {
     pub(crate) async fn maintain_once(&mut self) {
         let days = self.settings.borrow().history_days;
         let cut = cutoffs(self.clock.now(), days, &self.time_zone.get());
-        let store = Arc::clone(&self.store);
         let max_bytes = self.max_bytes;
-        let done = tokio::task::spawn_blocking(move || -> Result<(usize, u64, u64), StoreError> {
+        let done = with_store(&self.store, move |store| {
             let before = store.used_bytes()?;
             let deleted = store.prune_history(&cut)?;
             store.trim_history(max_bytes)?;
@@ -95,7 +95,7 @@ impl HistoryKeeper {
         })
         .await;
         match done {
-            Ok(Ok((deleted, before, after))) => {
+            Ok((deleted, before, after)) => {
                 if deleted > 0 || after < before {
                     tracing::info!(rows = deleted, "deleted old history");
                     // Nobody watching is normal.
@@ -104,10 +104,9 @@ impl HistoryKeeper {
                     tracing::debug!("no old history to delete");
                 }
             }
-            Ok(Err(error)) => {
+            Err(error) => {
                 tracing::warn!(%error, "could not clean up the history; will try again");
             }
-            Err(error) => tracing::warn!(%error, "history cleanup task failed; will try again"),
         }
     }
 }

@@ -26,6 +26,7 @@ use tokio_util::sync::CancellationToken;
 use crate::config::ServerConfig;
 use crate::home_network::HomeNetwork;
 use crate::namer::{NameSearch, Namer};
+use crate::task::blocking;
 
 /// Room for every update of one sweep (at most 1024 addresses answer) plus its start and end.
 pub(crate) const UPDATE_BACKLOG: usize = 2048;
@@ -305,18 +306,14 @@ impl Sweeper {
     /// read or this PC is offline.
     async fn targets(&self) -> Option<(RawNetwork, Vec<Ipv4Addr>)> {
         let reader = Arc::clone(&self.reader);
-        match tokio::task::spawn_blocking(move || reader.network()).await {
-            Ok(Ok(Some(network))) => {
+        match blocking(move || reader.network()).await {
+            Ok(Some(network)) => {
                 let targets = sweep_targets(&network);
                 Some((network, targets))
             }
-            Ok(Ok(None)) => None,
-            Ok(Err(error)) => {
-                tracing::warn!(%error, "could not read the network before searching");
-                None
-            }
+            Ok(None) => None,
             Err(error) => {
-                tracing::warn!(%error, "network read task failed before searching");
+                tracing::warn!(%error, "could not read the network before searching");
                 None
             }
         }

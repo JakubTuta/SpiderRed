@@ -5,8 +5,8 @@ use axum::routing::get;
 use axum::{Json, Router};
 use spiderred_core::api::InsightReport;
 
+use crate::blocking::with_store;
 use crate::error::ApiError;
-use crate::history_routes::read;
 use crate::report::gather;
 use crate::state::AppState;
 
@@ -20,7 +20,7 @@ async fn insights(State(state): State<AppState>) -> Result<Json<InsightReport>, 
     let settings = *state.settings.borrow();
     let now = state.clock.now();
     let zone = state.time_zone.get();
-    let report = read(&state, move |store| {
+    let report = with_store(&state.store, move |store| {
         gather(store, &live, settings, now, &zone)
     })
     .await?;

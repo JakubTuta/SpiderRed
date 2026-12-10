@@ -18,7 +18,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use crate::alert_log::AlertLog;
 use crate::announcer::Announcer;
 use crate::auth::{ApiToken, require_token};
-use crate::blocking::{Blocker, BlockingHandle, Links};
+use crate::blocking::{Blocker, BlockingHandle, Links, with_store};
 use crate::config::{ServerConfig, ServerError};
 use crate::digest::DigestSender;
 use crate::dns_sensor::DnsSensor;
@@ -436,15 +436,10 @@ pub async fn run(
 
 /// Reads the saved settings. If that fails, search stays off: fail open (CLAUDE.md, section 2).
 async fn load_settings(store: &Arc<Store>) -> Settings {
-    let store = Arc::clone(store);
-    match tokio::task::spawn_blocking(move || store.settings()).await {
-        Ok(Ok(settings)) => settings,
-        Ok(Err(error)) => {
-            tracing::warn!(%error, "could not read settings; network search stays off");
-            Settings::default()
-        }
+    match with_store(store, Store::settings).await {
+        Ok(settings) => settings,
         Err(error) => {
-            tracing::warn!(%error, "settings task failed; network search stays off");
+            tracing::warn!(%error, "could not read settings; network search stays off");
             Settings::default()
         }
     }

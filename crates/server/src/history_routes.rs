@@ -1,7 +1,6 @@
 //! HTTP handlers for `/api/v1/history` (ADR-022).
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use axum::extract::{RawQuery, State};
 use axum::http::StatusCode;
@@ -18,8 +17,8 @@ use spiderred_core::history::{self, NameKind, Scope};
 use spiderred_core::live::Resource;
 use spiderred_core::model::DeviceId;
 use spiderred_core::program_files::ProgramFiles;
-use spiderred_store::StoreError;
 
+use crate::blocking::with_store;
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -112,21 +111,6 @@ fn window_of(state: &AppState, range: HistoryRange) -> Result<Window, ApiError> 
     })
 }
 
-/// Runs a database read off the async runtime.
-pub(crate) async fn read<T: Send + 'static>(
-    state: &AppState,
-    task: impl FnOnce(&spiderred_store::Store) -> Result<T, StoreError> + Send + 'static,
-) -> Result<T, ApiError> {
-    let store = Arc::clone(&state.store);
-    let done = tokio::task::spawn_blocking(move || task(&store))
-        .await
-        .map_err(|error| {
-            tracing::error!(%error, "history task failed");
-            ApiError::internal()
-        })?;
-    Ok(done?)
-}
-
 /// Data used per bucket of time: this PC and the whole home.
 async fn usage(
     State(state): State<AppState>,
@@ -135,7 +119,10 @@ async fn usage(
     let window = window(&state, query.as_deref())?;
     let resolution = window.range.resolution();
     let (from, to) = (window.from_ms, window.to_ms);
-    let rows = read(&state, move |store| store.usage_rows(resolution, from, to)).await?;
+    let rows = with_store(&state.store, move |store| {
+        store.usage_rows(resolution, from, to)
+    })
+    .await?;
     Ok(Json(UsageHistory {
         range: window.range,
         resolution,
@@ -174,7 +161,7 @@ async fn top_list(
         NameKind::Program => TOP_NAMES,
         NameKind::Website => WEBSITE_CANDIDATES,
     };
-    let (items, files, total) = read(state, move |store| {
+    let (items, files, total) = with_store(&state.store, move |store| {
         let items = store.top_names(kind, resolution, from, to, candidates)?;
         let files = match kind {
             NameKind::Program => ProgramFiles::from_saved(store.program_files()?),
@@ -232,7 +219,7 @@ async fn devices(
     let window = window(&state, query.as_deref())?;
     let resolution = window.range.resolution();
     let (from, to) = (window.from_ms, window.to_ms);
-    let (presence, usage) = read(&state, move |store| {
+    let (presence, usage) = with_store(&state.store, move |store| {
         Ok((
             store.presence_rows(resolution, from, to)?,
             store.usage_rows(resolution, from, to)?,
@@ -302,7 +289,7 @@ async fn lookup_devices(
     let window = lookup_window(&state, &asked)?;
     let resolution = window.range.resolution();
     let (from, to) = (window.from_ms, window.to_ms);
-    let (by_device, sensor) = read(&state, move |store| {
+    let (by_device, sensor) = with_store(&state.store, move |store| {
         Ok((
             store.lookups_by_device(resolution, from, to)?,
             store.sensor_rows(resolution, from, to)?,
@@ -361,7 +348,7 @@ async fn lookups(
     let window = lookup_window(&state, &asked)?;
     let resolution = window.range.resolution();
     let (from, to) = (window.from_ms, window.to_ms);
-    let (names, total) = read(&state, move |store| {
+    let (names, total) = with_store(&state.store, move |store| {
         let names = store.lookups_of_device(
             DeviceId(device_id),
             resolution,
@@ -419,7 +406,7 @@ pub(crate) async fn lookup_coverage(state: &AppState) -> Result<DnsCoverage, Api
         &state.time_zone.get(),
     )
     .as_millisecond();
-    let (pairs, sensor) = read(state, move |store| {
+    let (pairs, sensor) = with_store(&state.store, move |store| {
         Ok((
             store.lookup_pairs_since(from)?,
             store.sensor_rows(HistoryResolution::Hour, from, now)?,
@@ -452,7 +439,7 @@ async fn delete_history(State(state): State<AppState>) -> Result<StatusCode, Api
     {
         // Waits for a save that is running, so it cannot write after the delete.
         let mut deletions = state.history_gate.lock().await;
-        read(&state, spiderred_store::Store::delete_history).await?;
+        with_store(&state.store, spiderred_store::Store::delete_history).await?;
         // The monitor drops the minute it had not saved yet when it sees this change.
         *deletions += 1;
     }

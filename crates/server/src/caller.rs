@@ -13,6 +13,7 @@ use spiderred_core::net_source::CallerRights;
 
 use crate::error::ApiError;
 use crate::state::AppState;
+use crate::task::blocking;
 
 /// The rights of whoever sent the request. Never refuses a request: a handler that changes
 /// something asks [`Caller::require_admin`].
@@ -70,14 +71,10 @@ async fn rights_of(parts: &mut Parts, state: &AppState) -> CallerRights {
     };
     let callers = std::sync::Arc::clone(&service.callers);
     let server = state.local_addr;
-    match tokio::task::spawn_blocking(move || callers.caller_rights(peer, server)).await {
-        Ok(Ok(rights)) => rights,
-        Ok(Err(error)) => {
-            tracing::warn!(%error, "could not tell who sent a request");
-            CallerRights::Unknown
-        }
+    match blocking(move || callers.caller_rights(peer, server)).await {
+        Ok(rights) => rights,
         Err(error) => {
-            tracing::warn!(%error, "the check of a request's sender failed");
+            tracing::warn!(%error, "could not tell who sent a request");
             CallerRights::Unknown
         }
     }

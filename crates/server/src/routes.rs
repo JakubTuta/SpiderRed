@@ -197,18 +197,13 @@ async fn update_settings(
     let turning_digest_on =
         request.weekly_digest == Some(true) && !state.settings.borrow().weekly_digest;
     let this_week = week_start(state.clock.now(), &state.time_zone.get());
-    let store = std::sync::Arc::clone(&state.store);
-    let saved = tokio::task::spawn_blocking(move || {
+    let saved = with_store(&state.store, move |store| {
         if turning_digest_on {
             store.set_digest_week(this_week)?;
         }
         store.update_settings(&request)
     })
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "settings task failed");
-        ApiError::internal()
-    })??;
+    .await?;
     state.settings.send_replace(saved);
     Ok(Json(saved))
 }
@@ -221,14 +216,10 @@ async fn update_device(
     let Path(id) = id?;
     let name = request.name.as_deref().map(DeviceName::parse).transpose()?;
 
-    let store = std::sync::Arc::clone(&state.store);
-    let updated =
-        tokio::task::spawn_blocking(move || store.rename_device(DeviceId(id), name.as_ref()))
-            .await
-            .map_err(|error| {
-                tracing::error!(%error, "rename task failed");
-                ApiError::internal()
-            })??;
+    let updated = with_store(&state.store, move |store| {
+        store.rename_device(DeviceId(id), name.as_ref())
+    })
+    .await?;
     let Some(updated) = updated else {
         return Err(ApiError::not_found("There is no device with this id."));
     };
