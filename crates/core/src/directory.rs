@@ -106,18 +106,39 @@ pub(crate) const MAX_INCLUDED_WEBSITES: usize = 20;
 /// directory does not know gets what its file says about itself, when that is known. A name that
 /// nothing is known about is left out.
 pub fn connection_about(connections: &[Connection], files: &ProgramFiles) -> ConnectionAbout {
+    let websites = connections
+        .iter()
+        .filter(|connection| connection.remote_kind == RemoteKind::Website)
+        .map(|connection| connection.remote_name.as_str());
+    about_names(
+        connections
+            .iter()
+            .map(|connection| connection.program.as_str()),
+        websites,
+        files,
+    )
+}
+
+/// The words for these programs and websites, each name once. A name that nothing is known
+/// about is left out.
+pub fn about_names<'a>(
+    programs: impl Iterator<Item = &'a str>,
+    websites: impl Iterator<Item = &'a str>,
+    files: &ProgramFiles,
+) -> ConnectionAbout {
     let mut about = ConnectionAbout::default();
-    for connection in connections {
-        if !about.programs.contains_key(&connection.program)
-            && let Some(found) = files.about(&connection.program)
+    for program in programs {
+        if !about.programs.contains_key(program)
+            && let Some(found) = files.about(program)
         {
-            about.programs.insert(connection.program.clone(), found);
+            about.programs.insert(program.to_owned(), found);
         }
-        if connection.remote_kind == RemoteKind::Website
-            && !about.websites.contains_key(&connection.remote_name)
-            && let Some(found) = about_website(&connection.remote_name)
+    }
+    for website in websites {
+        if !about.websites.contains_key(website)
+            && let Some(found) = about_website(website)
         {
-            about.websites.insert(connection.remote_name.clone(), found);
+            about.websites.insert(website.to_owned(), found);
         }
     }
     about

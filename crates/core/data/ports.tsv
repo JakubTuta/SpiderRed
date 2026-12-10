@@ -1,0 +1,38 @@
+# What a port means, in plain words, for the live feed (ADR-043).
+# Format: port<TAB>words, for the port of the other side of a TCP connection.
+# The words finish the sentence "... (for <words>)", so they say what the traffic is for.
+# Written by hand. A port that is not listed is shown as a number only.
+20	file transfer
+21	file transfer
+22	remote login
+25	sending email
+53	name lookups
+80	web pages
+110	reading email
+123	setting the clock
+143	reading email
+443	secure web pages
+445	file sharing
+465	sending email
+548	file sharing with a Mac
+554	camera video
+587	sending email
+631	printing
+853	private name lookups
+993	reading email
+995	reading email
+1883	smart home messages
+1935	live video
+3306	a database
+3389	remote desktop
+3478	video calls
+5222	chat
+5223	Apple push messages
+5228	Google push messages
+5432	a database
+5938	remote support
+8080	web pages
+8443	secure web pages
+8883	smart home messages
+9100	printing
+25565	Minecraft

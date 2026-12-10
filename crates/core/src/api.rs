@@ -278,6 +278,66 @@ pub struct QualityHistory {
     pub items: Vec<QualityBucket>,
 }
 
+/// What kind of thing a line of the live feed tells about (ADR-043).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum FeedKind {
+    /// A program on this PC opened a connection.
+    Connection,
+    /// A program or a device looked up the address of a website.
+    Lookup,
+    /// A lookup of a device was blocked by a rule or a list.
+    Blocked,
+    /// A program moved a noticeable amount of data.
+    Data,
+    /// A device joined the network or left it.
+    Device,
+}
+
+/// One line of the live feed. Kept in memory only; it is never written to disk (ADR-043).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FeedEntry {
+    /// Grows with every line. Ask for `after=<id>` to get only newer ones. Starts again from 1
+    /// when the backend restarts.
+    pub id: u64,
+    /// When it happened.
+    pub at: Timestamp,
+    /// What kind of thing it is.
+    pub kind: FeedKind,
+    /// Who did it: a program on this PC or a device at home.
+    pub who: String,
+    /// What happened, in plain words.
+    pub text: String,
+    /// The program on this PC the line is about, for "What is this?".
+    pub program: Option<String>,
+    /// The website the line is about, for "What is this?".
+    pub website: Option<String>,
+    /// The address on the other side, or the device that asked. Shown in the details only.
+    pub address: Option<String>,
+    /// The port on the other side. Shown in the details only.
+    pub port: Option<u16>,
+    /// What the port is for, in words. `None` when it is not a well known one.
+    pub service: Option<String>,
+    /// How much data moved, for a line about data.
+    pub bytes: Option<u64>,
+}
+
+/// Answer of `GET /api/v1/feed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FeedList {
+    /// The newest lines, oldest first.
+    pub items: Vec<FeedEntry>,
+    /// The id of the newest line there is, also when `items` is empty.
+    pub latest_id: u64,
+    /// Plain words for the programs and websites in `items`, said once per name.
+    pub about: ConnectionAbout,
+}
+
 /// What the desktop app sends to `POST /api/v1/speed-tests` after a speed test (ADR-042).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

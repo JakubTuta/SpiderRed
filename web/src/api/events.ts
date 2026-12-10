@@ -28,6 +28,7 @@ const EVENT_KEYS = {
   'router.changed': [queryKeys.router],
   'quality.changed': [queryKeys.quality],
   'speed-tests.changed': [queryKeys.speedTests],
+  'feed.changed': [queryKeys.feed],
 } as const
 
 /** When the stream is asked for again, and when it is given up on. */

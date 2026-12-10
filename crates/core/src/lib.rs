@@ -18,6 +18,7 @@ pub mod dns_sensor;
 pub mod etw;
 #[cfg(any(test, feature = "testing"))]
 pub mod fake;
+pub mod feed;
 pub mod filter;
 pub mod history;
 pub mod home_traffic;

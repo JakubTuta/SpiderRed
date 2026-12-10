@@ -1,5 +1,13 @@
 import { Link } from '@tanstack/react-router'
-import { CircleQuestionMark, House, Laptop, ChartColumn, Settings, ShieldCheck } from 'lucide-react'
+import {
+  ChartColumn,
+  CircleQuestionMark,
+  House,
+  Laptop,
+  Radio,
+  Settings,
+  ShieldCheck,
+} from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -9,6 +17,7 @@ const LINKS = [
   { to: '/', label: 'Home', icon: House },
   { to: '/devices', label: 'Devices', icon: Laptop },
   { to: '/usage', label: 'Usage', icon: ChartColumn },
+  { to: '/live', label: 'Live', icon: Radio },
   { to: '/protection', label: 'Protection', icon: ShieldCheck },
   { to: '/settings', label: 'Settings', icon: Settings },
   { to: '/help', label: 'Help', icon: CircleQuestionMark },

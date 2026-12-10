@@ -496,6 +496,7 @@ async fn delete_history(State(state): State<AppState>) -> Result<StatusCode, Api
         *deletions += 1;
     }
     // Nobody watching is normal.
+    state.feed.clear();
     let _ = state.events.send(Resource::History);
     let _ = state.events.send(Resource::SpeedTests);
     Ok(StatusCode::NO_CONTENT)

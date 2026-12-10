@@ -22,6 +22,7 @@ use crate::blocking::{Blocker, BlockingHandle, Links, with_store};
 use crate::config::{ServerConfig, ServerError};
 use crate::digest::DigestSender;
 use crate::dns_sensor::DnsSensor;
+use crate::feed::FeedLog;
 use crate::history_keeper::HistoryKeeper;
 use crate::home_network::HomeNetwork;
 use crate::home_traffic::HomeTrafficPoller;
@@ -65,6 +66,10 @@ pub struct App {
 impl App {
     /// Builds the server for a listener bound to `local_addr` and does the first poll, so the
     /// API has data from the very first request.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the one place that wires every part of the server together"
+    )]
     pub async fn new(
         local_addr: SocketAddr,
         config: ServerConfig,
@@ -84,6 +89,7 @@ impl App {
         let (discovery_tx, discovery_rx) = mpsc::channel(UPDATE_BACKLOG);
 
         let alert_log = AlertLog::default();
+        let feed = FeedLog::new(events.clone(), config.clock.clone());
         let router_handle = RouterHandle::new(host.service.is_some());
         let home = Arc::new(HomeNetwork::new(&host, Arc::clone(&store)));
         let context = Context {
@@ -93,6 +99,7 @@ impl App {
             settings: &settings,
             events: &events,
             alerts: &alert_log,
+            feed: &feed,
             config: &config,
         };
         let (dns, dns_status, blocker, blocking) =
@@ -133,6 +140,7 @@ impl App {
             router: router_handle.clone(),
             live_speed: helpers.live_speed_handle.clone(),
             quality: helpers.quality_handle.clone(),
+            feed: Arc::clone(&feed),
             home: Arc::clone(&home),
         };
         let router = build_router(
@@ -150,6 +158,7 @@ impl App {
             refresh,
             history_gate,
             dns.tally(),
+            feed,
             discovery_rx,
             helpers.announcer,
             config,
@@ -351,6 +360,7 @@ async fn name_server_and_blocker(
         context.events.clone(),
         context.alerts.clone(),
         filter_link,
+        Arc::clone(context.feed),
         context.config,
     );
     let (blocker, blocking) = Blocker::launch(
@@ -380,6 +390,7 @@ struct Context<'a> {
     settings: &'a Arc<watch::Sender<Settings>>,
     events: &'a broadcast::Sender<Resource>,
     alerts: &'a AlertLog,
+    feed: &'a Arc<FeedLog>,
     config: &'a ServerConfig,
 }
 

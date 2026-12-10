@@ -15,6 +15,7 @@ import { Route as BlockingRouteImport } from './routes/blocking'
 import { Route as DevicesRouteImport } from './routes/devices'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as HistoryRouteImport } from './routes/history'
+import { Route as LiveRouteImport } from './routes/live'
 import { Route as LookupsRouteImport } from './routes/lookups'
 import { Route as ProtectionRouteImport } from './routes/protection'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -50,6 +51,11 @@ const HelpRoute = HelpRouteImport.update({
 const HistoryRoute = HistoryRouteImport.update({
   id: '/history',
   path: '/history',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LiveRoute = LiveRouteImport.update({
+  id: '/live',
+  path: '/live',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LookupsRoute = LookupsRouteImport.update({
@@ -90,6 +96,7 @@ export interface FileRoutesByFullPath {
   '/devices': typeof DevicesRoute
   '/help': typeof HelpRoute
   '/history': typeof HistoryRoute
+  '/live': typeof LiveRoute
   '/lookups': typeof LookupsRoute
   '/protection': typeof ProtectionRoute
   '/settings': typeof SettingsRoute
@@ -104,6 +111,7 @@ export interface FileRoutesByTo {
   '/devices': typeof DevicesRoute
   '/help': typeof HelpRoute
   '/history': typeof HistoryRoute
+  '/live': typeof LiveRoute
   '/lookups': typeof LookupsRoute
   '/protection': typeof ProtectionRoute
   '/settings': typeof SettingsRoute
@@ -118,6 +126,7 @@ export interface FileRoutesById {
   '/devices': typeof DevicesRoute
   '/help': typeof HelpRoute
   '/history': typeof HistoryRoute
+  '/live': typeof LiveRoute
   '/lookups': typeof LookupsRoute
   '/protection': typeof ProtectionRoute
   '/settings': typeof SettingsRoute
@@ -134,6 +143,7 @@ export interface FileRouteTypes {
     | '/devices'
     | '/help'
     | '/history'
+    | '/live'
     | '/lookups'
     | '/protection'
     | '/settings'
@@ -148,6 +158,7 @@ export interface FileRouteTypes {
     | '/devices'
     | '/help'
     | '/history'
+    | '/live'
     | '/lookups'
     | '/protection'
     | '/settings'
@@ -161,6 +172,7 @@ export interface FileRouteTypes {
     | '/devices'
     | '/help'
     | '/history'
+    | '/live'
     | '/lookups'
     | '/protection'
     | '/settings'
@@ -176,6 +188,7 @@ export interface RootRouteChildren {
   DevicesRoute: typeof DevicesRoute
   HelpRoute: typeof HelpRoute
   HistoryRoute: typeof HistoryRoute
+  LiveRoute: typeof LiveRoute
   LookupsRoute: typeof LookupsRoute
   ProtectionRoute: typeof ProtectionRoute
   SettingsRoute: typeof SettingsRoute
@@ -224,6 +237,13 @@ declare module '@tanstack/react-router' {
       path: '/history'
       fullPath: '/history'
       preLoaderRoute: typeof HistoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/live': {
+      id: '/live'
+      path: '/live'
+      fullPath: '/live'
+      preLoaderRoute: typeof LiveRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/lookups': {
@@ -290,6 +310,7 @@ const rootRouteChildren: RootRouteChildren = {
   DevicesRoute: DevicesRoute,
   HelpRoute: HelpRoute,
   HistoryRoute: HistoryRoute,
+  LiveRoute: LiveRoute,
   LookupsRoute: LookupsRoute,
   ProtectionRoute: ProtectionRoute,
   SettingsRoute: SettingsRoute,

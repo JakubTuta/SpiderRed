@@ -42,7 +42,7 @@ describe('the Help page', () => {
     renderWithProviders(<HelpPage />)
     const howTo = screen.getByRole('region', { name: 'How do I…?' })
 
-    expect(HOW_TOS).toHaveLength(5)
+    expect(HOW_TOS).toHaveLength(6)
     for (const item of HOW_TOS) {
       expect(within(howTo).getByText(item.title)).toBeInTheDocument()
     }

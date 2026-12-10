@@ -45,6 +45,9 @@ pub enum Resource {
     /// `GET /api/v1/speed-tests`. Not part of [`LiveState`]: sent when a test is saved or the
     /// history is deleted.
     SpeedTests,
+    /// `GET /api/v1/feed`. Not part of [`LiveState`]: sent when lines were added, at most twice
+    /// a second.
+    Feed,
 }
 
 impl Resource {
@@ -61,6 +64,7 @@ impl Resource {
             Self::Router => "router.changed",
             Self::Quality => "quality.changed",
             Self::SpeedTests => "speed-tests.changed",
+            Self::Feed => "feed.changed",
         }
     }
 }

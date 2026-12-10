@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use crate::alert_log::AlertLog;
 use crate::blocking::BlockingHandle;
 use crate::clock::Clock;
+use crate::feed::FeedLog;
 use crate::home_network::HomeNetwork;
 use crate::list_fetcher::ListsHandle;
 use crate::live_speed::LiveSpeedHandle;
@@ -69,6 +70,8 @@ pub(crate) struct AppState {
     pub live_speed: LiveSpeedHandle,
     /// What the echo requests to the router and the name server showed lately.
     pub quality: QualityHandle,
+    /// What happens on the network, line by line, in memory only (ADR-043).
+    pub feed: Arc<FeedLog>,
     /// Tells the home network from another one, and takes the person's word that a network is theirs.
     pub home: Arc<HomeNetwork>,
 }

@@ -90,6 +90,17 @@ describe('connectEvents', () => {
     expect(isStale(queryKeys.history)).toBe(false)
   })
 
+  it('asks for the live feed again, and for nothing else, when it has new lines', async () => {
+    const { isStale } = await setup()
+
+    emitEvent('feed.changed')
+    await waitFor(() => {
+      expect(isStale(queryKeys.feed)).toBe(true)
+    })
+    expect(isStale(queryKeys.devices)).toBe(false)
+    expect(isStale(queryKeys.connections)).toBe(false)
+  })
+
   it('asks for rules, changes and the pause again when blocking changes', async () => {
     const { isStale } = await setup()
 

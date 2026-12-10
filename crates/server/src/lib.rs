@@ -18,6 +18,7 @@ mod digest;
 mod dns_sensor;
 mod endpoint;
 mod error;
+mod feed;
 mod history_keeper;
 mod history_routes;
 mod home_network;

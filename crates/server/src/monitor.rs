@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
 use spiderred_core::api::{DeviceLink, TrafficList};
-use spiderred_core::connections::build_connections;
+use spiderred_core::connections::{RemoteNamer, build_connections};
 use spiderred_core::devices::{
     Sighting, StoredDevice, build_devices, clients_by_address, sightings,
 };
@@ -15,6 +15,8 @@ use spiderred_core::directory::connection_about;
 use spiderred_core::discovery::{DeviceHint, DiscoveryStatus, HintSource};
 use spiderred_core::dns_cache::DnsCache;
 use spiderred_core::dns_sensor::LookupTally;
+use spiderred_core::etw::dns_client::DnsAnswer;
+use spiderred_core::feed::Remote;
 use spiderred_core::history::{DeviceLookup, HistoryBatch, HistoryBuffer, NameKind, PcUse};
 use spiderred_core::live::{LiveState, Resource, changed_resources};
 use spiderred_core::model::{DeviceId, IpScope, MacAddress, ip_scope};
@@ -33,6 +35,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::announcer::Announcer;
 use crate::config::ServerConfig;
+use crate::feed::FeedLog;
 use crate::sweeper::{DiscoveryUpdate, RouterReport, TrafficReport};
 use crate::task::blocking;
 
@@ -53,6 +56,8 @@ pub(crate) struct Monitor {
     deletions_seen: u64,
     /// What the DNS sensor counted since the last flush (ADR-027). Saved with the history.
     lookup_tally: Arc<Mutex<LookupTally>>,
+    /// What happens on the network, line by line (ADR-043).
+    feed: Arc<FeedLog>,
     config: ServerConfig,
     discovery_updates: mpsc::Receiver<DiscoveryUpdate>,
     announcer: Announcer,
@@ -81,6 +86,8 @@ pub(crate) struct Monitor {
     program_files: ProgramFiles,
     /// Whether the last reading could measure traffic at all.
     traffic_available: bool,
+    /// The connections were read at least once.
+    connections_read: bool,
     /// When the last reading was taken. The first one only starts the clock.
     traffic_read_at: Option<Instant>,
     /// What was measured since the last write to the history (ADR-022).
@@ -111,6 +118,7 @@ impl Monitor {
         refresh: Arc<Notify>,
         history_gate: Arc<tokio::sync::Mutex<u64>>,
         lookup_tally: Arc<Mutex<LookupTally>>,
+        feed: Arc<FeedLog>,
         discovery_updates: mpsc::Receiver<DiscoveryUpdate>,
         announcer: Announcer,
         config: ServerConfig,
@@ -124,6 +132,7 @@ impl Monitor {
             history_gate,
             deletions_seen: 0,
             lookup_tally,
+            feed,
             config,
             discovery_updates,
             announcer,
@@ -141,6 +150,7 @@ impl Monitor {
             lookups: DnsCache::new(),
             program_files: ProgramFiles::default(),
             traffic_available: false,
+            connections_read: false,
             traffic_read_at: None,
             history: HistoryBuffer::new(),
             history_pending: VecDeque::new(),
@@ -465,11 +475,13 @@ impl Monitor {
         match read {
             Ok(connections) => {
                 self.connections = connections;
+                self.connections_read = true;
                 self.note_success();
                 self.read_lookups().await;
                 self.read_program_files().await;
                 self.read_traffic().await;
                 self.publish();
+                self.feed.settle();
             }
             Err(error) => self.note_failure("reading connections", &error),
         }
@@ -486,8 +498,62 @@ impl Monitor {
                 for answer in &answers {
                     self.lookups.record(answer, now);
                 }
+                self.feed_lookups(&answers);
             }
             Err(error) => tracing::debug!(%error, "could not read name lookups"),
+        }
+    }
+
+    /// Tells the feed which program looked up which name.
+    fn feed_lookups(&self, answers: &[DnsAnswer]) {
+        let programs: HashMap<u32, String> = self
+            .connections
+            .iter()
+            .map(|connection| (connection.pid, connection.process.display_name()))
+            .collect();
+        let lookups: Vec<(String, String)> = answers
+            .iter()
+            .map(|answer| {
+                let program = programs
+                    .get(&answer.pid)
+                    .cloned()
+                    .unwrap_or_else(|| "A program on this PC".to_owned());
+                (program, answer.name.clone())
+            })
+            .collect();
+        self.feed.program_lookups(&lookups);
+    }
+
+    /// Tells the feed what programs moved, and with which place.
+    fn feed_traffic(&self, programs: &[ProgramBytes]) {
+        let live = Arc::clone(&self.live.borrow());
+        let namer = RemoteNamer::new(
+            &live.devices,
+            self.network.as_ref(),
+            &self.lookups,
+            Timestamp::now(),
+        );
+        for program in programs {
+            // The address is unknown for flows beyond the number the source remembers.
+            let at_home_or_beyond = matches!(
+                namer.scope_of(program.remote),
+                IpScope::Lan | IpScope::Internet
+            );
+            if program.remote.is_unspecified() || !at_home_or_beyond {
+                continue;
+            }
+            let (kind, name) = namer.name(program.remote);
+            let remote = Remote {
+                name,
+                kind,
+                address: program.remote,
+            };
+            self.feed.moved(
+                &program.process.display_name(),
+                remote,
+                program.received,
+                program.sent,
+            );
         }
     }
 
@@ -529,6 +595,7 @@ impl Monitor {
                 self.record_pc_history(&programs);
                 // The first reading has no start time to measure from, so it only starts the clock.
                 if let Some(before) = self.traffic_read_at.replace(now) {
+                    self.feed_traffic(&programs);
                     self.traffic.add(now.duration_since(before), programs);
                 }
                 self.traffic_available = true;
@@ -736,6 +803,10 @@ impl Monitor {
                 items: self.traffic.speeds(),
             },
         };
+        self.feed.observe(
+            self.connections_read.then_some(next.connections.as_slice()),
+            &next.devices,
+        );
         let changed = changed_resources(&self.live.borrow(), &next);
         if changed.is_empty() {
             return;

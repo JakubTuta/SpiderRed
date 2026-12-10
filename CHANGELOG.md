@@ -19,9 +19,10 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 - **Usage › Now** shows the busiest programs first with their speed, a total for this PC, a search box and the website names programs talk to.
 - **Usage › Past**: data used by this PC and the whole home, top programs and websites, and when each device was online. **Keep history for** and **Delete history** are at the bottom.
 - **What is this?** buttons explain common programs and websites in plain words.
-- **Help** page with five how-to guides, the words SpiderRed uses and answers to common questions.
+- **Help** page with six how-to guides, the words SpiderRed uses and answers to common questions.
 - **Your week** and **Worth a look** on Home; optional **weekly summary** notification; a **welcome** on first start.
 - **Home name server** (advanced, off by default): devices ask this PC for website names. Sits on the Protection page with which devices ask this PC and what they looked up. Setup steps for Windows, Android, iPhone, Mac and TVs when the router cannot be changed.
+- **Live** page: a line for each connection, website lookup, blocked lookup, bigger transfer and device that joins or leaves, in plain words, newest first. Pause, filter, search and see the address and port under **Details**. Kept in memory only.
 - **Protection** page: block a program on this PC, a device at home, or websites. Watch first, timers, schedules, pause and undo. Needs the helper and a Windows administrator.
 - **Block lists** (StevenBlack, HaGeZi Light, AdGuard DNS): off until switched on; the helper downloads them and keeps them fresh.
 - **Read my router** (advanced): reads connected devices, cable or Wi-Fi and signal strength from Halny routers. Not yet tried on a real Halny.

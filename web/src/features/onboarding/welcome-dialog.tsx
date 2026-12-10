@@ -240,6 +240,10 @@ const PLACES: { name: string; what: string }[] = [
     name: 'Usage',
     what: 'which programs use the internet now, and how much data was used before.',
   },
+  {
+    name: 'Live',
+    what: 'what is happening on your network right now, line by line. Nothing is saved.',
+  },
   { name: 'Protection', what: 'ways to stop a program, a device or a website. You can undo them.' },
   { name: 'Settings', what: 'alerts, updates and your router.' },
   { name: 'Help', what: 'the words you see, explained. You can see this tour again there.' },

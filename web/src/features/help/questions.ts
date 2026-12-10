@@ -55,6 +55,17 @@ export const HOW_TOS: readonly HowTo[] = [
     ],
   },
   {
+    id: 'watch-live',
+    title: 'How do I see what is happening on my network right now?',
+    steps: [
+      'Open Live. Every new connection, website lookup and block shows up as a line, newest first.',
+      'Press Pause to stop the list while you read. Press Resume to go on.',
+      'Choose Connections, Lookups, Blocked, Data or Devices to see one kind of line. Type in the search box to find a program, a website or a device.',
+      'Press Details under a line to see the address, the port and how much data moved.',
+      'Lines about other devices need the home name server. SpiderRed keeps the lines in memory only, so they are gone when it restarts.',
+    ],
+  },
+  {
     id: 'internet-slow',
     title: 'Why is my internet slow?',
     steps: [

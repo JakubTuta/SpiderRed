@@ -36,6 +36,7 @@ use tokio_util::sync::CancellationToken;
 use crate::alert_log::AlertLog;
 use crate::clock::Clock;
 use crate::config::ServerConfig;
+use crate::feed::FeedLog;
 use crate::name_filter::FilterLink;
 use crate::task::blocking;
 
@@ -79,6 +80,7 @@ struct Policy {
 struct Shared {
     policy: watch::Receiver<Arc<Policy>>,
     filter: FilterLink,
+    feed: Arc<FeedLog>,
     tally: Arc<Mutex<LookupTally>>,
     in_flight: Arc<Mutex<InFlight>>,
     lookups: AtomicU64,
@@ -95,9 +97,13 @@ impl Shared {
         may_ask(source, &policy.net, &policy.upstreams)
     }
 
-    /// Counts a lookup of `name` that `client` sent. The test name is not counted as a lookup.
-    fn count_lookup(&self, client: IpAddr, name: &str) {
+    /// Counts a lookup of `name` that `client` sent, and tells the feed. The test name is not
+    /// counted as a lookup. `blocked` says a rule or a list answered it with nothing.
+    fn count_lookup(&self, client: IpAddr, name: &str, blocked: bool) {
         let counted = !name.eq_ignore_ascii_case(SELF_TEST_NAME);
+        if counted {
+            self.feed.device_lookup(client, name, blocked);
+        }
         self.tally
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -210,12 +216,7 @@ impl DnsSensor {
     /// Counts a lookup as if `client` had sent it. For tests: the real sensor counts what
     /// arrives on its ports.
     pub(crate) fn count_lookup(&self, client: IpAddr, name: &str) {
-        self.shared
-            .tally
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .record(client, name, self.clock.now());
-        self.shared.lookups.fetch_add(1, Ordering::Relaxed);
+        self.shared.count_lookup(client, name, false);
     }
 
     /// What the relay counted since the monitor took it last. The monitor saves it with the
@@ -224,6 +225,10 @@ impl DnsSensor {
         Arc::clone(&self.shared.tally)
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the name server is wired to every channel of the app in one place"
+    )]
     pub(crate) fn new(
         reader: Arc<dyn NetReader>,
         dns: Option<Arc<dyn DnsHost>>,
@@ -231,6 +236,7 @@ impl DnsSensor {
         events: broadcast::Sender<Resource>,
         alerts: AlertLog,
         filter: FilterLink,
+        feed: Arc<FeedLog>,
         config: &ServerConfig,
     ) -> (Self, watch::Receiver<DnsSensorStatus>) {
         let empty = Arc::new(Policy {
@@ -241,6 +247,7 @@ impl DnsSensor {
         let shared = Arc::new(Shared {
             policy: policy_rx,
             filter,
+            feed,
             tally: Arc::new(Mutex::new(LookupTally::new())),
             in_flight: Arc::new(Mutex::new(InFlight::new())),
             lookups: AtomicU64::new(0),
@@ -820,14 +827,14 @@ async fn answer(shared: &Shared, client: IpAddr, query: &[u8], over_tcp: bool) -
     // A blocked name is answered here, takes no place in the queue and asks nobody. It is still
     // a lookup of this device, so the lookups page shows what was asked.
     if let Some(reply) = shared.blocked_reply(client, query, &name) {
-        shared.count_lookup(client, &name);
+        shared.count_lookup(client, &name, true);
         return Some(reply);
     }
 
     let Some(_place) = Place::take(&shared.in_flight, client) else {
         return servfail_for(query);
     };
-    shared.count_lookup(client, &name);
+    shared.count_lookup(client, &name, false);
 
     let destinations = shared.destinations(&Arc::clone(&shared.policy.borrow()).upstreams);
     let relayed = if over_tcp {

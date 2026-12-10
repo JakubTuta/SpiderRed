@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use crate::api::{Connection, Device, RemoteKind};
 use crate::devices::clients_by_address;
 use crate::dns_cache::DnsCache;
-use crate::model::{IpScope, ip_scope};
+use crate::model::{DeviceId, IpScope, ip_scope};
 use crate::net_source::{RawConnection, RawNetwork, TcpState};
 
 /// Builds the connection list.
@@ -24,43 +24,24 @@ pub fn build_connections(
     lookups: &DnsCache,
     now: Timestamp,
 ) -> Vec<Connection> {
-    let owners = clients_by_address(devices);
-    let names: HashMap<i64, &str> = devices
-        .iter()
-        .map(|device| (device.id, device.name.as_str()))
-        .collect();
-
-    let scope_of = |ip: IpAddr| net.map_or_else(|| ip_scope(ip), |net| net.scope_of(ip));
+    let namer = RemoteNamer::new(devices, net, lookups, now);
     let mut connections: Vec<Connection> = raw
         .iter()
         .filter(|c| c.state == TcpState::Established)
-        .filter(|c| matches!(scope_of(c.remote_ip), IpScope::Lan | IpScope::Internet))
+        .filter(|c| {
+            matches!(
+                namer.scope_of(c.remote_ip),
+                IpScope::Lan | IpScope::Internet
+            )
+        })
         .map(|c| {
-            let remote_address = c.remote_ip.to_string();
-            let (remote_kind, remote_name) =
-                if net.is_some_and(|n| n.local_ips.contains(&c.remote_ip)) {
-                    (RemoteKind::ThisPc, "This PC".to_owned())
-                } else if let Some(name) = owners
-                    .get(&c.remote_ip.to_canonical())
-                    .and_then(|id| names.get(&id.0))
-                {
-                    (RemoteKind::Device, (*name).to_owned())
-                } else if scope_of(c.remote_ip) == IpScope::Lan {
-                    (
-                        RemoteKind::LocalUnknown,
-                        "Unknown device on your network".to_owned(),
-                    )
-                } else if let Some(name) = lookups.name_for(c.remote_ip, now) {
-                    (RemoteKind::Website, name.to_owned())
-                } else {
-                    (RemoteKind::Internet, "Internet".to_owned())
-                };
+            let (remote_kind, remote_name) = namer.name(c.remote_ip);
             Connection {
                 program: c.process.display_name(),
                 process_id: c.pid,
                 local_address: c.local_ip.to_string(),
                 local_port: c.local_port,
-                remote_address,
+                remote_address: c.remote_ip.to_string(),
                 remote_port: c.remote_port,
                 remote_kind,
                 remote_name,
@@ -83,6 +64,65 @@ pub fn build_connections(
             ))
     });
     connections
+}
+
+/// Names the other side of a connection or of traffic: a device of the home, this PC, a website
+/// a program on this PC looked up, or just the internet.
+pub struct RemoteNamer<'a> {
+    owners: HashMap<IpAddr, DeviceId>,
+    names: HashMap<i64, &'a str>,
+    net: Option<&'a RawNetwork>,
+    lookups: &'a DnsCache,
+    now: Timestamp,
+}
+
+impl<'a> RemoteNamer<'a> {
+    /// A namer for the state at `now`.
+    pub fn new(
+        devices: &'a [Device],
+        net: Option<&'a RawNetwork>,
+        lookups: &'a DnsCache,
+        now: Timestamp,
+    ) -> Self {
+        Self {
+            owners: clients_by_address(devices),
+            names: devices
+                .iter()
+                .map(|device| (device.id, device.name.as_str()))
+                .collect(),
+            net,
+            lookups,
+            now,
+        }
+    }
+
+    /// Where `ip` is, as this network sees it.
+    pub fn scope_of(&self, ip: IpAddr) -> IpScope {
+        self.net
+            .map_or_else(|| ip_scope(ip), |net| net.scope_of(ip))
+    }
+
+    /// What the other side is, and the name to show for it.
+    pub fn name(&self, ip: IpAddr) -> (RemoteKind, String) {
+        if self.net.is_some_and(|n| n.local_ips.contains(&ip)) {
+            (RemoteKind::ThisPc, "This PC".to_owned())
+        } else if let Some(name) = self
+            .owners
+            .get(&ip.to_canonical())
+            .and_then(|id| self.names.get(&id.0))
+        {
+            (RemoteKind::Device, (*name).to_owned())
+        } else if self.scope_of(ip) == IpScope::Lan {
+            (
+                RemoteKind::LocalUnknown,
+                "Unknown device on your network".to_owned(),
+            )
+        } else if let Some(name) = self.lookups.name_for(ip, self.now) {
+            (RemoteKind::Website, name.to_owned())
+        } else {
+            (RemoteKind::Internet, "Internet".to_owned())
+        }
+    }
 }
 
 #[cfg(test)]

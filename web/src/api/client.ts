@@ -10,6 +10,7 @@ import type { DeviceList } from './generated/DeviceList'
 import type { DeviceLookupList } from './generated/DeviceLookupList'
 import type { DevicePresenceList } from './generated/DevicePresenceList'
 import type { DnsSensorStatus } from './generated/DnsSensorStatus'
+import type { FeedList } from './generated/FeedList'
 import type { InsightReport } from './generated/InsightReport'
 import type { HistoryRange } from './generated/HistoryRange'
 import type { LiveSpeed } from './generated/LiveSpeed'
@@ -111,6 +112,11 @@ export function getQuality(): Promise<Quality> {
 /** The speed tests that were run, newest first. */
 export function getSpeedTests(): Promise<SpeedTestList> {
   return request('/api/v1/speed-tests')
+}
+
+/** What happened on the network lately, in plain words. Kept in memory by the backend. */
+export function getFeed(): Promise<FeedList> {
+  return request('/api/v1/feed')
 }
 
 /** The last ten minutes of how fast this PC and the whole home moved data. */

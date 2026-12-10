@@ -1,6 +1,7 @@
 //! HTTP handlers for `/api/v1`.
 
 use std::convert::Infallible;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::rejection::PathRejection;
@@ -10,15 +11,17 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use futures_util::{Stream, StreamExt, stream};
 use spiderred_core::api::{
-    AlertList, ConnectionList, Device, DeviceList, DnsSensorState, DnsSensorStatus,
+    AlertList, ConnectionList, Device, DeviceList, DnsSensorState, DnsSensorStatus, FeedList,
     HISTORY_DAYS_CHOICES, Health, LiveSpeed, MergeDeviceRequest, NetworkSummary, Quality, Settings,
     TrafficList, UpdateDeviceRequest, UpdateSettingsRequest,
 };
 use spiderred_core::control::changes;
 use spiderred_core::devices::display_name;
+use spiderred_core::directory::about_names;
 use spiderred_core::history::week_start;
 use spiderred_core::model::{DeviceId, DeviceName};
 use spiderred_core::presence::Presence;
+use spiderred_core::program_files::ProgramFiles;
 use spiderred_store::MergeOutcome;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
@@ -49,6 +52,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/traffic", get(traffic))
         .route("/api/v1/live", get(live_speed))
         .route("/api/v1/quality", get(quality))
+        .route("/api/v1/feed", get(feed))
         .route("/api/v1/alerts", get(alerts))
         .route("/api/v1/settings", get(settings).patch(update_settings))
         .route("/api/v1/lookups", get(lookups))
@@ -358,6 +362,30 @@ async fn merge_device(
 /// it receives `resync` and should refetch everything.
 /// The speed of this PC over the last minutes (ADR-040).
 /// What the echo requests to the router and the name server showed lately (ADR-041).
+/// The newest lines of the live feed (ADR-043). `?after=<id>` returns only newer ones.
+async fn feed(
+    State(state): State<AppState>,
+    RawQuery(query): RawQuery,
+) -> Result<Json<FeedList>, ApiError> {
+    let after = parse_after(query.as_deref())?;
+    let devices = Arc::clone(&state.live.borrow()).devices.clone();
+    let (items, latest_id) = state.feed.read(after, &devices);
+    let files = with_store(&state.store, |store| {
+        Ok(ProgramFiles::from_saved(store.program_files()?))
+    })
+    .await?;
+    let about = about_names(
+        items.iter().filter_map(|line| line.program.as_deref()),
+        items.iter().filter_map(|line| line.website.as_deref()),
+        &files,
+    );
+    Ok(Json(FeedList {
+        items,
+        latest_id,
+        about,
+    }))
+}
+
 async fn quality(State(state): State<AppState>) -> Json<Quality> {
     Json(state.quality.snapshot())
 }

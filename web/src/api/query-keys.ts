@@ -15,6 +15,7 @@ export const queryKeys = {
   blocking: ['blocking'] as const,
   router: ['router'] as const,
   live: ['live'] as const,
+  feed: ['feed'] as const,
   quality: ['quality'] as const,
   speedTests: ['speed-tests'] as const,
   speedTestStatus: ['speed-test-status'] as const,
