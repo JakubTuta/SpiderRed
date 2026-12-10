@@ -149,7 +149,7 @@ async fn serve(data_dir: &Path, stop: StopSignal) -> anyhow::Result<()> {
     .context("could not write the endpoint file")?;
 
     // Only the service has the rights for the name server, program blocks, sealed secrets, the
-    // check of who calls and the download of block lists (ADR-020).
+    // check of who calls and the download of block lists.
     let host = Host::service(Arc::new(WinNetSource::new())).with_list_fetch(Arc::new(WinHttpFetch));
     let mut config = ServerConfig::new(token);
     if cfg!(debug_assertions) {

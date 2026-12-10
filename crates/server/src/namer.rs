@@ -1,11 +1,11 @@
 //! The namer: after a sweep, asks the devices it found what they are called.
 //!
-//! Active discovery is limited by ADR-015 and ADR-017. Packets go over UDP, only to the mDNS and
-//! SSDP groups, to devices in this PC's own subnet (NetBIOS), or to a DNS server inside the LAN
-//! (reverse lookups). [`allowed_udp_target`] is checked before every send. At most `max_in_flight`
-//! queries wait for an answer at once, with `probe_spacing` between them. A device that answers
-//! the SSDP search is also asked for its description over HTTP, at most [`MAX_HTTP_IN_FLIGHT`]
-//! at a time, and only at the address it answered from ([`allowed_tcp_target`]).
+//! Limited by ADR-015 and ADR-017: UDP to the mDNS and SSDP groups, to devices in this PC's own
+//! subnet (NetBIOS) and to a LAN DNS server (reverse lookups), checked by [`allowed_udp_target`]
+//! before every send; at most `max_in_flight` queries at once, `probe_spacing` apart. A device
+//! that answers SSDP is also asked for its description over HTTP, at most
+//! [`MAX_HTTP_IN_FLIGHT`] at a time and only at the address it answered from
+//! ([`allowed_tcp_target`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
@@ -40,9 +40,9 @@ const MAX_MULTICAST_REPLIES: usize = 256;
 const MAX_DESCRIPTIONS: usize = 256;
 /// Most HTTP exchanges at once (ADR-017).
 const MAX_HTTP_IN_FLIGHT: usize = 4;
-/// The whole of one HTTP exchange (ADR-017).
+/// The whole of one HTTP exchange.
 const HTTP_TIMEOUT: Duration = Duration::from_secs(3);
-/// How long a description is kept (ADR-017).
+/// How long a description is kept.
 const DESCRIPTION_TTL: Duration = Duration::from_hours(1);
 /// How long a failed fetch is remembered, so a device that cannot be read is not asked again
 /// on every search.

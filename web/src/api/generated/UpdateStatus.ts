@@ -2,7 +2,7 @@
 import type { UpdatePhase } from "./UpdatePhase";
 
 /**
- * Where the look for a new version stands (ADR-028).
+ * Where the look for a new version stands.
  *
  * The desktop app answers this to its own window through a Tauri command. The HTTP API never
  * does, because the background service makes no calls to the internet.

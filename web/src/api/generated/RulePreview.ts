@@ -2,7 +2,7 @@
 
 /**
  * Answer of `GET /api/v1/rules/preview`: what a rule would have touched in the last 7 days,
- * from the history SpiderRed already has (ADR-030).
+ * from the history SpiderRed already has.
  */
 export type RulePreview = { 
 /**

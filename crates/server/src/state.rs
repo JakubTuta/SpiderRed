@@ -47,7 +47,7 @@ pub(crate) struct AppState {
     /// The last few alerts, for the desktop app to show (ADR-020).
     pub alerts: AlertLog,
     /// What only the Windows Service has, or `None` for a backend that runs as the signed-in user
-    /// (ADR-020). `GET /api/v1/health` reports which.
+    ///. `GET /api/v1/health` reports which.
     pub service: Option<ServiceHost>,
     /// How the DNS sensor is doing (ADR-027).
     pub dns_status: watch::Receiver<DnsSensorStatus>,

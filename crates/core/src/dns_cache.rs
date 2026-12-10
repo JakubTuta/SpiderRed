@@ -1,13 +1,8 @@
-//! Remembers which name an address belongs to, from the lookups programs on this PC made.
+//! Remembers which name an address belongs to, from the lookups programs on this PC made
+//! (ADR-021).
 //!
-//! A connection only has an address. The lookup that came before it has the name: "this program
-//! asked for `www.youtube.com` and got `142.250.74.46`". Remembering that turns "Internet" into
-//! a website name (ADR-021).
-//!
-//! The mapping is a guess. Several names can share one address (a CDN), and an answer can carry
-//! addresses of other names, so the name seen most recently wins. Encrypted DNS and programs
-//! that ship their own resolver leave no lookup to remember, and those addresses stay unnamed.
-//! Everything is kept in memory only, and forgotten after an hour.
+//! A guess: names can share an address (a CDN), so the name seen last wins, and encrypted DNS or
+//! a program's own resolver leave nothing to remember. In memory only, forgotten after an hour.
 
 use std::collections::HashMap;
 use std::net::IpAddr;

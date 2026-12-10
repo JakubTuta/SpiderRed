@@ -223,7 +223,7 @@ pub struct UpdateSettingsRequest {
     pub check_updates: Option<bool>,
 }
 
-/// Where the look for a new version stands (ADR-028).
+/// Where the look for a new version stands.
 ///
 /// The desktop app answers this to its own window through a Tauri command. The HTTP API never
 /// does, because the background service makes no calls to the internet.
@@ -361,7 +361,7 @@ pub enum WifiBand {
     Ghz5,
 }
 
-/// How a device is connected to the router (ADR-035).
+/// How a device is connected to the router.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(
     tag = "kind",
@@ -515,7 +515,7 @@ pub struct TrafficList {
 /// A message for the person at the PC, for example "a new device joined".
 ///
 /// A backend that runs as a service cannot show notifications itself (it has no desktop), so
-/// the desktop app fetches these and shows them (ADR-020).
+/// the desktop app fetches these and shows them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -733,7 +733,7 @@ pub struct DeviceLookups {
     pub lookups: u64,
 }
 
-/// Answer of `GET /api/v1/history/lookup-devices` (ADR-027).
+/// Answer of `GET /api/v1/history/lookup-devices`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -764,7 +764,7 @@ pub struct NamedLookup {
     pub includes: Vec<String>,
 }
 
-/// Answer of `GET /api/v1/history/lookups` (ADR-027).
+/// Answer of `GET /api/v1/history/lookups`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1030,7 +1030,7 @@ pub struct Problem {
     pub detail: String,
 }
 
-/// What the DNS sensor is doing (ADR-027).
+/// What the DNS sensor is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1102,7 +1102,7 @@ pub struct DeviceRef {
     pub kind: DeviceKind,
 }
 
-/// Which devices ask through the DNS sensor, over the last 24 hours (ADR-027).
+/// Which devices ask through the DNS sensor, over the last 24 hours.
 ///
 /// The router and this PC are not counted.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1124,7 +1124,7 @@ pub struct DnsCoverage {
     pub measured_seconds: u64,
 }
 
-/// Answer of `GET /api/v1/lookups`: how the DNS sensor is doing (ADR-027).
+/// Answer of `GET /api/v1/lookups`: how the DNS sensor is doing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1252,7 +1252,7 @@ pub enum RuleTiming {
     },
 }
 
-/// One rule that blocks or allows something (ADR-030).
+/// One rule that blocks or allows something.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1333,7 +1333,7 @@ pub struct RulePreviewQuery {
 }
 
 /// Answer of `GET /api/v1/rules/preview`: what a rule would have touched in the last 7 days,
-/// from the history SpiderRed already has (ADR-030).
+/// from the history SpiderRed already has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1347,7 +1347,7 @@ pub struct RulePreview {
     pub days_seen: u32,
 }
 
-/// What blocking is doing (ADR-030).
+/// What blocking is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1423,7 +1423,7 @@ pub struct UpdateBlockingRequest {
     pub pause: Option<PauseChoice>,
 }
 
-/// One entry of the list of recent changes (ADR-030).
+/// One entry of the list of recent changes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1461,7 +1461,7 @@ pub enum BlockListState {
     Old,
 }
 
-/// One block list of the fixed catalog and what a person chose for it (ADR-033).
+/// One block list of the fixed catalog and what a person chose for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1530,7 +1530,7 @@ pub struct UpdateBlockListRequest {
     pub watch_only: Option<bool>,
 }
 
-/// One thing that did not work when the service updated the block lists (ADR-033).
+/// One thing that did not work when the service updated the block lists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1541,7 +1541,7 @@ pub struct BlockListProblem {
     pub message: String,
 }
 
-/// What the service is doing about the copies of the block lists (ADR-033).
+/// What the service is doing about the copies of the block lists.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1554,7 +1554,7 @@ pub struct BlockListRefresh {
     pub problems: Vec<BlockListProblem>,
 }
 
-/// Which kind of router SpiderRed can read the list of devices from (ADR-035).
+/// Which kind of router SpiderRed can read the list of devices from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1563,7 +1563,7 @@ pub enum ConnectorKind {
     Halny,
 }
 
-/// How the router connector is doing (ADR-035).
+/// How the router connector is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1588,7 +1588,7 @@ pub enum RouterState {
     NeedsService,
 }
 
-/// Answer of `GET /api/v1/router` (ADR-035). It never holds the password.
+/// Answer of `GET /api/v1/router`. It never holds the password.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

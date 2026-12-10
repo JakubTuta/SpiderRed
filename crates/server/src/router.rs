@@ -1,18 +1,9 @@
-//! The router connector (ADR-035): reads the list of devices from the router the person
-//! connected, and only reads.
+//! The router connector (ADR-035): reads the device list of the connected router, read-only.
 //!
-//! Limits, all from the ADR:
-//!
-//! - It runs in the Windows Service only. The in-process backend never sends anything.
-//! - A request goes only to the current default gateway, and only while the hardware address
-//!   of that gateway is the one saved when the router was connected. Otherwise nothing is sent,
-//!   so the password never reaches another network's router.
-//! - One read a minute, 5 seconds at most, 256 KB at most.
-//! - A refusal (401 or 403) stops all reading until somebody connects again, even after a
-//!   restart, so the router does not lock the account. Three other failures in a row leave the
-//!   router alone for ten minutes.
-//! - What the router answered is never logged: other pages of a router's API carry passwords,
-//!   and a wrong answer must not put them in a file.
+//! Service only. A request goes only to the default gateway, and only while its MAC is the one
+//! saved at connect time. One read a minute (5 s, 256 KB). A 401 or 403 stops all reading until
+//! the next connect, even after a restart; three other failures park it for ten minutes. What
+//! the router answers is never logged.
 
 use std::net::Ipv4Addr;
 use std::sync::Arc;
@@ -170,7 +161,7 @@ fn open_password(secrets: &dyn SecretBox, sealed: &[u8]) -> Option<String> {
 pub(crate) struct RouterPoller {
     reader: Arc<dyn NetReader>,
     probe: Arc<dyn LanProbe>,
-    /// `None` where this backend cannot keep a password: nothing is read (ADR-020).
+    /// `None` where this backend cannot keep a password: nothing is read.
     secrets: Option<Arc<dyn SecretBox>>,
     store: Arc<Store>,
     handle: RouterHandle,

@@ -2,7 +2,7 @@
 import type { BlockListProblem } from "./BlockListProblem";
 
 /**
- * What the service is doing about the copies of the block lists (ADR-033).
+ * What the service is doing about the copies of the block lists.
  */
 export type BlockListRefresh = { 
 /**

@@ -3,7 +3,7 @@ import type { ConnectorKind } from "./ConnectorKind";
 import type { RouterState } from "./RouterState";
 
 /**
- * Answer of `GET /api/v1/router` (ADR-035). It never holds the password.
+ * Answer of `GET /api/v1/router`. It never holds the password.
  */
 export type RouterStatus = { 
 /**

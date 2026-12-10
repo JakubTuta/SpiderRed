@@ -116,7 +116,7 @@ pub fn get_request(url: &HttpUrl) -> Vec<u8> {
     .into_bytes()
 }
 
-/// A `GET` request with `Authorization: Basic …`, for the read-only API of a router (ADR-035).
+/// A `GET` request with `Authorization: Basic …`, for the read-only API of a router.
 /// Control characters are dropped from the user name and the password, so neither can add a
 /// header, and a `:` in the user name is dropped because it would end the user name early.
 pub(crate) fn basic_get_request(url: &HttpUrl, user: &str, password: &str) -> Vec<u8> {

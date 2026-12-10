@@ -624,7 +624,7 @@ impl Monitor {
         }
     }
 
-    /// Takes in the router's list of devices (ADR-035). Each entry is a sighting, so a device
+    /// Takes in the router's list of devices. Each entry is a sighting, so a device
     /// this PC never reached still appears, a hint with the name the router has for it, and
     /// (while it is connected) a live link. The router's own word is that a device is connected
     /// now, so that confirms it. Nothing here is kept as history.

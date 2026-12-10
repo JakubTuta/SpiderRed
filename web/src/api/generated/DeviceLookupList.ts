@@ -3,7 +3,7 @@ import type { DeviceLookups } from "./DeviceLookups";
 import type { HistoryRange } from "./HistoryRange";
 
 /**
- * Answer of `GET /api/v1/history/lookup-devices` (ADR-027).
+ * Answer of `GET /api/v1/history/lookup-devices`.
  */
 export type DeviceLookupList = { 
 /**

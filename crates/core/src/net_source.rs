@@ -172,7 +172,7 @@ pub trait SecretBox: Send + Sync {
 pub trait ProgramBlocker: Send + Sync {
     /// The program files that were seen since the previous call, with the name each is known
     /// by. A file is reported once. A rule on a program name covers every file seen with that
-    /// name (ADR-030). Never blocks for long.
+    /// name. Never blocks for long.
     fn program_paths(&self) -> Result<Vec<ProgramPath>, NetSourceError>;
 
     /// Makes `paths` the program files whose network traffic is blocked, and nothing else. An
@@ -184,7 +184,7 @@ pub trait ProgramBlocker: Send + Sync {
     fn set_program_blocks(&self, paths: &[String]) -> Result<ProgramBlockReport, NetSourceError>;
 }
 
-/// What rights the program on the other end of a local connection has (ADR-030).
+/// What rights the program on the other end of a local connection has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallerRights {
     /// A member of the Windows Administrators group, with or without the elevated token.
@@ -204,7 +204,7 @@ pub struct ProgramPath {
     pub path: String,
 }
 
-/// What happened to one program file when blocks were set (ADR-031).
+/// What happened to one program file when blocks were set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProgramBlockStatus {
     /// Its traffic is blocked now.
@@ -257,7 +257,7 @@ impl ProgramBlockReport {
     }
 }
 
-/// The two ports of the DNS sensor (ADR-027).
+/// The two ports of the DNS sensor.
 #[derive(Debug)]
 pub struct DnsListener {
     /// Port 53 over UDP.
@@ -266,7 +266,7 @@ pub struct DnsListener {
     pub tcp: TcpListener,
 }
 
-/// What the DNS sensor warns about (ADR-027). Every field is `None` when it is not known.
+/// What the DNS sensor warns about. Every field is `None` when it is not known.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HostFacts {
     /// This PC runs on a battery (a laptop or a tablet).
@@ -281,7 +281,7 @@ pub struct HostFacts {
     pub address_from_router: Option<bool>,
 }
 
-/// What the file of a program says about itself, in its version information (ADR-025). Anyone
+/// What the file of a program says about itself, in its version information. Anyone
 /// can write anything there: nothing here is checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramFile {

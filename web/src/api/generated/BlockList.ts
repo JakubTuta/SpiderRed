@@ -2,7 +2,7 @@
 import type { BlockListState } from "./BlockListState";
 
 /**
- * One block list of the fixed catalog and what a person chose for it (ADR-033).
+ * One block list of the fixed catalog and what a person chose for it.
  */
 export type BlockList = { 
 /**

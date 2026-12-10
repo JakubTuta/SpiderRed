@@ -1,23 +1,14 @@
-//! Events of the `Microsoft-Windows-Kernel-Network` provider: bytes sent or received.
+//! Events of `Microsoft-Windows-Kernel-Network` (`{7DD42A49-5329-4832-8DFD-43D979153A88}`): bytes
+//! sent or received, with the owning process.
 //!
-//! The provider (`{7DD42A49-5329-4832-8DFD-43D979153A88}`) reports every TCP and UDP send and receive with the process that owns the
-//! connection. The event numbers and field order come from the provider's manifest
-//! (`wevtutil gp Microsoft-Windows-Kernel-Network /ge /gm`):
+//! Numbers and field order come from the manifest (`wevtutil gp Microsoft-Windows-Kernel-Network
+//! /ge /gm`): 10/11 TCP over IPv4 sent/received, 26/27 TCP over IPv6, 42/43 UDP over IPv4,
+//! 58/59 UDP over IPv6. A payload starts with the process id, the byte count, the destination
+//! address, the source address, the destination port and the source port (addresses in network
+//! order, 4 or 16 bytes); more fields follow and are ignored.
 //!
-//! | Event | What |
-//! |---|---|
-//! | 10, 11 | TCP over IPv4, sent, received |
-//! | 26, 27 | TCP over IPv6, sent, received |
-//! | 42, 43 | UDP over IPv4, sent, received |
-//! | 58, 59 | UDP over IPv6, sent, received |
-//!
-//! Each starts with the process id, the number of bytes, the destination address, the source
-//! address, the destination port and the source port. More fields follow that are not needed.
-//! Addresses are in network order. IPv4 addresses are 4 bytes, IPv6 addresses 16.
-//!
-//! The manifest calls the events "from source to destination" for both directions, so for a
-//! received event the source is the other side. Nothing here depends on which side is which:
-//! only the direction (from the event number) and the process matter.
+//! The manifest says "source to destination" for both directions, so for a received event the
+//! source is the other side. Only the direction (from the event number) and the process matter.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 

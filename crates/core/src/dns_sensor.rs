@@ -181,7 +181,7 @@ impl LookupBatch {
     }
 }
 
-/// Counts the lookups of one stretch of time, normally one minute (ADR-027).
+/// Counts the lookups of one stretch of time, normally one minute.
 ///
 /// It keeps counts and nothing else: no times, no addresses that came back. Names are never
 /// logged.

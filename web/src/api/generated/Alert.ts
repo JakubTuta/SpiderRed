@@ -4,7 +4,7 @@
  * A message for the person at the PC, for example "a new device joined".
  *
  * A backend that runs as a service cannot show notifications itself (it has no desktop), so
- * the desktop app fetches these and shows them (ADR-020).
+ * the desktop app fetches these and shows them.
  */
 export type Alert = { 
 /**

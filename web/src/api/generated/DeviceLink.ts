@@ -2,7 +2,7 @@
 import type { WifiBand } from "./WifiBand";
 
 /**
- * How a device is connected to the router (ADR-035).
+ * How a device is connected to the router.
  */
 export type DeviceLink = { "kind": "wired", 
 /**

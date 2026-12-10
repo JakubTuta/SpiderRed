@@ -1,13 +1,9 @@
 //! Looking for new versions, and installing one when the user asks (ADR-028).
 //!
-//! Only this app makes the call, as the signed-in user. The background service never does. The
-//! app looks once a day while it runs, if the setting is on, and tells the user once per
-//! version. It never installs by itself: that needs a click in Settings.
-//!
-//! The updater plugin checks the signature of every installer against the public key in
-//! `tauri.conf.json` before it starts one. This module adds two more limits of its own: the
-//! installer must come from this project's releases, and nothing is asked unless the user
-//! allows it.
+//! Only this app makes the call, as the signed-in user: once a day while it runs if the setting
+//! is on, and on **Check now**. It never installs without a click. The updater plugin checks the
+//! signature against the key in `tauri.conf.json`; this module also requires the installer to
+//! come from this project's releases.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -37,7 +33,7 @@ const SETTINGS_WITHIN: Duration = Duration::from_secs(2);
 /// How long one request to the update server may take.
 const REQUEST_WITHIN: Duration = Duration::from_secs(30);
 
-/// The only host an installer may be downloaded from, and where on it (ADR-028).
+/// The only host an installer may be downloaded from, and where on it.
 const DOWNLOAD_HOST: &str = "github.com";
 const DOWNLOAD_PATH_PREFIX: &str = "/JakubTuta/SpiderRed/releases/download/";
 

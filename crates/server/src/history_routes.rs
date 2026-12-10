@@ -279,7 +279,7 @@ fn lookup_window(state: &AppState, asked: &Asked) -> Result<Window, ApiError> {
     window_of(state, asked.range)
 }
 
-/// How often each device asked for names, and how long the name server was on (ADR-027). The
+/// How often each device asked for names, and how long the name server was on. The
 /// router and this PC are left out.
 async fn lookup_devices(
     State(state): State<AppState>,
@@ -396,7 +396,7 @@ async fn lookups(
     }))
 }
 
-/// Which devices asked through the sensor in the last 24 hours (ADR-027).
+/// Which devices asked through the sensor in the last 24 hours.
 pub(crate) async fn lookup_coverage(state: &AppState) -> Result<DnsCoverage, ApiError> {
     let now = state.clock.now().as_millisecond();
     let from = history::bucket_start(

@@ -1,20 +1,10 @@
-//! Event 3008 of the `Microsoft-Windows-DNS-Client` provider: a name lookup finished.
+//! Event 3008 of `Microsoft-Windows-DNS-Client`: a name lookup finished.
 //!
-//! The provider (`{1C95126E-7EEA-49A9-A3FE-A378B03DDB4D}`) writes the event in the process that
-//! asked, so the process id comes from the event header, not from the payload. The payload
-//! holds, in this order:
-//!
-//! | Field | Type |
-//! |---|---|
-//! | `QueryName` | UTF-16 text, ends with a zero |
-//! | `QueryType` | 32-bit number (1 is IPv4, 28 is IPv6) |
-//! | `QueryOptions` | 64-bit number |
-//! | `QueryStatus` | 32-bit number, 0 when the lookup worked |
-//! | `QueryResults` | UTF-16 text, ends with a zero |
-//!
-//! `QueryResults` lists the answers separated by `;`. An address looks like `23.197.162.102` or
-//! `2606:4700:10::6814:1a88` (and `::ffff:140.82.121.3` for an IPv4 address in an IPv6 answer).
-//! Other records are written as `type: 5 name` and skipped here.
+//! The process id comes from the event header. The payload holds, in order: `QueryName`
+//! (UTF-16, zero-terminated), `QueryType` (u32; 1 is IPv4, 28 is IPv6), `QueryOptions` (u64),
+//! `QueryStatus` (u32; 0 is success) and `QueryResults` (UTF-16, zero-terminated, `;`-separated).
+//! An address is written as text (`23.197.162.102`, `2606:4700:10::6814:1a88`, or
+//! `::ffff:140.82.121.3`). Other records (`type: 5 name`) are skipped.
 
 use std::net::IpAddr;
 

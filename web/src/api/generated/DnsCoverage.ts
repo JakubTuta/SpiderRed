@@ -2,7 +2,7 @@
 import type { DeviceRef } from "./DeviceRef";
 
 /**
- * Which devices ask through the DNS sensor, over the last 24 hours (ADR-027).
+ * Which devices ask through the DNS sensor, over the last 24 hours.
  *
  * The router and this PC are not counted.
  */

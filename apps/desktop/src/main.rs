@@ -99,7 +99,7 @@ fn main() -> anyhow::Result<()> {
         }))
         // Windows notifications for new devices. Only Rust code shows them.
         .plugin(tauri_plugin_notification::init())
-        // Looking for new versions (ADR-028). The window cannot call the plugin itself: the
+        // Looking for new versions. The window cannot call the plugin itself: the
         // capability grants none of its commands. Only the commands below reach it.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![

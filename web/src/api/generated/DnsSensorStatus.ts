@@ -5,7 +5,7 @@ import type { DnsSensorProblem } from "./DnsSensorProblem";
 import type { DnsSensorState } from "./DnsSensorState";
 
 /**
- * Answer of `GET /api/v1/lookups`: how the DNS sensor is doing (ADR-027).
+ * Answer of `GET /api/v1/lookups`: how the DNS sensor is doing.
  */
 export type DnsSensorStatus = { 
 /**

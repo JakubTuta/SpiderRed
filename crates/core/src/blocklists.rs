@@ -22,7 +22,7 @@ pub(crate) const MAX_LIST_LINES: usize = 1_000_000;
 /// The most names one list may block.
 pub(crate) const MAX_LIST_NAMES: usize = 400_000;
 
-/// A block list that SpiderRed knows. Nothing else can be downloaded (ADR-033).
+/// A block list that SpiderRed knows. Nothing else can be downloaded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListSource {
     /// The list's id, in lower case with dashes. Used in the API and as a file name.

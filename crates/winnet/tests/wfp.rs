@@ -179,7 +179,7 @@ fn reports_protected_and_missing_files_without_blocking_them() {
 #[ignore = "needs an elevated shell and the internet"]
 fn cuts_a_connection_that_was_open_before_the_block_came() {
     // A slow download that is still running when the block arrives. Windows is meant to check
-    // such a flow again and refuse it (ADR-031). If it did not, the block would only stop
+    // such a flow again and refuse it. If it did not, the block would only stop
     // connections made after it.
     let curl = Copy::of(&system_file("curl.exe"), "spiderred-test-curl-open.exe");
     let mut child = Command::new(&curl.file)

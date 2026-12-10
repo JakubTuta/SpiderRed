@@ -53,7 +53,7 @@ pub(crate) trait Environment: Send + Sync + 'static {
     /// Whether the service is installed, running or not.
     async fn service_installed(&self) -> bool;
     /// What the in-process backend reads the network with. It runs as the signed-in user, so it
-    /// has no part that only the service has (ADR-020).
+    /// has no part that only the service has.
     fn host(&self) -> Host;
 }
 

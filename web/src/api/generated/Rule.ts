@@ -5,7 +5,7 @@ import type { RuleSubject } from "./RuleSubject";
 import type { RuleTiming } from "./RuleTiming";
 
 /**
- * One rule that blocks or allows something (ADR-030).
+ * One rule that blocks or allows something.
  */
 export type Rule = { 
 /**

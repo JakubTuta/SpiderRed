@@ -383,7 +383,7 @@ const TYPE_AAAA: u16 = 28;
 /// How long a device may keep the answer for a blocked name, in seconds (ADR-032).
 const BLOCKED_TTL_SECONDS: u32 = 60;
 
-/// The answer to a lookup of a blocked name (ADR-032): `0.0.0.0` for an IPv4 address, `::` for
+/// The answer to a lookup of a blocked name: `0.0.0.0` for an IPv4 address, `::` for
 /// an IPv6 address and "no such record" for every other type. The same id, the question
 /// repeated, a time to live of 60 seconds.
 ///

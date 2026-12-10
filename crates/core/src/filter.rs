@@ -184,7 +184,7 @@ impl NameSet {
         })
     }
 
-    /// A set that covers every name. A rule that blocks a whole device uses it (ADR-034).
+    /// A set that covers every name. A rule that blocks a whole device uses it.
     pub fn everything() -> Self {
         Self {
             everything: true,
@@ -255,7 +255,7 @@ pub struct NameRule {
     pub names: NameSet,
 }
 
-/// A block list, ready to be asked (ADR-033).
+/// A block list, ready to be asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NameList {
     /// The list's id, to count what it did.
@@ -429,7 +429,7 @@ pub struct HitCount {
 }
 
 /// Counts what the rules and the lists did, until it is taken away to be written down. It holds
-/// one number pair for each rule and list, never a name or a device (ADR-032).
+/// one number pair for each rule and list, never a name or a device.
 #[derive(Debug, Clone, Default)]
 pub struct HitTally {
     counts: HashMap<Hit, HitCount>,

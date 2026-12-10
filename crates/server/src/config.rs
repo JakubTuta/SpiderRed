@@ -22,9 +22,9 @@ pub struct ServerConfig {
     pub network_interval: Duration,
     /// How often "Search my network" sweeps the local subnet while it is on (ADR-015).
     pub sweep_interval: Duration,
-    /// Minimum pause between two address probes of a sweep (ADR-015).
+    /// Minimum pause between two address probes of a sweep.
     pub probe_spacing: Duration,
-    /// Most address probes waiting for an answer at once (ADR-015).
+    /// Most address probes waiting for an answer at once.
     pub max_probes_in_flight: usize,
     /// How long a name search waits for answers to a question sent to the whole network.
     /// A question to one device waits half as long.
@@ -34,9 +34,9 @@ pub struct ServerConfig {
     pub home_traffic_interval: Duration,
     /// How often a connected router is asked for its list of devices (ADR-035).
     pub router_interval: Duration,
-    /// How long the router is left alone after it failed three times in a row (ADR-035).
+    /// How long the router is left alone after it failed three times in a row.
     pub router_backoff: Duration,
-    /// How often what was measured is written to the history (ADR-022).
+    /// How often what was measured is written to the history.
     pub history_flush_interval: Duration,
     /// How often old history is deleted and the size of the database is checked.
     pub history_maintenance_interval: Duration,

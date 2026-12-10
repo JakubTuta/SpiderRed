@@ -1,15 +1,10 @@
 //! History of network use and of who was online (ADR-022).
 //!
-//! The monitor adds what it measures to a [`HistoryBuffer`], one minute at a time. About once a
-//! minute the buffer is drained into a [`HistoryBatch`]: the same numbers three times, as
-//! minute, hour and day rows, so the database only has to add them to what it holds. Nothing
-//! here reads the clock or the disk: the caller says what time it is.
-//!
-//! Hours and days start on the hour and at midnight of the PC's own time zone, so "today" in the
-//! UI is today for the person at the PC.
-//!
-//! Every row also says how long it was measured, because "nothing was measured" and "nothing was
-//! used" are different things.
+//! The monitor adds measurements to a [`HistoryBuffer`] each minute; about once a minute it is
+//! drained into a [`HistoryBatch`]: the same numbers as minute, hour and day rows, which the
+//! store adds to what it holds. Nothing here reads the clock or the disk. Hours and days follow
+//! the PC's time zone. Every row says how long it was measured, because "not measured" and
+//! "nothing used" are different.
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;

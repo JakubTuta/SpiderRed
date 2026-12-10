@@ -1,16 +1,10 @@
 //! Decides when a new device deserves a notification.
 //!
-//! A device counts as new when it is saved for the first time. That is also what happens to
-//! every device on the very first run, and to every device that "Search my network" finds for
-//! the first time. Those are not news, so the announcer stays quiet until the inventory has
-//! settled:
-//!
-//! - nothing is announced in the first poll after the server starts, and
-//! - while "Search my network" is on, nothing is announced until the first complete search
-//!   since the server started (or since the switch was turned on) has been saved.
-//!
-//! After that, a device that was never seen before is announced, with the name it gave itself
-//! once a running search has had the chance to ask for it.
+//! Every device is new on the first run and when a search first finds it, which is not news. So
+//! nothing is announced in the first poll after start, and while "Search my network" is on,
+//! nothing until the first complete search since start (or since the switch was turned on) has
+//! been saved. After that a never-seen device is announced, with the name it gave itself once a
+//! running search has had the chance to ask for it.
 
 use spiderred_core::alerts::{AlertDevice, NewDeviceAlert};
 use spiderred_core::api::{Device, Settings};

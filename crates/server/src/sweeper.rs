@@ -55,7 +55,7 @@ pub(crate) enum DiscoveryUpdate {
     Ended { completed: bool, at: Timestamp },
 }
 
-/// What the router connector tells the monitor (ADR-035).
+/// What the router connector tells the monitor.
 #[derive(Debug)]
 pub(crate) enum RouterReport {
     /// The router's list of devices. `first` is the first list since the router was connected

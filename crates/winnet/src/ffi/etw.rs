@@ -1,13 +1,8 @@
-//! A real-time trace session that counts bytes per process and collects name lookups (ADR-021).
+//! A real-time ETW session: bytes per process (Kernel-Network) and finished name lookups
+//! (DNS-Client) (ADR-021).
 //!
-//! `Microsoft-Windows-Kernel-Network` reports every TCP and UDP send and receive with the
-//! process that owns it. The session adds the byte counts up per process in memory.
-//! `Microsoft-Windows-DNS-Client` reports every finished name lookup with the process that
-//! asked. Nothing is written to disk, and no packet content is ever seen: the events carry
-//! sizes, addresses and names.
-//!
-//! The two providers are switched on one by one. The network provider needs administrator
-//! rights, the lookup provider does not, so a program without rights still gets names.
+//! Counts stay in memory and no packet content is seen. The providers are enabled one by one:
+//! Kernel-Network needs administrator rights, DNS-Client does not.
 
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};

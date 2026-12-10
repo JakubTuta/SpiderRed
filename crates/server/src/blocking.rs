@@ -96,7 +96,7 @@ pub(crate) struct Blocker {
     health: watch::Sender<Health>,
     /// The devices, to tell which device an address belongs to.
     live: watch::Receiver<Arc<LiveState>>,
-    /// Where the name filter is put for the name server to use (ADR-032).
+    /// Where the name filter is put for the name server to use.
     filter: FilterPublisher,
     /// When what the filter did was last written to the database.
     hits_saved_at: Option<Timestamp>,
@@ -288,7 +288,7 @@ impl Blocker {
         }
     }
 
-    /// Makes the program blocks of Windows match the rules that apply now (ADR-031). Nothing is
+    /// Makes the program blocks of Windows match the rules that apply now. Nothing is
     /// blocked while blocking is paused.
     async fn apply(&mut self) {
         let now = self.clock.now();
@@ -379,7 +379,7 @@ impl Blocker {
     }
 
     /// Puts the name filter that the rules ask for in place of the old one, when it differs.
-    /// Nothing is filtered while blocking is paused (ADR-032).
+    /// Nothing is filtered while blocking is paused.
     fn apply_filter(&self, rules: &[Rule], lists: Vec<NameList>, paused: bool, now: Timestamp) {
         let filter = if paused {
             DnsFilter::default()

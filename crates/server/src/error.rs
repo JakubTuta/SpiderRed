@@ -101,7 +101,7 @@ impl ApiError {
         )
     }
 
-    /// The router did not answer, or answered with something SpiderRed cannot read (ADR-035).
+    /// The router did not answer, or answered with something SpiderRed cannot read.
     pub(crate) fn router_unreachable(detail: &str) -> Self {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -121,7 +121,7 @@ impl ApiError {
         )
     }
 
-    /// The router said no to the user name or the password (ADR-035).
+    /// The router said no to the user name or the password.
     pub(crate) fn router_refused() -> Self {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -131,7 +131,7 @@ impl ApiError {
         )
     }
 
-    /// Only a Windows administrator may change what is blocked (ADR-030).
+    /// Only a Windows administrator may change what is blocked.
     pub(crate) fn needs_admin() -> Self {
         Self::new(
             StatusCode::FORBIDDEN,
@@ -141,7 +141,7 @@ impl ApiError {
         )
     }
 
-    /// The program or the name must never be blocked (ADR-030).
+    /// The program or the name must never be blocked.
     pub(crate) fn protected(detail: &str) -> Self {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -151,7 +151,7 @@ impl ApiError {
         )
     }
 
-    /// A rule that cannot be made as asked (ADR-030).
+    /// A rule that cannot be made as asked.
     pub(crate) fn invalid_rule(detail: &str) -> Self {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -161,7 +161,7 @@ impl ApiError {
         )
     }
 
-    /// There are as many rules as are allowed (ADR-030).
+    /// There are as many rules as are allowed.
     pub(crate) fn too_many_rules(detail: &str) -> Self {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -171,7 +171,7 @@ impl ApiError {
         )
     }
 
-    /// A change that cannot be taken back (ADR-030).
+    /// A change that cannot be taken back.
     pub(crate) fn cannot_undo() -> Self {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,

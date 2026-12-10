@@ -3,7 +3,7 @@ import type { HistoryRange } from "./HistoryRange";
 import type { NamedLookup } from "./NamedLookup";
 
 /**
- * Answer of `GET /api/v1/history/lookups` (ADR-027).
+ * Answer of `GET /api/v1/history/lookups`.
  */
 export type NamedLookupList = { 
 /**

@@ -1,17 +1,9 @@
 //! Sends the weekly summary notification (ADR-026).
 //!
-//! The summary is the "Your week" card in words, as a short Windows notification. It is off
-//! until the user turns it on. When it is on, it is sent at most once for each week, which
-//! starts on Monday at midnight on this PC. A notification at night, one that nobody sees and
-//! one that comes twice are all worse than none, so it waits until
-//!
-//! - it is between 09:00 and 21:00 on this PC,
-//! - the desktop app is running (it asked for alerts in the last few seconds), and
-//! - the week has not been done yet.
-//!
-//! "Done" is saved before the notification is queued, so a restart cannot repeat it. A week
-//! that SpiderRed watched for less than a day is marked done without saying anything. Turning
-//! the setting on marks the current week done, so it starts with the next one.
+//! At most once per week (it starts Monday 00:00 local time), only between 09:00 and 21:00 and
+//! only while the desktop app is polling alerts. The week is marked done before the notification
+//! is queued, so a restart cannot repeat it. A week watched for less than a day is marked done
+//! silently, and switching the setting on marks the current week.
 
 use std::sync::Arc;
 use std::time::Duration;

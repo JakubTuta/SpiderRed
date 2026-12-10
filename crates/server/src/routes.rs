@@ -182,7 +182,7 @@ async fn update_settings(
             "SpiderRed can keep history for 7, 30, 90 or 365 days.",
         ));
     }
-    // The home name server needs the background helper (ADR-027). Switching it either way changes
+    // The home name server needs the background helper. Switching it either way changes
     // what the website and device rules do and opens or closes a firewall rule, so it needs an
     // administrator. Without the helper there is nothing to switch off.
     if request.dns_sensor.is_some() && state.service.is_some() {
