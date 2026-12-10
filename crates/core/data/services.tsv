@@ -304,3 +304,184 @@ ip-lookup	other		Address check	Programs ask these sites which public address you
 speed-tests	other		Internet speed tests	Sites and apps that measure how fast your internet is.
 cookie-banners	other		Cookie questions	Many websites use these to ask whether they may keep cookies.
 captcha	other		Checks that you are a person	Websites use these to tell people from programs, for example with a puzzle.
+apple-music	streaming	Apple	Apple Music	Streams music and radio from Apple.
+apple-tv-plus	streaming	Apple	Apple TV+	Streams series and films from Apple.
+youtube-music	streaming	Google	YouTube Music	Streams music from YouTube.
+amazon-music	streaming	Amazon	Amazon Music	Streams music and podcasts from Amazon.
+kick	streaming	Kick	Kick	A site for watching live streams, mostly of games.
+rumble	streaming	Rumble	Rumble	A site for watching and sharing videos.
+bandcamp	streaming	Bandcamp	Bandcamp	A site where artists sell and stream their music.
+lastfm	streaming	Last.fm	Last.fm	Keeps a list of the music you play and suggests more.
+shazam	streaming	Apple	Shazam	Finds out which song is playing.
+espn	streaming	Disney	ESPN	Sport news, scores and live games.
+viaplay	streaming	Viaplay	Viaplay	Streams series, films and sport.
+canal-plus	streaming	Canal+	Canal+	Streams TV channels, series and films.
+stremio	streaming	Stremio	Stremio	A program that gathers films and series from many places in one app.
+emby	streaming	Emby	Emby	Shares your own films and music with the devices at home.
+filmweb	streaming	Filmweb	Filmweb	A Polish site about films and series, with ratings.
+mastodon	social	Mastodon	Mastodon	A social network made of many servers that talk to each other.
+flickr	social	SmugMug	Flickr	A site for storing and sharing photos.
+tinder	social	Match Group	Tinder	A dating app.
+bumble	social	Bumble	Bumble	A dating and friends app.
+weibo	social	Sina	Weibo	A social network for short posts, popular in China.
+substack	social	Substack	Substack	A site where writers publish newsletters and articles.
+fandom	social	Fandom	Fandom	Fan wikis about games, films and series.
+wykop	social	Wykop	Wykop	A Polish site for sharing links and talking about them.
+kakao	chat	Kakao	KakaoTalk	Chat and calls, popular in South Korea.
+line-chat	chat	LINE	LINE	Chat and calls, popular in Japan and nearby countries.
+matrix-element	chat	Element	Matrix and Element	Chat that many servers share, so no single company runs it.
+threema	chat	Threema	Threema	Private chat and calls.
+google-docs	office	Google	Google Docs, Sheets and Slides	Documents, tables and slides that you edit in a browser.
+google-calendar	office	Google	Google Calendar	Your calendar and the events in it.
+onenote	office	Microsoft	OneNote	Notes that are kept online and shared between your devices.
+monday	office	monday.com	monday.com	A site where teams plan and follow their work.
+clickup	office	ClickUp	ClickUp	A site where teams plan and follow their work.
+airtable	office	Airtable	Airtable	Tables and lists that teams share online.
+linear	office	Linear	Linear	A site where software teams follow their tasks.
+basecamp	office	37signals	Basecamp	A site where teams talk and follow their projects.
+todoist	office	Doist	Todoist	A list of things to do that is kept online.
+pcloud	cloudStorage	pCloud	pCloud	Keeps your files online so you can reach them from any device.
+docusign	office	DocuSign	DocuSign	Signing documents online.
+calendly	office	Calendly	Calendly	Lets other people book a time with you.
+typeform	office	Typeform	Typeform	Online forms and surveys.
+surveymonkey	office	SurveyMonkey	SurveyMonkey	Online surveys.
+gotomeeting	chat	GoTo	GoTo Meeting	Video meetings and webinars.
+loom	chat	Atlassian	Loom	Records your screen and shares the video with a link.
+klarna	shopping	Klarna	Klarna	Lets you pay for things in shops later or in parts.
+przelewy24	shopping	PayPro	Przelewy24	A Polish way to pay in online shops from your bank.
+activision	games	Microsoft	Activision and Call of Duty	Games like Call of Duty, and the accounts that go with them.
+bethesda	games	Microsoft	Bethesda	Games like Skyrim and Fallout, and the accounts that go with them.
+garena	games	Sea	Garena	Online games, mostly in Asia, and their accounts.
+nexon	games	Nexon	Nexon	Online games and their accounts.
+square-enix	games	Square Enix	Square Enix	Games like Final Fantasy, and the accounts that go with them.
+capcom	games	Capcom	Capcom	Games like Resident Evil and Monster Hunter.
+sega	games	SEGA	SEGA	Games like Sonic, and the accounts that go with them.
+warframe	games	Digital Extremes	Warframe	An online game.
+path-of-exile	games	Grinding Gear Games	Path of Exile	An online game.
+faceit	games	FACEIT	FACEIT	Matches and rankings for players of online games.
+overwolf	games	Overwolf	Overwolf	Add-ons and tools for online games.
+curseforge	games	Overwolf	CurseForge	Mods and add-ons for games.
+modrinth	games	Modrinth	Modrinth	Mods for Minecraft.
+nexus-mods	games	Nexus Mods	Nexus Mods	Mods for many games.
+humble-bundle	games	Ziff Davis	Humble Bundle	Sells games and books, and gives part of the money to charity.
+runescape	games	Jagex	RuneScape	An online game.
+chess-com	games	Chess.com	Chess.com	Play and learn chess online.
+lichess	games	Lichess	Lichess	Play chess online, free of charge.
+sony	devices	Sony	Sony	TVs, cameras, headphones and the PlayStation. Their devices ask this site for updates and settings.
+panasonic	devices	Panasonic	Panasonic	TVs, cameras and home devices.
+vizio	devices	Vizio	Vizio	TVs. They ask this site for updates and settings.
+tcl	devices	TCL	TCL	TVs and phones. They ask this site for updates and settings.
+hisense	devices	Hisense	Hisense	TVs and home devices. They ask this site for updates and settings.
+dyson	devices	Dyson	Dyson	Vacuums, fans and air cleaners that connect to an app.
+irobot	devices	iRobot	iRobot	Robot vacuums that connect to an app.
+roborock	devices	Roborock	Roborock	Robot vacuums that connect to an app.
+ecovacs	devices	Ecovacs	Ecovacs	Robot vacuums that connect to an app.
+tesla	devices	Tesla	Tesla	Cars and home batteries that connect to the internet.
+ecobee	devices	Ecobee	Ecobee	Smart thermostats.
+tado	devices	tado	tado	Smart thermostats and radiator heads.
+netatmo	devices	Netatmo	Netatmo	Smart thermostats, weather stations and cameras.
+nanoleaf	devices	Nanoleaf	Nanoleaf	Smart lights.
+lifx	devices	LIFX	LIFX	Smart light bulbs.
+yeelight	devices	Xiaomi	Yeelight	Smart light bulbs.
+aqara	devices	Aqara	Aqara	Smart home sensors and switches.
+meross	devices	Meross	Meross	Smart plugs and switches.
+govee	devices	Govee	Govee	Smart lights and sensors.
+withings	devices	Withings	Withings	Smart scales and watches.
+synology	devices	Synology	Synology	Home file servers (NAS). They ask this site to be reachable from outside.
+qnap	devices	QNAP	QNAP	Home file servers (NAS). They ask this site to be reachable from outside.
+western-digital	devices	Western Digital	Western Digital	Disks and home file servers. They ask this site for updates and to be reachable from outside.
+seagate	devices	Seagate	Seagate	Disks and file servers.
+razer	devices	Razer	Razer	Gaming keyboards, mice and laptops, and the program that sets them up.
+steelseries	devices	SteelSeries	SteelSeries	Gaming headsets, keyboards and mice.
+elgato	devices	Corsair	Elgato	Cameras, lights and gear for people who stream.
+msi	devices	MSI	MSI	Computers and parts for computers.
+gigabyte	devices	Gigabyte	Gigabyte	Computers and parts for computers.
+realtek	devices	Realtek	Realtek	Makes the chips for sound and network cards in many PCs.
+qualcomm	devices	Qualcomm	Qualcomm	Makes the chips in many phones and some PCs.
+mikrotik	devices	MikroTik	MikroTik	Routers and network gear.
+zyxel	devices	Zyxel	Zyxel	Routers and network gear.
+linksys	devices	Linksys	Linksys	Routers and network gear.
+eero	devices	Amazon	eero	Wi-Fi systems for the home.
+xerox	devices	Xerox	Xerox	Printers and scanners.
+wacom	devices	Wacom	Wacom	Drawing tablets.
+gopro	devices	GoPro	GoPro	Action cameras.
+dji	devices	DJI	DJI	Drones and cameras.
+ikea	shopping	IKEA	IKEA	Furniture and home things, and the shop's website.
+decathlon	shopping	Decathlon	Decathlon	Sports gear.
+lidl	shopping	Lidl	Lidl	A supermarket chain and its website.
+biedronka	shopping	Jeronimo Martins	Biedronka	A Polish supermarket chain and its website.
+media-expert	shopping	Media Expert	Media Expert	A Polish shop for electronics.
+euro-rtv-agd	shopping	RTV Euro AGD	RTV Euro AGD	A Polish shop for electronics and home appliances.
+empik	shopping	Empik	Empik	A Polish shop for books, music and games.
+rossmann	shopping	Rossmann	Rossmann	A drugstore chain and its website.
+costco	shopping	Costco	Costco	A warehouse shop and its website.
+target	shopping	Target	Target	A shop chain in the United States and its website.
+best-buy	shopping	Best Buy	Best Buy	A shop for electronics in the United States.
+vinted	shopping	Vinted	Vinted	A site where people sell and buy used clothes.
+pyszne	shopping	Just Eat Takeaway	Pyszne.pl and Just Eat	Orders food from restaurants.
+glovo	shopping	Glovo	Glovo	Orders food and shopping to your door.
+wolt	shopping	DoorDash	Wolt	Orders food and shopping to your door.
+uber-eats	shopping	Uber	Uber Eats	Orders food from restaurants.
+doordash	shopping	DoorDash	DoorDash	Orders food from restaurants.
+skyscanner	other	Skyscanner	Skyscanner	Compares prices of flights and hotels.
+ryanair	other	Ryanair	Ryanair	An airline and its website.
+wizz-air	other	Wizz Air	Wizz Air	An airline and its website.
+expedia	other	Expedia	Expedia	Books flights and hotels.
+tripadvisor	other	Tripadvisor	Tripadvisor	Reviews of hotels, restaurants and places to visit.
+trivago	other	Expedia	Trivago	Compares prices of hotels.
+yelp	other	Yelp	Yelp	Reviews of shops and restaurants.
+cnn	other	Warner Bros. Discovery	CNN	News.
+guardian	other	Guardian	The Guardian	News from the United Kingdom.
+new-york-times	other	New York Times	The New York Times	News from the United States.
+reuters	other	Thomson Reuters	Reuters	News.
+gazeta-pl	other	Agora	Gazeta.pl	Polish news.
+accuweather	other	AccuWeather	AccuWeather	Weather forecasts.
+openstreetmap	other	OpenStreetMap	OpenStreetMap	A free map that people make together.
+waze	other	Google	Waze	Maps and directions for drivers.
+ecosia	search	Ecosia	Ecosia	A search site.
+startpage	search	Startpage	Startpage	A search site.
+baidu	search	Baidu	Baidu	A search site, popular in China.
+naver	search	Naver	Naver	A search site, popular in South Korea.
+seznam	search	Seznam	Seznam	A search site and news from Czechia.
+khan-academy	other	Khan Academy	Khan Academy	Free lessons online.
+coursera	other	Coursera	Coursera	Online courses.
+udemy	other	Udemy	Udemy	Online courses.
+quizlet	other	Quizlet	Quizlet	Flash cards and study tools.
+myfitnesspal	other	MyFitnessPal	MyFitnessPal	Keeps a diary of what you eat and how you move.
+supabase	developer	Supabase	Supabase	A service that keeps the data of apps and websites.
+mongodb	developer	MongoDB	MongoDB	A service that keeps the data of apps and websites.
+hashicorp	developer	IBM	HashiCorp	Tools that developers use to set up servers.
+red-hat	developer	IBM	Red Hat	Linux and tools that developers use.
+homebrew	developer	Homebrew	Homebrew	Installs programs for developers.
+chocolatey	developer	Chocolatey	Chocolatey	Installs and updates Windows programs from a command line.
+scoop	developer	Scoop	Scoop	Installs Windows programs from a command line.
+kotlin	developer	JetBrains	Kotlin	A language for writing Android and other programs.
+flutter-dart	developer	Google	Flutter and Dart	Tools for writing apps for phones and PCs.
+tauri	developer	Tauri	Tauri	A tool for writing desktop apps.
+eclipse	developer	Eclipse Foundation	Eclipse	A tool for writing Java programs.
+blender	developer	Blender	Blender	Makes 3D pictures and films.
+audacity	other	Muse Group	Audacity	Records and edits sound.
+handbrake	other	HandBrake	HandBrake	Converts videos to other formats.
+winrar	other	RARLAB	WinRAR	Packs and unpacks files.
+winscp	developer	WinSCP	WinSCP	Copies files to and from other computers.
+wireshark	developer	Wireshark	Wireshark	Looks at network traffic in detail. People use it to find network problems.
+keepass	security	KeePass	KeePass	Keeps your passwords in a file on your PC.
+dashlane	security	Dashlane	Dashlane	Keeps your passwords online and fills them in for you.
+hotspot-shield	security	Aura	Hotspot Shield	A VPN that sends your traffic through another place.
+private-internet-access	security	Kape	Private Internet Access	A VPN that sends your traffic through another place.
+cyberghost	security	Kape	CyberGhost	A VPN that sends your traffic through another place.
+windscribe	security	Windscribe	Windscribe	A VPN that sends your traffic through another place.
+tor	security	Tor Project	Tor	Hides where your traffic comes from by sending it through many computers.
+intercom	other	Intercom	Intercom	The chat box that some websites show for questions to the shop.
+zendesk	other	Zendesk	Zendesk	The help desk that some websites use for questions to the shop.
+hubspot	other	HubSpot	HubSpot	Forms and emails that many companies use on their websites.
+mailchimp	other	Intuit	Mailchimp	Sends the emails and newsletters of many companies.
+twilio-sendgrid	other	Twilio	Twilio and SendGrid	Sends text messages, calls and emails for apps and websites.
+auth0-okta	other	Okta	Auth0 and Okta	Handles the sign-in of many apps and websites.
+cloudinary	cdn	Cloudinary	Cloudinary	Stores and delivers the pictures of many websites.
+unsplash	other	Unsplash	Unsplash	Free photos that many websites show.
+disqus	other	Disqus	Disqus	The comments under articles on many websites.
+wix	other	Wix	Wix	Makes and hosts websites for small businesses and people.
+squarespace	other	Squarespace	Squarespace	Makes and hosts websites for small businesses and people.
+godaddy	other	GoDaddy	GoDaddy	Sells website names and hosting.
+namecheap	other	Namecheap	Namecheap	Sells website names and hosting.
