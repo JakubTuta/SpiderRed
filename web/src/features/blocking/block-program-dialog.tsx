@@ -1,27 +1,16 @@
-import { useState, type SyntheticEvent } from 'react'
+import { useId } from 'react'
 
 import { ApiError, PROBLEM } from '@/api/client'
 import type { RulePreview } from '@/api/generated/RulePreview'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
+import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { formatBytes, plural } from '@/lib/format'
 
-import { ReadOnlyNote } from './read-only-note'
+import { RuleDialog, RuleFormFooter, RuleFormMessages, WatchFirstSwitch } from './rule-form'
 import { RuleDone } from './rule-done'
-import { DEFAULT_DRAFT, draftToTiming, type TimingDraft } from './timing-draft'
 import { TimingFields } from './timing-fields'
-import { useBlocking, useCreateRule, useProgramPreview } from './use-blocking'
+import { useProgramPreview } from './use-blocking'
+import { useRuleForm } from './use-rule-form'
 
 /** What a program did last week, in a sentence. */
 export function previewSentence(preview: RulePreview): string {
@@ -36,25 +25,10 @@ export function previewSentence(preview: RulePreview): string {
  * rule uses, `title` the name people see.
  */
 export function BlockProgramDialog({ program, title }: { program: string; title: string }) {
-  const [open, setOpen] = useState(false)
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm" aria-label={`Block ${title}`}>
-          Block…
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        {/* Mounted again each time the dialog opens, so the form starts fresh. */}
-        <BlockForm
-          program={program}
-          title={title}
-          onClose={() => {
-            setOpen(false)
-          }}
-        />
-      </DialogContent>
-    </Dialog>
+    <RuleDialog label="Block…" ariaLabel={`Block ${title}`}>
+      {(close) => <BlockForm program={program} title={title} onClose={close} />}
+    </RuleDialog>
   )
 }
 
@@ -67,60 +41,33 @@ function BlockForm({
   title: string
   onClose: () => void
 }) {
-  const status = useBlocking()
+  const id = useId()
+  const form = useRuleForm()
   const preview = useProgramPreview(program, true)
-  const create = useCreateRule()
-  const [watchFirst, setWatchFirst] = useState(false)
-  const [draft, setDraft] = useState<TimingDraft>(DEFAULT_DRAFT)
-  const [mistake, setMistake] = useState<string | null>(null)
-  const [done, setDone] = useState<{
-    kind: 'blocked' | 'watching'
-    changeId: number | null
-  } | null>(null)
-
   const refused = preview.error instanceof ApiError && preview.error.type === PROBLEM.protected
-  const canChange = status.data?.canChange === true && status.data.state !== 'needsService'
 
-  const handleSubmit = (event: SyntheticEvent) => {
-    event.preventDefault()
-    const timing = draftToTiming(draft, new Date())
-    if (!timing.ok) {
-      setMistake(timing.message)
-      return
-    }
-    setMistake(null)
-    create.mutate(
-      {
-        subject: { kind: 'program', program },
-        action: 'block',
-        mode: watchFirst ? 'watchOnly' : 'enforce',
-        timing: timing.timing,
-      },
-      {
-        onSuccess: ({ changeId }) => {
-          setDone({ kind: watchFirst ? 'watching' : 'blocked', changeId })
-        },
-      },
-    )
-  }
-
-  if (done !== null) {
+  if (form.done !== null) {
     return (
       <RuleDone
         message={
-          done.kind === 'blocked'
+          form.done.kind === 'blocked'
             ? `${title} is blocked on this PC. You can change or remove the rule on the Blocking page.`
             : `SpiderRed now watches ${title}. Nothing is blocked yet. Switch the rule to blocking on the Blocking page when you are sure.`
         }
         undoneMessage={`The rule for ${title} is gone again.`}
-        changeId={done.changeId}
+        changeId={form.done.changeId}
         onClose={onClose}
       />
     )
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form
+      onSubmit={(event) => {
+        form.submit(event, { subject: { kind: 'program', program }, action: 'block' })
+      }}
+      className="space-y-4"
+    >
       <DialogHeader>
         <DialogTitle>Block {title}?</DialogTitle>
         <DialogDescription>
@@ -144,46 +91,30 @@ function BlockForm({
                 : 'Looking at the last week…'}
           </p>
 
-          <div className="flex items-start gap-3">
-            <Switch
-              id="block-watch-first"
-              checked={watchFirst}
-              onCheckedChange={setWatchFirst}
-              disabled={!canChange}
-            />
-            <div className="space-y-1">
-              <Label htmlFor="block-watch-first">Watch first</Label>
-              <p className="text-sm text-muted-foreground">
-                Add the rule without blocking anything. Switch it to blocking later, when you are
-                sure.
-              </p>
-            </div>
-          </div>
+          <WatchFirstSwitch
+            id={`${id}-watch`}
+            checked={form.watchFirst}
+            onChange={form.setWatchFirst}
+            disabled={!form.canChange}
+          >
+            Add the rule without blocking anything. Switch it to blocking later, when you are sure.
+          </WatchFirstSwitch>
 
-          <TimingFields value={draft} onChange={setDraft} disabled={!canChange} />
+          <TimingFields value={form.draft} onChange={form.setDraft} disabled={!form.canChange} />
         </>
       )}
 
-      {status.isSuccess && !canChange ? <ReadOnlyNote status={status.data} /> : null}
-      {mistake ? (
-        <p role="alert" className="text-sm text-destructive">
-          {mistake}
-        </p>
-      ) : null}
-      {create.isError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {create.error.message}
-        </p>
-      ) : null}
-
-      <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={!canChange || refused || create.isPending}>
-          {watchFirst ? 'Add the rule' : 'Block it'}
-        </Button>
-      </DialogFooter>
+      <RuleFormMessages
+        status={form.status.data}
+        canChange={form.canChange}
+        mistake={form.mistake}
+        saveError={form.create.isError ? form.create.error.message : null}
+      />
+      <RuleFormFooter
+        disabled={!form.canChange || refused || form.create.isPending}
+        submitLabel={form.watchFirst ? 'Add the rule' : 'Block it'}
+        onClose={onClose}
+      />
     </form>
   )
 }

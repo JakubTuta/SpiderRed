@@ -4,28 +4,18 @@ import { ApiError, PROBLEM } from '@/api/client'
 import type { RuleAction } from '@/api/generated/RuleAction'
 import type { RulePreview } from '@/api/generated/RulePreview'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
+import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { Switch } from '@/components/ui/switch'
 import { useLookupSensor } from '@/features/lookups/use-lookups'
 import { plural } from '@/lib/format'
 
-import { ReadOnlyNote } from './read-only-note'
 import { RuleDone } from './rule-done'
-import { DEFAULT_DRAFT, draftToTiming, type TimingDraft } from './timing-draft'
+import { RuleDialog, RuleFormFooter, RuleFormMessages, WatchFirstSwitch } from './rule-form'
 import { TimingFields } from './timing-fields'
-import { useBlocking, useCreateRule, useWebsitesPreview } from './use-blocking'
+import { useWebsitesPreview } from './use-blocking'
+import { useRuleForm } from './use-rule-form'
 
 /** The device a rule is for. */
 export interface DeviceChoice {
@@ -64,25 +54,10 @@ export function BlockWebsitesDialog({
   label?: string
   ariaLabel: string
 }) {
-  const [open, setOpen] = useState(false)
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm" aria-label={ariaLabel}>
-          {label}
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        {/* Mounted again each time the dialog opens, so the form starts fresh. */}
-        <WebsitesForm
-          names={names}
-          device={device}
-          onClose={() => {
-            setOpen(false)
-          }}
-        />
-      </DialogContent>
-    </Dialog>
+    <RuleDialog label={label} ariaLabel={ariaLabel}>
+      {(close) => <WebsitesForm names={names} device={device} onClose={close} />}
+    </RuleDialog>
   )
 }
 
@@ -96,73 +71,42 @@ function WebsitesForm({
   onClose: () => void
 }) {
   const id = useId()
-  const status = useBlocking()
+  const form = useRuleForm()
   const sensor = useLookupSensor()
-  const create = useCreateRule()
   const [text, setText] = useState(names.join(', '))
   // The last week is looked at when the names are set, not after every key.
   const [checked, setChecked] = useState(names)
   const [action, setAction] = useState<RuleAction>('block')
   const [forDevice, setForDevice] = useState(device !== null)
-  const [watchFirst, setWatchFirst] = useState(false)
-  const [draft, setDraft] = useState<TimingDraft>(DEFAULT_DRAFT)
-  const [mistake, setMistake] = useState<string | null>(null)
-  const [done, setDone] = useState<{
-    kind: 'blocked' | 'watching' | 'allowed'
-    changeId: number | null
-  } | null>(null)
 
   const deviceId = forDevice && device !== null ? device.id : null
   const preview = useWebsitesPreview(checked, deviceId, action === 'block' && checked.length > 0)
   const refused = preview.error instanceof ApiError && preview.error.type === PROBLEM.protected
-  const canChange = status.data?.canChange === true && status.data.state !== 'needsService'
   const nameServerOff = sensor.isSuccess && sensor.data.state === 'off'
   const who = deviceId === null || device === null ? 'everyone at home' : device.name
 
   const handleSubmit = (event: SyntheticEvent) => {
-    event.preventDefault()
     const typed = parseNames(text)
-    if (typed.length === 0) {
-      setMistake('Type at least one website name, like example.com.')
-      return
-    }
-    const timing = draftToTiming(draft, new Date())
-    if (!timing.ok) {
-      setMistake(timing.message)
-      return
-    }
-    setMistake(null)
-    const watching = action === 'block' && watchFirst
-    create.mutate(
-      {
-        subject: { kind: 'websites', names: typed, deviceId },
-        action,
-        mode: watching ? 'watchOnly' : 'enforce',
-        timing: timing.timing,
-      },
-      {
-        onSuccess: ({ changeId }) => {
-          setDone({
-            kind: action === 'allow' ? 'allowed' : watching ? 'watching' : 'blocked',
-            changeId,
-          })
-        },
-      },
+    form.submit(
+      event,
+      typed.length === 0
+        ? 'Type at least one website name, like example.com.'
+        : { subject: { kind: 'websites', names: typed, deviceId }, action },
     )
   }
 
-  if (done !== null) {
+  if (form.done !== null) {
     return (
       <RuleDone
         message={
-          done.kind === 'blocked'
+          form.done.kind === 'blocked'
             ? `These websites are blocked for ${who}. You can change or remove the rule on the Blocking page.`
-            : done.kind === 'allowed'
+            : form.done.kind === 'allowed'
               ? `These websites are always allowed for ${who}, even when a rule or a list would block them.`
               : `SpiderRed now watches these websites for ${who}. Nothing is blocked yet. Switch the rule to blocking on the Blocking page when you are sure.`
         }
         undoneMessage="The rule is gone again."
-        changeId={done.changeId}
+        changeId={form.done.changeId}
         onClose={onClose}
       />
     )
@@ -186,7 +130,7 @@ function WebsitesForm({
         <Input
           id={`${id}-names`}
           value={text}
-          disabled={!canChange}
+          disabled={!form.canChange}
           placeholder="example.com, ads.example.net"
           onChange={(event) => {
             setText(event.target.value)
@@ -201,7 +145,7 @@ function WebsitesForm({
         </p>
       </div>
 
-      <fieldset className="space-y-2" disabled={!canChange}>
+      <fieldset className="space-y-2" disabled={!form.canChange}>
         <legend className="text-sm font-medium">What should happen?</legend>
         <RadioGroup
           value={action}
@@ -226,7 +170,7 @@ function WebsitesForm({
       </fieldset>
 
       {device !== null ? (
-        <fieldset className="space-y-2" disabled={!canChange}>
+        <fieldset className="space-y-2" disabled={!form.canChange}>
           <legend className="text-sm font-medium">For whom?</legend>
           <RadioGroup
             value={forDevice ? 'device' : 'home'}
@@ -270,25 +214,19 @@ function WebsitesForm({
                   : 'Looking at the last week…'}
           </p>
 
-          <div className="flex items-start gap-3">
-            <Switch
-              id={`${id}-watch`}
-              checked={watchFirst}
-              onCheckedChange={setWatchFirst}
-              disabled={!canChange}
-            />
-            <div className="space-y-1">
-              <Label htmlFor={`${id}-watch`}>Watch first</Label>
-              <p className="text-sm text-muted-foreground">
-                Add the rule without blocking anything. SpiderRed counts what it would have blocked.
-                Switch it to blocking later, when you are sure.
-              </p>
-            </div>
-          </div>
+          <WatchFirstSwitch
+            id={`${id}-watch`}
+            checked={form.watchFirst}
+            onChange={form.setWatchFirst}
+            disabled={!form.canChange}
+          >
+            Add the rule without blocking anything. SpiderRed counts what it would have blocked.
+            Switch it to blocking later, when you are sure.
+          </WatchFirstSwitch>
         </>
       ) : null}
 
-      <TimingFields value={draft} onChange={setDraft} disabled={!canChange} />
+      <TimingFields value={form.draft} onChange={form.setDraft} disabled={!form.canChange} />
 
       {nameServerOff ? (
         <p role="note" className="text-sm text-muted-foreground">
@@ -302,26 +240,19 @@ function WebsitesForm({
         </p>
       )}
 
-      {status.isSuccess && !canChange ? <ReadOnlyNote status={status.data} /> : null}
-      {mistake ? (
-        <p role="alert" className="text-sm text-destructive">
-          {mistake}
-        </p>
-      ) : null}
-      {create.isError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {create.error.message}
-        </p>
-      ) : null}
-
-      <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={!canChange || refused || create.isPending}>
-          {action === 'allow' ? 'Allow them' : watchFirst ? 'Add the rule' : 'Block them'}
-        </Button>
-      </DialogFooter>
+      <RuleFormMessages
+        status={form.status.data}
+        canChange={form.canChange}
+        mistake={form.mistake}
+        saveError={form.create.isError ? form.create.error.message : null}
+      />
+      <RuleFormFooter
+        disabled={!form.canChange || refused || form.create.isPending}
+        submitLabel={
+          action === 'allow' ? 'Allow them' : form.watchFirst ? 'Add the rule' : 'Block them'
+        }
+        onClose={onClose}
+      />
     </form>
   )
 }
