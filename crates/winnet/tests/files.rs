@@ -222,7 +222,13 @@ fn accepts_an_install_folder_closed_like_the_installer_closes_it() {
     let program = put_a_program_in(&folder.0);
     close_like_the_installer(&folder.0);
 
-    check_install_is_locked(&program).unwrap();
+    if let Err(error) = check_install_is_locked(&program) {
+        panic!(
+            "{error:?}\nfolder: {}\nfile: {}",
+            sddl(&folder.0),
+            sddl(&program)
+        );
+    }
 }
 
 #[test]
