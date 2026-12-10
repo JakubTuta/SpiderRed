@@ -1,7 +1,9 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 
-import { LookupsPage } from '@/features/lookups/lookups-page'
-
+// The old address of the page that is now Protection.
 export const Route = createFileRoute('/lookups')({
-  component: LookupsPage,
+  beforeLoad: () => {
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- how the router redirects
+    throw redirect({ to: '/protection', replace: true })
+  },
 })

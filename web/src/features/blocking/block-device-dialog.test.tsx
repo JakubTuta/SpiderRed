@@ -134,7 +134,7 @@ describe('BlockDeviceDialog', () => {
     const { dialog } = await open()
 
     expect(await within(dialog).findByText(/The home name server is off/)).toBeVisible()
-    expect(within(dialog).getByText(/switch the name server on in Settings/)).toBeVisible()
+    expect(within(dialog).getByText(/switch the name server on in Protection/)).toBeVisible()
   })
 
   it('is read-only for an account that is not an administrator', async () => {

@@ -3,4 +3,4 @@
 /**
  * A page of the app that an insight can point to.
  */
-export type InsightPage = "devices" | "activity" | "history" | "settings" | "help";
+export type InsightPage = "devices" | "usagePast" | "help";

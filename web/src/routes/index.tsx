@@ -4,14 +4,14 @@ import { YourWeek } from '@/features/insights/your-week'
 import { NetworkOverview } from '@/features/network/network-overview'
 
 export const Route = createFileRoute('/')({
-  component: Overview,
+  component: Home,
 })
 
-function Overview() {
+function Home() {
   return (
     <div className="space-y-10">
-      <YourWeek />
       <NetworkOverview />
+      <YourWeek />
     </div>
   )
 }

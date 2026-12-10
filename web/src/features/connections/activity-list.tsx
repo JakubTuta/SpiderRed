@@ -26,7 +26,7 @@ export function ActivityList() {
   const blocking = useBlocking()
   const speedsKnown = traffic.isSuccess && traffic.data.available
   const speeds = new Map(traffic.data?.items.map((item) => [item.program, item]))
-  // The rules of programs, by the name the Activity page shows.
+  // The rules of programs, by the name this list shows.
   const ruleOf = new Map<string, Rule>()
   for (const rule of rules.data ?? []) {
     if (rule.subject.kind === 'program') ruleOf.set(rule.subject.program, rule)
@@ -35,9 +35,9 @@ export function ActivityList() {
   return (
     <section aria-labelledby="activity-heading" className="space-y-4">
       <div>
-        <h2 id="activity-heading" className="text-2xl font-semibold tracking-tight">
+        <h3 id="activity-heading" className="text-lg font-semibold">
           Programs using the network now
-        </h2>
+        </h3>
         <p className="text-sm text-muted-foreground">
           Only programs on this PC are shown. Some Windows programs are protected, so we cannot
           always tell their name.

@@ -46,7 +46,7 @@ export function DevicePresenceCard({ list }: { list: DevicePresenceList }) {
         </CardTitle>
         <p className="text-sm text-muted-foreground">
           This shows when each device was at home. Tell the people you live with that SpiderRed
-          keeps it, for as long as you choose in Settings.
+          keeps it, for as long as you choose at the bottom of this page.
         </p>
       </CardHeader>
       <CardContent className="space-y-4">

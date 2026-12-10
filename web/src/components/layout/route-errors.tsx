@@ -9,7 +9,7 @@ export function RouteError({ reset }: { reset: () => void }) {
       <ErrorState message="Something went wrong while showing this page." onRetry={reset} />
       <p className="text-center">
         <Link to="/" className="text-primary underline">
-          Go to the overview
+          Go to Home
         </Link>
       </p>
     </div>
@@ -22,7 +22,7 @@ export function NotFound() {
     <div className="space-y-2 py-8 text-center">
       <p className="text-lg font-medium">We could not find that page</p>
       <Link to="/" className="text-primary underline">
-        Go to the overview
+        Go to Home
       </Link>
     </div>
   )

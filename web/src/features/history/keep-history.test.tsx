@@ -1,0 +1,134 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http } from 'msw'
+import { describe, expect, it } from 'vitest'
+
+import { api, fake, problem } from '@/test/handlers'
+import { renderWithProviders } from '@/test/render'
+import { server } from '@/test/server'
+
+import { HistoryPage } from './history-page'
+
+/** The keep and delete choices sit at the bottom of the Past view of Usage. */
+function renderPast(): void {
+  renderWithProviders(<HistoryPage range="day" onRangeChange={() => undefined} />)
+}
+
+describe('Keep and delete history', () => {
+  it('keeps history for a month unless the person picks another time', async () => {
+    renderPast()
+
+    const group = await screen.findByRole('radiogroup', { name: 'Keep history for' })
+    expect(within(group).getByRole('radio', { name: '1 month' })).toBeChecked()
+    expect(within(group).getAllByRole('radio')).toHaveLength(4)
+  })
+
+  it('saves a new time to keep history', async () => {
+    const user = userEvent.setup()
+    renderPast()
+
+    await user.click(await screen.findByRole('radio', { name: '3 months' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: '3 months' })).toBeChecked()
+    })
+    expect(fake.settings.historyDays).toBe(90)
+    expect(fake.settings.discoveryEnabled).toBe(true)
+  })
+
+  it('asks before a shorter time deletes the older history, and saves it when the person agrees', async () => {
+    const user = userEvent.setup()
+    renderPast()
+
+    await user.click(await screen.findByRole('radio', { name: '1 week' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep only 1 week?' })
+    expect(fake.settings.historyDays).toBe(30)
+    // The dialog hides the page behind it from the accessibility tree.
+    expect(screen.getByRole('radio', { name: '1 month', hidden: true })).toBeChecked()
+    await user.click(within(dialog).getByRole('button', { name: 'Delete older history' }))
+
+    await waitFor(() => {
+      expect(fake.settings.historyDays).toBe(7)
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the history when the person changes their mind about a shorter time', async () => {
+    const user = userEvent.setup()
+    renderPast()
+
+    await user.click(await screen.findByRole('radio', { name: '1 week' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Keep only 1 week?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(fake.settings.historyDays).toBe(30)
+    expect(screen.getByRole('radio', { name: '1 month' })).toBeChecked()
+  })
+
+  it('explains when the time to keep history could not be saved', async () => {
+    server.use(
+      http.patch(api('/api/v1/settings'), () =>
+        problem(422, 'SpiderRed can keep history for 7, 30, 90 or 365 days.'),
+      ),
+    )
+    const user = userEvent.setup()
+    renderPast()
+
+    await user.click(await screen.findByRole('radio', { name: '1 year' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'SpiderRed can keep history for 7, 30, 90 or 365 days.',
+    )
+    expect(screen.getByRole('radio', { name: '1 month' })).toBeChecked()
+  })
+
+  it('asks before it deletes the history, and deletes it when the person says yes', async () => {
+    const user = userEvent.setup()
+    renderPast()
+
+    await user.click(await screen.findByRole('button', { name: 'Delete history…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete all history?' })
+    expect(fake.history.deletions).toBe(0)
+    await user.click(within(dialog).getByRole('button', { name: 'Delete all history' }))
+
+    expect(await screen.findByText('History deleted.')).toBeInTheDocument()
+    expect(fake.history.deletions).toBe(1)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('does not delete the history when the person changes their mind', async () => {
+    const user = userEvent.setup()
+    renderPast()
+
+    await user.click(await screen.findByRole('button', { name: 'Delete history…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete all history?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Keep history' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(fake.history.deletions).toBe(0)
+  })
+
+  it('says when the history could not be deleted', async () => {
+    server.use(
+      http.delete(api('/api/v1/history'), () =>
+        problem(500, 'SpiderRed hit a problem. Try again.'),
+      ),
+    )
+    const user = userEvent.setup()
+    renderPast()
+
+    await user.click(await screen.findByRole('button', { name: 'Delete history…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete all history?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Delete all history' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'SpiderRed hit a problem. Try again.',
+    )
+    expect(screen.queryByText('History deleted.')).not.toBeInTheDocument()
+  })
+})

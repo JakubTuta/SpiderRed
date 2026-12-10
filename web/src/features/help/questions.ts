@@ -43,7 +43,7 @@ export const QUESTIONS: readonly Question[] = [
     question: 'What does "Search my network" do?',
     answer: [
       'It asks each address on your home network whether a device is there. A device that is awake answers with its hardware address. A search takes a minute or two and repeats every 5 minutes. Then it asks the devices it found what they are called.',
-      'The messages are tiny and stay inside your home. It is on when you first install SpiderRed, and you can turn it off in Settings. If it is off, SpiderRed lists only devices this PC has talked to lately.',
+      'The messages are tiny and stay inside your home. It is on when you first install SpiderRed, and you can turn it off on the Devices page. If it is off, SpiderRed lists only devices this PC has talked to lately.',
     ],
   },
   {
@@ -72,7 +72,7 @@ export const QUESTIONS: readonly Question[] = [
     id: 'whole-home',
     question: 'What is "Whole home internet use"?',
     answer: [
-      'Your router counts all the data that goes in and out of your home. If it shares that count, SpiderRed shows how fast the whole household uses the internet, not just this PC. It only asks your own router, and only while "Search my network" is on. Many routers do not share this. Then the Overview says so, and that is normal.',
+      'Your router counts all the data that goes in and out of your home. If it shares that count, SpiderRed shows how fast the whole household uses the internet, not just this PC. It only asks your own router, and only while "Search my network" is on. Many routers do not share this. Then Home says so, and that is normal.',
     ],
   },
   {
@@ -87,7 +87,7 @@ export const QUESTIONS: readonly Question[] = [
     id: 'history',
     question: 'How long does SpiderRed keep history? How do I delete it?',
     answer: [
-      'One month, unless you choose one week, three months or one year under "Keep history for" in Settings. Choosing a shorter time deletes the older history right away. "Delete history" in Settings removes all of it. Your devices and their names stay.',
+      'One month, unless you choose one week, three months or one year under "Keep history for" on the Past view of the Usage page. Choosing a shorter time deletes the older history right away. "Delete history" on the same page removes all of it. Your devices and their names stay.',
       'For each minute, hour and day it saves how much was downloaded and uploaded, the names of the programs and websites that used it, and how long each device was online. It never saves what was sent or received.',
     ],
   },
@@ -95,7 +95,7 @@ export const QUESTIONS: readonly Question[] = [
     id: 'name-server',
     question: 'What is the home name server?',
     answer: [
-      'An advanced choice in Settings, off until you set it up. Before a device opens a website, it asks a "name server" where that website lives. Normally that is your router. When you set up the home name server, your devices ask this PC instead. SpiderRed passes each question on to the name server this PC already uses and sends the answer back unchanged. It counts how often each device asked for each name. It never sees what a device does on the website.',
+      'An advanced choice on the Protection page, off until you set it up. Before a device opens a website, it asks a "name server" where that website lives. Normally that is your router. When you set up the home name server, your devices ask this PC instead. SpiderRed passes each question on to the name server this PC already uses and sends the answer back unchanged. It counts how often each device asked for each name. It never sees what a device does on the website.',
       'You need the installed SpiderRed with its background helper, a home network that Windows calls "private", and either a router that lets you change the name server it hands out, or a few minutes to set it by hand on each device you want to see. This PC has to stay on. If it sleeps, devices use their backup name server, which should be your router.',
       'Some phones and browsers send their questions straight to a company and skip this PC. The page shows which devices asked and which did not.',
     ],
@@ -104,7 +104,7 @@ export const QUESTIONS: readonly Question[] = [
     id: 'undo-name-server',
     question: 'How do I undo the home name server?',
     answer: [
-      'Turn it off in Settings. SpiderRed closes the way in on this PC and removes the two Windows firewall rules it added. Then change your router back, so it hands out its own name server again. Until you do, your devices use their backup name server, so they keep working. Uninstalling SpiderRed removes the firewall rules too.',
+      'Turn it off on the Protection page. SpiderRed closes the way in on this PC and removes the two Windows firewall rules it added. Then change your router back, so it hands out its own name server again. Until you do, your devices use their backup name server, so they keep working. Uninstalling SpiderRed removes the firewall rules too.',
     ],
   },
   {

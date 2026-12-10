@@ -56,8 +56,8 @@ function DeviceForm({ device, onClose }: { device: Device; onClose: () => void }
       <RuleDone
         message={
           form.done.kind === 'blocked'
-            ? `${device.name} cannot open websites through this PC now. You can change or remove the rule on the Blocking page.`
-            : `SpiderRed now watches ${device.name}. Nothing is blocked yet. Switch the rule to blocking on the Blocking page when you are sure.`
+            ? `${device.name} cannot open websites through this PC now. You can change or remove the rule on the Protection page.`
+            : `SpiderRed now watches ${device.name}. Nothing is blocked yet. Switch the rule to blocking on the Protection page when you are sure.`
         }
         undoneMessage="The rule is gone again."
         changeId={form.done.changeId}
@@ -92,8 +92,8 @@ function DeviceForm({ device, onClose }: { device: Device; onClose: () => void }
       {notAsking ? (
         <p role="note" className="text-sm font-medium">
           {device.name} does not ask this PC for names right now, so this block does nothing yet.
-          Set the device to use this PC for names first. The steps are in Settings, under Home name
-          server. <GlossaryTip term="device-name-server" />
+          Set the device to use this PC for names first. The steps are on the Protection page, under
+          Home name server. <GlossaryTip term="device-name-server" />
         </p>
       ) : null}
 
@@ -112,7 +112,7 @@ function DeviceForm({ device, onClose }: { device: Device; onClose: () => void }
       {nameServerOff ? (
         <p role="note" className="text-sm text-muted-foreground">
           The home name server is off. A block only works for devices that ask this PC for names, so
-          it does nothing until you switch the name server on in Settings.
+          it does nothing until you switch the name server on in Protection.
         </p>
       ) : (
         <p role="note" className="text-sm text-muted-foreground">

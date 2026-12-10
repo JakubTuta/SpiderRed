@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 
@@ -13,11 +14,23 @@ describe('NetworkOverview', () => {
     renderWithProviders(<NetworkOverview />)
 
     expect(await screen.findByText('Connected by cable')).toBeInTheDocument()
-    expect(screen.getByText('Realtek Gaming 2.5GbE Family Controller')).toBeInTheDocument()
-    expect(screen.getByText('192.168.18.110')).toBeInTheDocument()
-    expect(screen.getByText('192.168.18.1')).toBeInTheDocument()
-    expect(screen.getByText('192.168.18.1, 1.1.1.1')).toBeInTheDocument()
-    expect(screen.getByText('2 devices online, 3 known')).toBeInTheDocument()
+    expect(screen.getByText('2 devices online, 3 known.')).toBeInTheDocument()
+  })
+
+  it('keeps addresses in details that the person opens, and leaves out the adapter and range', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<NetworkOverview />)
+
+    const details = (await screen.findByText('Network details')).closest('details')
+    expect(details).not.toHaveAttribute('open')
+    await user.click(screen.getByText('Network details'))
+
+    expect(details).toHaveAttribute('open')
+    expect(screen.getByText('192.168.18.110')).toBeVisible()
+    expect(screen.getByText('192.168.18.1')).toBeVisible()
+    expect(screen.getByText('192.168.18.1, 1.1.1.1')).toBeVisible()
+    expect(screen.queryByText('Realtek Gaming 2.5GbE Family Controller')).not.toBeInTheDocument()
+    expect(screen.queryByText('Network range')).not.toBeInTheDocument()
   })
 
   it('asks the person to turn on searching before showing home internet use', async () => {
@@ -25,7 +38,7 @@ describe('NetworkOverview', () => {
     renderWithProviders(<NetworkOverview />)
 
     expect(await screen.findByText('Whole home internet use')).toBeInTheDocument()
-    expect(await screen.findByText(/in Settings to see this/)).toBeInTheDocument()
+    expect(await screen.findByText(/on the Devices page to see this/)).toBeInTheDocument()
   })
 
   it('shows how fast the whole home uses the internet', async () => {
@@ -67,11 +80,6 @@ describe('NetworkOverview', () => {
         'Your router does not share this. That is common, and nothing is wrong.',
       ),
     ).toBeInTheDocument()
-  })
-
-  it('always reminds the user to use it on their own network', async () => {
-    renderWithProviders(<NetworkOverview />)
-    expect(await screen.findByText('Use SpiderRed on your own network only')).toBeInTheDocument()
   })
 
   it('explains jargon through labelled help buttons', async () => {

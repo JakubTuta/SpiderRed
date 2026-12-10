@@ -5,7 +5,7 @@ import { InsightList } from './insight-list'
 import { useInsights } from './use-insights'
 import { WeekCard } from './week-card'
 
-/** The report card at the top of the Overview: the last seven days, and what is worth a look. */
+/** The report card on Home: the last seven days, and what is worth a look. */
 export function YourWeek() {
   const insights = useInsights()
 

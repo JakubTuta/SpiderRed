@@ -1,6 +1,5 @@
 import { useState } from 'react'
 
-import type { Settings } from '@/api/generated/Settings'
 import { HelpTip } from '@/components/layout/help-tip'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -17,20 +16,18 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { RETENTION_CHOICES, retentionLabel } from '@/features/history/ranges'
-import { useDeleteHistory } from '@/features/history/use-history'
+import { useUpdateSettings } from '@/features/settings/use-settings'
 
-import { useUpdateSettings } from './use-settings'
+import { RETENTION_CHOICES, retentionLabel } from './ranges'
+import { useDeleteHistory } from './use-history'
 
 /** How long SpiderRed remembers how much data was used and when devices were online. */
-export function KeepHistorySetting({ settings }: { settings: Settings }) {
+export function KeepHistorySetting({ historyDays }: { historyDays: number }) {
   const update = useUpdateSettings()
   // A shorter time deletes history, so it waits here until the person agrees.
   const [asking, setAsking] = useState<number | null>(null)
   // While a change is being saved, show the new choice right away.
-  const days = update.isPending
-    ? (update.variables.historyDays ?? settings.historyDays)
-    : settings.historyDays
+  const days = update.isPending ? (update.variables.historyDays ?? historyDays) : historyDays
 
   return (
     <Card>
@@ -44,8 +41,7 @@ export function KeepHistorySetting({ settings }: { settings: Settings }) {
           </HelpTip>
         </CardTitle>
         <p className="text-sm text-muted-foreground">
-          The History page shows what happened in the past. Older history is deleted for good. A
-          shorter time deletes the older history right away.
+          Older history is deleted for good. A shorter time deletes the older history right away.
         </p>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -53,7 +49,7 @@ export function KeepHistorySetting({ settings }: { settings: Settings }) {
           value={String(days)}
           onValueChange={(value) => {
             const chosen = Number(value)
-            if (chosen < settings.historyDays) setAsking(chosen)
+            if (chosen < historyDays) setAsking(chosen)
             else update.mutate({ historyDays: chosen })
           }}
           disabled={update.isPending}
@@ -83,7 +79,7 @@ export function KeepHistorySetting({ settings }: { settings: Settings }) {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Keep only {retentionLabel(asking ?? settings.historyDays)}?</DialogTitle>
+            <DialogTitle>Keep only {retentionLabel(asking ?? historyDays)}?</DialogTitle>
             <DialogDescription>
               History older than that is deleted now, for good. You cannot undo it.
             </DialogDescription>

@@ -152,7 +152,7 @@ function Before() {
       </div>
       <p>
         Please tell the people you live with. SpiderRed will count which website names their devices
-        ask for. It keeps only the counts, for as long as you choose in Settings.
+        ask for. It keeps only the counts, for as long as you choose under Usage and Past.
       </p>
       <div>
         <p className="font-medium">You will need</p>

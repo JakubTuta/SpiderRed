@@ -35,7 +35,7 @@ const searchTip: Insight = {
   tone: 'tip',
   title: 'See every device at home',
   body: 'Turn on Search my network and SpiderRed asks your network who is there.',
-  action: { label: 'Open Settings', page: 'settings' },
+  action: { label: 'Open Devices', page: 'devices' },
 }
 
 const newDevices: Insight = {
@@ -174,7 +174,7 @@ describe('YourWeek', () => {
     const user = userEvent.setup()
     await renderApp('/')
 
-    await user.click(await screen.findByRole('link', { name: 'Open Settings' }))
+    await user.click(await screen.findByRole('link', { name: 'Open Devices' }))
 
     expect(await screen.findByRole('switch', { name: 'Search my network' })).toBeInTheDocument()
   })
@@ -188,11 +188,11 @@ describe('YourWeek', () => {
     expect(screen.queryByText('Your week fills in while SpiderRed runs.')).not.toBeInTheDocument()
   })
 
-  it('comes first on the Overview, before the network', async () => {
+  it('comes after how the network is doing on Home', async () => {
     await renderApp('/')
 
     const week = await screen.findByRole('heading', { name: 'Your week' })
     const network = await screen.findByRole('heading', { name: 'Your network' })
-    expect(week.compareDocumentPosition(network) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(network.compareDocumentPosition(week) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

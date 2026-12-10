@@ -8,7 +8,7 @@ import { server } from '@/test/server'
 import { renderApp } from '@/test/render'
 
 /**
- * The History page loads the chart library the first time it opens. In a full test run, with
+ * The Past view loads the chart library the first time it opens. In a full test run, with
  * every test file competing for the CPU, that can take longer than the default second, and the
  * tests that open it longer than the default five seconds.
  */
@@ -16,27 +16,31 @@ const SLOW_CHUNK = { timeout: 20_000 }
 
 describe('the app', () => {
   it(
-    'opens on the overview and moves between pages with the menu',
+    'opens on Home and moves between pages with the menu',
     async () => {
       const user = userEvent.setup()
       await renderApp('/')
 
       expect(await screen.findByRole('heading', { name: 'Your network' })).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
+      expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
 
       await user.click(screen.getByRole('link', { name: 'Devices' }))
       expect(await screen.findByRole('heading', { name: 'Devices' })).toBeInTheDocument()
 
-      await user.click(screen.getByRole('link', { name: 'Activity' }))
+      await user.click(screen.getByRole('link', { name: 'Usage' }))
       expect(
         await screen.findByRole('heading', { name: 'Programs using the network now' }),
       ).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Usage' })).toHaveAttribute('aria-current', 'page')
+      expect(screen.getByRole('link', { name: 'Now' })).toHaveAttribute('aria-current', 'page')
 
-      await user.click(screen.getByRole('link', { name: 'History' }))
-      expect(
-        await screen.findByRole('heading', { name: 'History' }, SLOW_CHUNK),
-      ).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: 'History' })).toHaveAttribute('aria-current', 'page')
+      await user.click(screen.getByRole('link', { name: 'Past' }))
+      expect(await screen.findByRole('radio', { name: 'Day' }, SLOW_CHUNK)).toBeChecked()
+      expect(screen.getByRole('link', { name: 'Past' })).toHaveAttribute('aria-current', 'page')
+      expect(screen.getByRole('link', { name: 'Usage' })).toHaveAttribute('aria-current', 'page')
+
+      await user.click(screen.getByRole('link', { name: 'Protection' }))
+      expect(await screen.findByRole('heading', { name: 'Protection' })).toBeInTheDocument()
 
       await user.click(screen.getByRole('link', { name: 'Settings' }))
       expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
@@ -48,55 +52,39 @@ describe('the app', () => {
     SLOW_CHUNK.timeout,
   )
 
-  it('shows the name lookups page in the menu only while the home name server is on', async () => {
-    const user = userEvent.setup()
-    await renderApp('/')
-    await screen.findByRole('heading', { name: 'Your network' })
-    expect(screen.queryByRole('link', { name: 'Lookups' })).not.toBeInTheDocument()
-
-    fake.settings = { ...fake.settings, dnsSensor: true }
-    fake.lookups.status = { ...fake.lookups.status, state: 'running', answering: true }
-    await user.click(screen.getByRole('link', { name: 'Settings' }))
-    // The settings are read again when the page opens.
-    await screen.findByRole('heading', { name: 'Settings' })
-    await user.click(await screen.findByRole('link', { name: 'Lookups' }))
-
-    expect(await screen.findByRole('heading', { name: 'Name lookups' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Lookups' })).toHaveAttribute('aria-current', 'page')
-  })
-
-  it('keeps the menu and leaves out Lookups when the settings cannot be read', async () => {
+  it('keeps the menu when the settings cannot be read', async () => {
     server.use(http.get(api('/api/v1/settings'), () => problem(500, 'Something went wrong.')))
     await renderApp('/')
 
     expect(await screen.findByRole('heading', { name: 'Your network' })).toBeInTheDocument()
-    for (const name of [
-      'Overview',
-      'Devices',
-      'Activity',
-      'History',
-      'Blocking',
-      'Settings',
-      'Help',
-    ]) {
+    for (const name of ['Home', 'Devices', 'Usage', 'Protection', 'Settings', 'Help']) {
       expect(screen.getByRole('link', { name })).toBeInTheDocument()
     }
-    expect(screen.queryByRole('link', { name: 'Lookups' })).not.toBeInTheDocument()
   })
 
-  it('opens the Blocking page from the menu', async () => {
-    const user = userEvent.setup()
-    await renderApp('/')
-    await screen.findByRole('heading', { name: 'Your network' })
+  it('sends the old addresses to the pages that took over', async () => {
+    await renderApp('/activity')
+    expect(
+      await screen.findByRole('heading', { name: 'Programs using the network now' }),
+    ).toBeInTheDocument()
+  })
 
-    await user.click(screen.getByRole('link', { name: 'Blocking' }))
+  it('sends /blocking and /lookups to Protection', async () => {
+    const { unmount } = await renderApp('/blocking')
+    expect(await screen.findByRole('heading', { name: 'Protection' })).toBeInTheDocument()
+    unmount()
 
-    expect(await screen.findByRole('heading', { name: 'Blocking' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Blocking' })).toHaveAttribute('aria-current', 'page')
+    await renderApp('/lookups')
+    expect(await screen.findByRole('heading', { name: 'Protection' })).toBeInTheDocument()
+  })
+
+  it('keeps the range when it sends /history to the Past view', async () => {
+    await renderApp('/history?range=week')
+    expect(await screen.findByRole('radio', { name: 'Week' }, SLOW_CHUNK)).toBeChecked()
   })
 
   it('shows a rule that was made somewhere else when the server announces it', async () => {
-    await renderApp('/blocking')
+    await renderApp('/protection')
     await screen.findByText('Blocking is on. Nothing is blocked right now.')
     await waitFor(() => {
       expect(eventStream.controllers).toHaveLength(1)
@@ -133,7 +121,7 @@ describe('the app', () => {
     'reads the range of the history from the address and writes it back',
     async () => {
       const user = userEvent.setup()
-      const { client } = await renderApp('/history?range=week')
+      const { client } = await renderApp('/usage/past?range=week')
       expect(await screen.findByRole('radio', { name: 'Week' }, SLOW_CHUNK)).toBeChecked()
 
       await user.click(screen.getByRole('radio', { name: 'Month' }))
@@ -147,7 +135,7 @@ describe('the app', () => {
   )
 
   it('shows a day of history when the address asks for a range that does not exist', async () => {
-    await renderApp('/history?range=decade')
+    await renderApp('/usage/past?range=decade')
     expect(await screen.findByRole('radio', { name: 'Day' }, SLOW_CHUNK)).toBeChecked()
   })
 

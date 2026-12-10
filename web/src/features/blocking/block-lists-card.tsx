@@ -63,7 +63,8 @@ export function BlockListsCard({ status }: { status: BlockingStatus }) {
       <CardContent className="space-y-3">
         {nameServerOff ? (
           <p role="note" className="text-sm text-muted-foreground">
-            The home name server is off, so a list does nothing yet. Switch it on in Settings.
+            The home name server is off, so a list does nothing yet. Switch it on above, under Home
+            name server.
           </p>
         ) : null}
         {generalProblems.map((problem) => (

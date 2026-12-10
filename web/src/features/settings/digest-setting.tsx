@@ -35,7 +35,7 @@ export function DigestSetting({ settings }: { settings: Settings }) {
         </div>
         <p className="text-sm text-muted-foreground">
           Once a week, Windows shows a short note about your network. The same summary is always at
-          the top of the Overview.{' '}
+          the top of Home.{' '}
           <HelpTip label="When does it come?">
             It comes on Monday, or on the first day after that when SpiderRed is running. It only
             comes between 9 in the morning and 9 in the evening, while SpiderRed is running in the

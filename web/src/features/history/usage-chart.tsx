@@ -44,7 +44,7 @@ const WHOLE_HOME: Scope = {
   title: 'Whole home',
   help: 'Your router counts every byte that goes to and from the internet, for every device. SpiderRed asks it for the count, only while Search my network is on. Not every router shares this.',
   unavailable:
-    'We could not measure this. Turn on Search my network in Settings. Not every router shares its counts, and nothing is wrong if yours does not.',
+    'We could not measure this. Turn on Search my network on the Devices page. Not every router shares its counts, and nothing is wrong if yours does not.',
   pick: (bucket) => ({
     received: bucket.homeReceivedBytes,
     sent: bucket.homeSentBytes,

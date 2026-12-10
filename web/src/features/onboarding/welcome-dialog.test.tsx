@@ -136,7 +136,7 @@ describe('the welcome', () => {
 
     const dialog = await findWelcome('Where to find things')
     expect(within(dialog).getByText('Step 4 of 4')).toBeInTheDocument()
-    for (const place of ['Overview', 'Devices', 'Activity', 'History', 'Settings', 'Help']) {
+    for (const place of ['Home', 'Devices', 'Usage', 'Protection', 'Settings', 'Help']) {
       expect(within(dialog).getByText(place)).toBeInTheDocument()
     }
     expect(within(dialog).queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()

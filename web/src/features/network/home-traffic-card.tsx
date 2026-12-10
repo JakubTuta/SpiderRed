@@ -37,7 +37,8 @@ function TrafficText({ network, searchOn }: { network: NetworkSummary; searchOn:
   if (!searchOn) {
     return (
       <p className="text-sm text-muted-foreground">
-        Turn on <span className="font-medium">Search my network</span> in Settings to see this.
+        Turn on <span className="font-medium">Search my network</span> on the Devices page to see
+        this.
       </p>
     )
   }

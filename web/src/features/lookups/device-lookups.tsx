@@ -61,8 +61,8 @@ function LookupDevices({
           <span id={titleId}>What devices looked up</span>
           <HelpTip label="What does SpiderRed keep?">
             SpiderRed keeps how often each device asked for each website name. It does not keep
-            when, and it never keeps what the device did on the website. Delete history in Settings
-            removes all of it.
+            when, and it never keeps what the device did on the website. Delete history, under Usage
+            and Past, removes all of it.
           </HelpTip>
         </CardTitle>
         <p className="text-sm text-muted-foreground">

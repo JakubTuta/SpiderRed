@@ -4,6 +4,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useSettings } from '@/features/settings/use-settings'
 
 import { DevicePresenceCard } from './device-presence'
+import { DeleteHistorySetting, KeepHistorySetting } from './keep-history'
 import { availableRanges, fitRange, parseRange, RANGES, retentionLabel } from './ranges'
 import { TopList } from './top-list'
 import { UsageSection } from './usage-chart'
@@ -24,16 +25,11 @@ export function HistoryPage({ range, onRangeChange }: HistoryPageProps) {
   const settings = useSettings()
 
   return (
-    <section aria-labelledby="history-heading" className="space-y-4">
-      <div>
-        <h2 id="history-heading" className="text-2xl font-semibold tracking-tight">
-          History
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          How much data your network used, and when your devices were around. SpiderRed keeps this
-          on this PC only.
-        </p>
-      </div>
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">
+        How much data your network used, and when your devices were around. SpiderRed keeps this on
+        this PC only.
+      </p>
 
       {settings.isPending ? <LoadingRows count={2} /> : null}
       {settings.isError ? (
@@ -46,7 +42,7 @@ export function HistoryPage({ range, onRangeChange }: HistoryPageProps) {
           onRangeChange={onRangeChange}
         />
       ) : null}
-    </section>
+    </div>
   )
 }
 
@@ -81,12 +77,14 @@ function HistoryBody({
         <p className="text-sm text-muted-foreground">
           SpiderRed keeps {retentionLabel(historyDays)} of history.
           {choices.length < RANGES.length
-            ? ' To look further back, choose a longer time in Settings.'
+            ? ' To look further back, choose a longer time below.'
             : ''}
         </p>
       </div>
 
       <HistoryContent range={shown} />
+      <KeepHistorySetting historyDays={historyDays} />
+      <DeleteHistorySetting />
     </div>
   )
 }

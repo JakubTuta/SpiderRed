@@ -355,7 +355,7 @@ fn change_news(report: &WeekReport) -> Option<Insight> {
             plain::compared(percent, " per hour", "the week before"),
             plain::bytes(before_bytes),
         ),
-        Some(("Open History", InsightPage::History)),
+        Some(("Open Usage", InsightPage::UsagePast)),
     ))
 }
 
@@ -382,7 +382,7 @@ fn one_program_news(report: &WeekReport) -> Option<Insight> {
             "{name} used {}, about {share}% of what this PC used this week.",
             plain::bytes(top_bytes)
         ),
-        Some(("Open History", InsightPage::History)),
+        Some(("Open Usage", InsightPage::UsagePast)),
     ))
 }
 
@@ -402,7 +402,7 @@ fn many_uploads_news(report: &WeekReport) -> Option<Insight> {
             "{} went out of this PC this week. Backups, photo sync and video calls do this. It is normal if you use them.",
             plain::bytes(sent)
         ),
-        Some(("Open History", InsightPage::History)),
+        Some(("Open Usage", InsightPage::UsagePast)),
     ))
 }
 
@@ -418,7 +418,7 @@ fn updates_news(updates_bytes: u64) -> Option<Insight> {
             "Windows and your programs downloaded {} of updates this week. Updates fix problems, so this is usually good.",
             plain::bytes(updates_bytes)
         ),
-        Some(("Open History", InsightPage::History)),
+        Some(("Open Usage", InsightPage::UsagePast)),
     ))
 }
 
@@ -490,7 +490,7 @@ fn search_off_tip(discovery_enabled: bool) -> Option<Insight> {
         InsightTone::Tip,
         "See every device at home".to_owned(),
         "Turn on Search my network and SpiderRed asks your network who is there. The questions stay inside your home.".to_owned(),
-        Some(("Open Settings", InsightPage::Settings)),
+        Some(("Open Devices", InsightPage::Devices)),
     ))
 }
 
@@ -1101,7 +1101,7 @@ mod tests {
         assert_eq!(tip.kind, InsightKind::SearchOff);
         assert_eq!(
             tip.action.as_ref().map(|a| a.page),
-            Some(InsightPage::Settings)
+            Some(InsightPage::Devices)
         );
     }
 

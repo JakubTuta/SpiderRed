@@ -100,10 +100,10 @@ function WebsitesForm({
       <RuleDone
         message={
           form.done.kind === 'blocked'
-            ? `These websites are blocked for ${who}. You can change or remove the rule on the Blocking page.`
+            ? `These websites are blocked for ${who}. You can change or remove the rule on the Protection page.`
             : form.done.kind === 'allowed'
               ? `These websites are always allowed for ${who}, even when a rule or a list would block them.`
-              : `SpiderRed now watches these websites for ${who}. Nothing is blocked yet. Switch the rule to blocking on the Blocking page when you are sure.`
+              : `SpiderRed now watches these websites for ${who}. Nothing is blocked yet. Switch the rule to blocking on the Protection page when you are sure.`
         }
         undoneMessage="The rule is gone again."
         changeId={form.done.changeId}
@@ -231,7 +231,7 @@ function WebsitesForm({
       {nameServerOff ? (
         <p role="note" className="text-sm text-muted-foreground">
           The home name server is off. A rule about websites only works for devices that ask this PC
-          for names, so it does nothing until you switch the name server on in Settings.
+          for names, so it does nothing until you switch the name server on in Protection.
         </p>
       ) : (
         <p role="note" className="text-sm text-muted-foreground">

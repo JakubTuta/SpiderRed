@@ -117,7 +117,7 @@ export function ruleIsBlocking(
   return status?.state !== 'paused' && blocksNow(rule)
 }
 
-/** The sentence of the Blocking page when blocking is on: everything that is stopped now. */
+/** The sentence of the Protection page when blocking is on: everything that is stopped now. */
 export function blockingOnSentence(
   status: Pick<BlockingStatus, 'blockedPrograms' | 'blockedDevices' | 'nameRulesWaiting'>,
   rules: Rule[],
@@ -145,7 +145,7 @@ export function blockingOnSentence(
 }
 
 const NAME_RULES_WAIT =
-  'Your device, website and block list rules wait for the home name server, which is off. Switch it on in Settings, under Home name server.'
+  'Your device, website and block list rules wait for the home name server, which is off. Switch it on under Home name server.'
 
 /** The websites of a rule, and for whom: "ads.example.com, for every device at home". */
 export function websitesText(rule: Rule, deviceName: string | null): string {

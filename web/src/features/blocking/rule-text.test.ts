@@ -280,7 +280,7 @@ describe('blockingOnSentence', () => {
     )
 
     expect(sentence).toBe(
-      'Blocking is on. 1 program blocked right now. Your device, website and block list rules wait for the home name server, which is off. Switch it on in Settings, under Home name server.',
+      'Blocking is on. 1 program blocked right now. Your device, website and block list rules wait for the home name server, which is off. Switch it on under Home name server.',
     )
   })
 

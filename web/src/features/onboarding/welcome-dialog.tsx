@@ -157,7 +157,10 @@ function Choices() {
 
   return (
     <>
-      <p>You can change these any time in Settings.</p>
+      <p>
+        You can change these any time. Search my network is on the Devices page. The others are in
+        Settings.
+      </p>
       <Choice
         id="welcome-search"
         label="Search my network"
@@ -231,11 +234,14 @@ function Choice({
 }
 
 const PLACES: { name: string; what: string }[] = [
-  { name: 'Overview', what: 'your week, and how this PC is connected.' },
+  { name: 'Home', what: 'your week, and how this PC is connected.' },
   { name: 'Devices', what: 'everything on your network. You can give devices names.' },
-  { name: 'Activity', what: 'which programs use the internet right now.' },
-  { name: 'History', what: 'how much data was used, over time.' },
-  { name: 'Settings', what: 'your choices, and how long history is kept.' },
+  {
+    name: 'Usage',
+    what: 'which programs use the internet now, and how much data was used before.',
+  },
+  { name: 'Protection', what: 'ways to stop a program, a device or a website. You can undo them.' },
+  { name: 'Settings', what: 'alerts, updates and your router.' },
   { name: 'Help', what: 'the words you see, explained. You can see this tour again there.' },
 ]
 

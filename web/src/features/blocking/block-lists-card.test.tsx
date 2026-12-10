@@ -1,13 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http } from 'msw'
 import { describe, expect, it } from 'vitest'
 
 import type { BlockList } from '@/api/generated/BlockList'
 import type { BlockListRefresh } from '@/api/generated/BlockListRefresh'
-import { fake } from '@/test/handlers'
+import { ProtectionPage } from '@/features/protection/protection-page'
+import { api, fake, problem } from '@/test/handlers'
 import { renderWithProviders } from '@/test/render'
-
-import { BlockingPage } from './blocking-page'
+import { server } from '@/test/server'
 
 const STEVENBLACK = 'Ads and trackers (StevenBlack)'
 const HAGEZI = 'Ads and trackers, light (HaGeZi)'
@@ -30,7 +31,7 @@ async function theLists() {
 
 describe('BlockListsCard', () => {
   it('lists every list, switched off, with its license and who makes it', async () => {
-    renderWithProviders(<BlockingPage />)
+    renderWithProviders(<ProtectionPage />)
 
     const lists = await theLists()
     expect(lists.getAllByRole('heading', { level: 3 })).toHaveLength(3)
@@ -48,18 +49,18 @@ describe('BlockListsCard', () => {
   })
 
   it('says the name server must be on', async () => {
-    renderWithProviders(<BlockingPage />)
+    renderWithProviders(<ProtectionPage />)
 
     expect(
       await screen.findByText(
-        /The home name server is off, so a list does nothing yet\. Switch it on in Settings\./,
+        /The home name server is off, so a list does nothing yet\. Switch it on above, under Home name server\./,
       ),
     ).toBeInTheDocument()
   })
 
   it('switches a list on and says it waits for its first copy', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<BlockingPage />)
+    renderWithProviders(<ProtectionPage />)
 
     await user.click(await screen.findByRole('switch', { name: `${STEVENBLACK} is on` }))
 
@@ -72,7 +73,7 @@ describe('BlockListsCard', () => {
 
   it('leaves the first download to the service when a list is switched on', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<BlockingPage />)
+    renderWithProviders(<ProtectionPage />)
 
     await user.click(await screen.findByRole('switch', { name: `${HAGEZI} is on` }))
 
@@ -83,7 +84,7 @@ describe('BlockListsCard', () => {
   it('watches a list first and starts blocking later', async () => {
     const user = userEvent.setup()
     change('stevenblack', { enabled: true, state: 'ready', updatedAt: daysAgo(1), nameCount: 3 })
-    renderWithProviders(<BlockingPage />)
+    renderWithProviders(<ProtectionPage />)
 
     expect(await screen.findByText('Blocking now')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: `Only watch ${STEVENBLACK}` }))
@@ -102,7 +103,7 @@ describe('BlockListsCard', () => {
       nameCount: 80_000,
       blockedLookups: 1234,
     })
-    renderWithProviders(<BlockingPage />)
+    renderWithProviders(<ProtectionPage />)
 
     const lists = await theLists()
     expect(await lists.findByText('80,000 websites. Updated 3 days ago.')).toBeInTheDocument()
@@ -118,7 +119,7 @@ describe('BlockListsCard', () => {
       nameCount: 2,
       wouldBlockLookups: 1,
     })
-    renderWithProviders(<BlockingPage />)
+    renderWithProviders(<ProtectionPage />)
 
     expect(await screen.findByText('It would have blocked 1 lookup so far.')).toBeInTheDocument()
   })
@@ -130,7 +131,7 @@ describe('BlockListsCard', () => {
       updatedAt: daysAgo(40),
       nameCount: 5,
     })
-    renderWithProviders(<BlockingPage />)
+    renderWithProviders(<ProtectionPage />)
 
     expect(
       await screen.findByText(/This copy is from 40 days ago\. It is still used\./),
@@ -140,7 +141,7 @@ describe('BlockListsCard', () => {
   it('downloads every list that is on again when Update now is pressed', async () => {
     const user = userEvent.setup()
     change('stevenblack', { enabled: true, state: 'ready', updatedAt: daysAgo(1), nameCount: 3 })
-    renderWithProviders(<BlockingPage />)
+    renderWithProviders(<ProtectionPage />)
 
     const button = await screen.findByRole('button', { name: 'Update now' })
     await waitFor(() => {
@@ -153,7 +154,7 @@ describe('BlockListsCard', () => {
   })
 
   it('has nothing to update while every list is off', async () => {
-    renderWithProviders(<BlockingPage />)
+    renderWithProviders(<ProtectionPage />)
 
     expect(await screen.findByRole('button', { name: 'Update now' })).toBeDisabled()
   })
@@ -161,7 +162,7 @@ describe('BlockListsCard', () => {
   it('says it is updating while the service downloads, and stops when it is done', async () => {
     change('stevenblack', { enabled: true })
     fake.listRefresh = idle({ working: true })
-    renderWithProviders(<BlockingPage />)
+    renderWithProviders(<ProtectionPage />)
     expect(await screen.findByRole('button', { name: 'Updating…' })).toBeDisabled()
 
     fake.listRefresh = idle({ lastLookedAt: new Date().toISOString() })
@@ -185,7 +186,7 @@ describe('BlockListsCard', () => {
         { id: null, message: 'Something else did not work for every list.' },
       ],
     })
-    renderWithProviders(<BlockingPage />)
+    renderWithProviders(<ProtectionPage />)
 
     expect(
       await screen.findByText(/We could not download the list\. Your internet may be down/),
@@ -196,19 +197,23 @@ describe('BlockListsCard', () => {
 
   it('lets an account that is not an administrator look but not change', async () => {
     fake.blocking = { ...fake.blocking, canChange: false }
-    renderWithProviders(<BlockingPage />)
+    renderWithProviders(<ProtectionPage />)
 
     expect(await screen.findByRole('switch', { name: `${STEVENBLACK} is on` })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Update now' })).toBeDisabled()
   })
 
   it('shows the error when a list cannot be switched on', async () => {
-    const user = userEvent.setup()
-    renderWithProviders(<BlockingPage />)
-    const toggle = await screen.findByRole('switch', { name: `${STEVENBLACK} is on` })
     // The service says no, for example because the sender turned out not to be an administrator.
-    fake.blocking = { ...fake.blocking, canChange: false }
-    await user.click(toggle)
+    server.use(
+      http.patch(api('/api/v1/block-lists/:id'), () =>
+        problem(403, 'Only a Windows administrator can change what SpiderRed blocks.'),
+      ),
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<ProtectionPage />)
+
+    await user.click(await screen.findByRole('switch', { name: `${STEVENBLACK} is on` }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/administrator/)
   })

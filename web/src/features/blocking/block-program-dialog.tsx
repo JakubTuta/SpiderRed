@@ -51,8 +51,8 @@ function BlockForm({
       <RuleDone
         message={
           form.done.kind === 'blocked'
-            ? `${title} is blocked on this PC. You can change or remove the rule on the Blocking page.`
-            : `SpiderRed now watches ${title}. Nothing is blocked yet. Switch the rule to blocking on the Blocking page when you are sure.`
+            ? `${title} is blocked on this PC. You can change or remove the rule on the Protection page.`
+            : `SpiderRed now watches ${title}. Nothing is blocked yet. Switch the rule to blocking on the Protection page when you are sure.`
         }
         undoneMessage={`The rule for ${title} is gone again.`}
         changeId={form.done.changeId}

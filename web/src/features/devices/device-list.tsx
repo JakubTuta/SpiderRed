@@ -15,6 +15,7 @@ import { kindIcons, kindLabels } from './device-kind'
 import { linkSentence } from './link-text'
 import { MergeDeviceDialog } from './merge-device-dialog'
 import { RenameDeviceDialog } from './rename-device-dialog'
+import { SearchCard } from './search-card'
 import { useDevices } from './use-devices'
 
 /** Everything SpiderRed has seen on the network. */
@@ -35,10 +36,11 @@ export function DeviceList() {
           Devices
         </h2>
         <p className="text-sm text-muted-foreground">
-          Phones, TVs, computers and other things connected to your network. Unless Search my
-          network is on, a device shows up only after this PC has talked to it.
+          Phones, TVs, computers and other things connected to your network.
         </p>
       </div>
+
+      <SearchCard />
 
       {devices.isPending ? <LoadingRows /> : null}
       {devices.isError ? (

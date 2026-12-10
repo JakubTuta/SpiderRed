@@ -1,4 +1,4 @@
-import { Info, WifiOff } from 'lucide-react'
+import { WifiOff } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import type { NetworkSummary } from '@/api/generated/NetworkSummary'
@@ -11,7 +11,7 @@ import { plural } from '@/lib/format'
 import { HomeTrafficCard } from './home-traffic-card'
 import { useNetwork } from './use-network'
 
-/** "Your network" at a glance. */
+/** How this PC is connected, how fast the whole home uses the internet, and the details. */
 export function NetworkOverview() {
   const network = useNetwork()
 
@@ -26,15 +26,6 @@ export function NetworkOverview() {
         <ErrorState message={network.error.message} onRetry={() => void network.refetch()} />
       ) : null}
       {network.isSuccess ? <NetworkDetails network={network.data} /> : null}
-
-      <Alert>
-        <Info />
-        <AlertTitle>Use SpiderRed on your own network only</AlertTitle>
-        <AlertDescription>
-          SpiderRed is meant for networks you own or look after, like your home. If other people
-          live with you, let them know it is running.
-        </AlertDescription>
-      </Alert>
     </section>
   )
 }
@@ -54,50 +45,40 @@ function NetworkDetails({ network }: { network: NetworkSummary }) {
 
   return (
     <div className="space-y-4">
-      <NetworkCard network={network} />
+      <Card>
+        <CardHeader>
+          <CardTitle>{connectionTitle(network)}</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            {plural(network.onlineDeviceCount, 'device')} online, {network.deviceCount} known.
+          </p>
+        </CardHeader>
+        <CardContent>
+          <details>
+            <summary className="w-fit cursor-pointer rounded-sm text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+              Network details
+            </summary>
+            <dl className="mt-3 grid gap-x-6 gap-y-4 sm:grid-cols-2">
+              <Fact
+                label="This PC's address"
+                help={<GlossaryTip term="ip-address" />}
+                value={network.localIp}
+              />
+              <Fact
+                label="Your router's address"
+                help={<GlossaryTip term="router" />}
+                value={network.gatewayIp}
+              />
+              <Fact
+                label="Name servers"
+                help={<GlossaryTip term="name-server" />}
+                value={network.dnsServers.length > 0 ? network.dnsServers.join(', ') : null}
+              />
+            </dl>
+          </details>
+        </CardContent>
+      </Card>
       <HomeTrafficCard network={network} />
     </div>
-  )
-}
-
-function NetworkCard({ network }: { network: NetworkSummary }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{connectionTitle(network)}</CardTitle>
-        {network.adapterDescription ? (
-          <p className="text-sm text-muted-foreground">{network.adapterDescription}</p>
-        ) : null}
-      </CardHeader>
-      <CardContent>
-        <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-          <Fact
-            label="This PC's address"
-            help={<GlossaryTip term="ip-address" />}
-            value={network.localIp}
-          />
-          <Fact
-            label="Your router's address"
-            help={<GlossaryTip term="router" />}
-            value={network.gatewayIp}
-          />
-          <Fact
-            label="Name servers"
-            help={<GlossaryTip term="name-server" />}
-            value={network.dnsServers.length > 0 ? network.dnsServers.join(', ') : null}
-          />
-          <Fact
-            label="Network range"
-            help={<GlossaryTip term="network-range" />}
-            value={network.subnet}
-          />
-          <Fact
-            label="Devices"
-            value={`${plural(network.onlineDeviceCount, 'device')} online, ${network.deviceCount} known`}
-          />
-        </dl>
-      </CardContent>
-    </Card>
   )
 }
 

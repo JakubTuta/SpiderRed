@@ -20,6 +20,6 @@ describe('a page that crashes', () => {
       await screen.findByText('Something went wrong while showing this page.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Go to the overview' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Go to Home' })).toBeInTheDocument()
   })
 })

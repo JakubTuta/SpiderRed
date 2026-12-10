@@ -10,14 +10,10 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
-import { useDevices } from '@/features/devices/use-devices'
-import { useLookupSensor } from '@/features/lookups/use-lookups'
-import { timeAgo } from '@/lib/format'
-
-import { doesNotAskThisPc } from './block-device-dialog'
-import { BlockListsCard } from './block-lists-card'
-import { BlockWebsitesDialog } from './block-websites-dialog'
-import { ReadOnlyNote } from './read-only-note'
+import { doesNotAskThisPc } from '@/features/blocking/block-device-dialog'
+import { BlockListsCard } from '@/features/blocking/block-lists-card'
+import { BlockWebsitesDialog } from '@/features/blocking/block-websites-dialog'
+import { ReadOnlyNote } from '@/features/blocking/read-only-note'
 import {
   blockingOnSentence,
   hitsText,
@@ -26,8 +22,8 @@ import {
   ruleTitle,
   timingText,
   websitesText,
-} from './rule-text'
-import { useBlockLists } from './use-block-lists'
+} from '@/features/blocking/rule-text'
+import { useBlockLists } from '@/features/blocking/use-block-lists'
 import {
   useBlocking,
   useChanges,
@@ -36,20 +32,28 @@ import {
   useRules,
   useUndoChange,
   useUpdateRule,
-} from './use-blocking'
+} from '@/features/blocking/use-blocking'
+import { useDevices } from '@/features/devices/use-devices'
+import { LookupsSection } from '@/features/lookups/lookups-section'
+import { NameServerCard } from '@/features/lookups/name-server-card'
+import { useLookupSensor } from '@/features/lookups/use-lookups'
+import { timeAgo } from '@/lib/format'
 
-/** Everything about stopping programs, devices and websites: how it is going, the rules, the
- * block lists and what changed (ADR-030, ADR-032, ADR-033, ADR-034). */
-export function BlockingPage() {
+/**
+ * Everything about stopping programs, devices and websites: how it is going, the home name
+ * server that website rules and lists need, the rules, the block lists, which devices ask this PC
+ * for names and what changed (ADR-030, ADR-032, ADR-033, ADR-034).
+ */
+export function ProtectionPage() {
   const status = useBlocking()
   const rules = useRules()
   const lists = useBlockLists()
 
   return (
-    <section aria-labelledby="blocking-heading" className="space-y-4">
+    <section aria-labelledby="protection-heading" className="space-y-4">
       <div>
-        <h2 id="blocking-heading" className="text-2xl font-semibold tracking-tight">
-          Blocking
+        <h2 id="protection-heading" className="text-2xl font-semibold tracking-tight">
+          Protection
         </h2>
         <p className="text-sm text-muted-foreground">
           Stop a program on this PC from using the network, stop a device at home from using the
@@ -62,6 +66,7 @@ export function BlockingPage() {
         {(current) => (
           <>
             <StatusCard status={current} rules={rules.data ?? []} lists={lists.data ?? []} />
+            <NameServerCard />
             <Query result={rules}>
               {(all) => (
                 <>
@@ -69,7 +74,7 @@ export function BlockingPage() {
                     title="Programs"
                     rules={all.filter((rule) => rule.subject.kind === 'program')}
                     status={current}
-                    empty="No program is blocked. To block one, press Block… next to it on the Activity page."
+                    empty="No program is blocked. To block one, press Block… next to it on the Usage page."
                   />
                   <RulesCard
                     title="Devices"
@@ -90,6 +95,7 @@ export function BlockingPage() {
               )}
             </Query>
             <BlockListsCard status={current} />
+            <LookupsSection />
             <ChangesCard status={current} />
           </>
         )}

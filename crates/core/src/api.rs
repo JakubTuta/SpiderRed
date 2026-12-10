@@ -964,12 +964,8 @@ pub enum InsightTone {
 pub enum InsightPage {
     /// The Devices page.
     Devices,
-    /// The Activity page.
-    Activity,
-    /// The History page.
-    History,
-    /// The Settings page.
-    Settings,
+    /// The Past view of the Usage page.
+    UsagePast,
     /// The Help page.
     Help,
 }

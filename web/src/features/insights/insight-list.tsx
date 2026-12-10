@@ -11,9 +11,7 @@ import { Card, CardContent } from '@/components/ui/card'
 /** Where each page an insight can point to lives. A new page in Rust fails the build here. */
 const PAGE_PATHS = {
   devices: '/devices',
-  activity: '/activity',
-  history: '/history',
-  settings: '/settings',
+  usagePast: '/usage/past',
   help: '/help',
 } as const satisfies Record<InsightPage, string>
 

@@ -308,7 +308,7 @@ describe('HistoryPage', () => {
     expect(screen.queryByRole('radio', { name: 'Month' })).not.toBeInTheDocument()
     expect(screen.queryByRole('radio', { name: 'Year' })).not.toBeInTheDocument()
     expect(screen.getByText(/keeps 1 week of history/)).toBeInTheDocument()
-    expect(screen.getByText(/choose a longer time in Settings/)).toBeInTheDocument()
+    expect(screen.getByText(/choose a longer time below/)).toBeInTheDocument()
     expect(fake.history.requestedRanges.every((range) => range === 'week')).toBe(true)
   })
 

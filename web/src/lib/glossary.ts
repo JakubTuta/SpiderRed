@@ -206,7 +206,7 @@ const ENTRIES = {
     question: 'What is the home name server?',
     short:
       'It makes this PC the place where devices at home ask for website names. SpiderRed passes each question on and counts who asked.',
-    more: 'It never changes an answer. It is off until you set it up in Settings.',
+    more: 'It never changes an answer. It is off until you set it up on the Protection page.',
     aliases: ['dns sensor', 'name lookups of other devices', 'dns forwarder', 'dns relay'],
   },
   'device-name-server': {
