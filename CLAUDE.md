@@ -153,7 +153,7 @@ The rules for user text:
 - Work directly on `main` (ADR-016). Commit only when `bun run check` is green. One logical change per commit.
 - User-visible change → add a line to `CHANGELOG.md` (Keep a Changelog format, under `Unreleased`).
 - Finishing a roadmap item → tick its checkbox in `docs/ROADMAP.md`.
-- Changing a decision → new ADR in `docs/DECISIONS.md`; never rewrite an accepted ADR except to mark it superseded.
+- Changing a decision → new ADR in `docs/DECISIONS.md`. Do not rewrite an accepted ADR except to mark it superseded or to add a short amendment under it. Keep each ADR short: what is decided and why, in technical terms (ADR-036).
 - **Definition of done:** code, tests, `bun run check` green, docs/CHANGELOG updated, no `TODO` without a roadmap link, copy follows section 9.
 
 ## 11. Instructions for Claude
