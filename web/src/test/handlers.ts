@@ -15,6 +15,7 @@ import type { DnsSensorStatus } from '@/api/generated/DnsSensorStatus'
 import type { HistoryRange } from '@/api/generated/HistoryRange'
 import type { HistoryResolution } from '@/api/generated/HistoryResolution'
 import type { InsightReport } from '@/api/generated/InsightReport'
+import type { LiveSpeed } from '@/api/generated/LiveSpeed'
 import type { MergeDeviceRequest } from '@/api/generated/MergeDeviceRequest'
 import type { NamedLookupList } from '@/api/generated/NamedLookupList'
 import type { NamedUsageList } from '@/api/generated/NamedUsageList'
@@ -386,6 +387,10 @@ export function initialBlockLists(): BlockList[] {
   ]
 }
 
+function noLiveSpeed(): LiveSpeed {
+  return { intervalMs: 2000, points: [] }
+}
+
 /** Mutable state behind the fake API, so a rename shows up in the next list request. */
 export const fake = {
   network: connectedNetwork,
@@ -408,6 +413,8 @@ export const fake = {
   router: initialRouter(),
   /** Every body sent to `POST /api/v1/router/connect`, oldest first. */
   routerRequests: [] as ConnectRouterRequest[],
+  /** The points of the live speed chart. Empty: nothing was measured yet. */
+  live: noLiveSpeed(),
 }
 
 /** The fake server-sent event stream: lets a test push events and see what the app sent. */
@@ -417,9 +424,9 @@ export const eventStream = {
   authorizations: [] as (string | null)[],
 }
 
-/** Sends an event to every open stream, as the server would. */
-export function emitEvent(name: string): void {
-  const bytes = new TextEncoder().encode(`event: ${name}\ndata: {}\n\n`)
+/** Sends an event to every open stream, as the server would. `data` is for `live.changed`. */
+export function emitEvent(name: string, data = '{}'): void {
+  const bytes = new TextEncoder().encode(`event: ${name}\ndata: ${data}\n\n`)
   for (const controller of eventStream.controllers) controller.enqueue(bytes)
 }
 
@@ -451,6 +458,7 @@ export function resetFake(): void {
   fake.listRefreshRequests = []
   fake.router = initialRouter()
   fake.routerRequests = []
+  fake.live = noLiveSpeed()
   endEventStreams()
   eventStream.authorizations = []
 }
@@ -535,6 +543,7 @@ export const handlers = [
   ),
   http.get(api('/api/v1/alerts'), () => HttpResponse.json({ items: [] })),
   http.get(api('/api/v1/network'), () => HttpResponse.json(fake.network)),
+  http.get(api('/api/v1/live'), () => HttpResponse.json(fake.live)),
   http.post(api('/api/v1/network/home'), () => {
     fake.network = { ...fake.network, otherNetwork: false }
     return HttpResponse.json(fake.network)

@@ -97,6 +97,42 @@ pub struct HomeTraffic {
     pub measured_at: Timestamp,
 }
 
+/// How fast data moves, in bytes per second.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Speed {
+    /// Bytes per second coming in.
+    pub download_bytes_per_sec: u64,
+    /// Bytes per second going out.
+    pub upload_bytes_per_sec: u64,
+}
+
+/// One point of the live speed chart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LivePoint {
+    /// When the speed was measured.
+    pub at: Timestamp,
+    /// What this PC moves, read from its network adapter.
+    pub this_pc: Speed,
+    /// What the whole home moves, when the router shares it (the latest reading).
+    pub whole_home: Option<Speed>,
+}
+
+/// Answer of `GET /api/v1/live`: the last minutes of speed. The newest point also arrives with
+/// every `live.changed` event.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LiveSpeed {
+    /// How far apart the points are, in milliseconds.
+    pub interval_ms: u32,
+    /// The points, oldest first.
+    pub points: Vec<LivePoint>,
+}
+
 /// Answer of `GET /api/v1/network`: the network this PC is on right now.
 #[allow(
     clippy::struct_excessive_bools,

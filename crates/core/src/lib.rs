@@ -26,6 +26,7 @@ pub mod https_fetch;
 pub mod insights;
 pub mod lan;
 pub mod live;
+pub mod live_rates;
 pub mod model;
 pub mod net_source;
 pub mod network;

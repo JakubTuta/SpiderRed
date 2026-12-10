@@ -138,6 +138,18 @@ Not yet seen: the administrator check from the app's real window (WebView2) rath
 
 Dropped from the first plan: per-device counters from the router (the Halny interface has none for a device). Blocking at the router moved to the parking lot.
 
+### M9: See it live
+
+Chosen after the review of 2026-12-09. Order is by value to the person at the PC. Every slice has its own tests and ADR where a rule moves.
+
+- [x] Live speed of this PC and the whole home, every 2 seconds, last 10 minutes, on Home (ADR-040)
+- [ ] Connection quality: delay, jitter and lost packets to the router and to the name server this PC uses (ADR-041)
+- [ ] Speed test from the app, on a click (ADR-042)
+- [ ] Live feed of what is happening, metadata only, in memory (ADR-043)
+- [ ] Device page: every name and address of one device, and a **Search now** button
+- [ ] Ad blocker as one switch, with counts per day and "Why is this blocked?"
+- [ ] A larger directory of services, and website names grouped by site
+
 ### Parking lot
 
 Split a merged device again (undo for **Same device as…**) · Suggest merges automatically · Group website names by site for sites that are not in the directory (needs the public suffix list) · Name the services that run inside `svchost` · Check that a program named like a Windows program runs from the Windows folder before trusting its name · A "this week so far" card (today is left out of Your week) · Pause monitoring · Per-device data use (needs the router or packet capture) · Packet capture (pktmon / Npcap) for SNI, DHCP fingerprints and ARP-spoof detection · Linux/macOS · MCP server · OTLP export · ARP interception (never in the main build). From M7: rules by directory service ("block all games") · Blocked counts for programs from WFP net events · Who changed what, for a PC that several people run · Redo after an undo · Change the timing of a rule that exists · Custom list addresses and lists of your own (needs its own ADR) · A canary that tells devices to stop using encrypted name servers · **Block…** from the Past view of Usage. From M8: more router connectors, each with its own fixture and the rules of ADR-035 (FRITZ!Box TR-064 · MikroTik REST · OpenWrt ubus · TP-Link · Orange Funbox · Netgear · ASUS) · A connector that offers `https` and pins the certificate it saw · Block a device at the router (survives a crash of SpiderRed, so it needs its own ADR about ground rule 2, "fail open").
@@ -193,5 +205,6 @@ Split a merged device again (undo for **Same device as…**) · Suggest merges a
 | M5 | Recursive vs forwarding DNS, TTL, DHCP option 6, IPv6 RA | Run the sensor and watch a phone |
 | M7 | Firewall APIs (WFP), DNS filtering | Watch a rule first, pause it, undo it |
 | M8 | Router APIs, DNS-based device blocks | Try it with `curl` first, then watch before enforcing |
+| M9 | Interface counters, ICMP echo, live charts | Download a large file and watch the chart; compare with Task Manager |
 
 **Reading:** *Computer Networking: A Top-Down Approach* (Kurose and Ross), Julia Evans' networking and DNS zines, RFCs only when a step needs them: 826 (ARP), 1035 (DNS), 2131 (DHCP), 6762 (mDNS), 9293 (TCP).

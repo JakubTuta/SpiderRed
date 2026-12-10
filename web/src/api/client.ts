@@ -12,6 +12,7 @@ import type { DevicePresenceList } from './generated/DevicePresenceList'
 import type { DnsSensorStatus } from './generated/DnsSensorStatus'
 import type { InsightReport } from './generated/InsightReport'
 import type { HistoryRange } from './generated/HistoryRange'
+import type { LiveSpeed } from './generated/LiveSpeed'
 import type { MergeDeviceRequest } from './generated/MergeDeviceRequest'
 import type { NamedLookupList } from './generated/NamedLookupList'
 import type { NamedUsageList } from './generated/NamedUsageList'
@@ -97,6 +98,11 @@ async function readProblem(response: Response): Promise<{ message: string; type:
 
 export function getNetwork(): Promise<NetworkSummary> {
   return request('/api/v1/network')
+}
+
+/** The last ten minutes of how fast this PC and the whole home moved data. */
+export function getLiveSpeed(): Promise<LiveSpeed> {
+  return request('/api/v1/live')
 }
 
 /** Says the network this PC is on is the person's own, so a search may run here. */

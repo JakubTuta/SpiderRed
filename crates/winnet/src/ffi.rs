@@ -6,6 +6,7 @@ pub(crate) mod arp;
 pub(crate) mod dpapi;
 pub(crate) mod etw;
 pub(crate) mod firewall;
+pub(crate) mod if_counters;
 pub(crate) mod neighbors;
 pub(crate) mod power;
 pub(crate) mod process;

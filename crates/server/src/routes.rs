@@ -8,11 +8,11 @@ use axum::extract::{Path, RawQuery, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
-use futures_util::{Stream, StreamExt};
+use futures_util::{Stream, StreamExt, stream};
 use spiderred_core::api::{
     AlertList, ConnectionList, Device, DeviceList, DnsSensorState, DnsSensorStatus,
-    HISTORY_DAYS_CHOICES, Health, MergeDeviceRequest, NetworkSummary, Settings, TrafficList,
-    UpdateDeviceRequest, UpdateSettingsRequest,
+    HISTORY_DAYS_CHOICES, Health, LiveSpeed, MergeDeviceRequest, NetworkSummary, Settings,
+    TrafficList, UpdateDeviceRequest, UpdateSettingsRequest,
 };
 use spiderred_core::control::changes;
 use spiderred_core::devices::display_name;
@@ -47,6 +47,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/devices/{id}/merge", post(merge_device))
         .route("/api/v1/connections", get(connections))
         .route("/api/v1/traffic", get(traffic))
+        .route("/api/v1/live", get(live_speed))
         .route("/api/v1/alerts", get(alerts))
         .route("/api/v1/settings", get(settings).patch(update_settings))
         .route("/api/v1/lookups", get(lookups))
@@ -354,18 +355,34 @@ async fn merge_device(
 ///
 /// Events carry no data. The UI refetches the matching resource. If a slow client misses events
 /// it receives `resync` and should refetch everything.
+/// The speed of this PC over the last minutes (ADR-040).
+async fn live_speed(State(state): State<AppState>) -> Json<LiveSpeed> {
+    Json(state.live_speed.snapshot())
+}
+
+/// What changed, as events without data, and the newest speed, as `live.changed` with its point
+/// (ADR-008, ADR-040).
 async fn events(
     State(state): State<AppState>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    let stream = BroadcastStream::new(state.events.subscribe())
-        .map(|received| {
-            let event = match received {
-                Ok(resource) => Event::default().event(resource.event_name()),
-                Err(BroadcastStreamRecvError::Lagged(_)) => Event::default().event("resync"),
-            };
-            // A non-empty data line is required: browsers drop events without data.
-            Ok(event.data("{}"))
-        })
-        .take_until(state.shutdown.clone().cancelled_owned());
+    let changes = BroadcastStream::new(state.events.subscribe()).map(|received| {
+        let event = match received {
+            Ok(resource) => Event::default().event(resource.event_name()),
+            Err(BroadcastStreamRecvError::Lagged(_)) => Event::default().event("resync"),
+        };
+        // A non-empty data line is required: browsers drop events without data.
+        Ok(event.data("{}"))
+    });
+    // A point that was missed is only a gap in the chart, so a lagging stream just skips it.
+    let points = BroadcastStream::new(state.live_speed.subscribe()).filter_map(|received| {
+        std::future::ready(
+            received
+                .ok()
+                .and_then(|point| Event::default().event("live.changed").json_data(point).ok())
+                .map(Ok),
+        )
+    });
+    let stream =
+        stream::select(changes, points).take_until(state.shutdown.clone().cancelled_owned());
     Sse::new(stream).keep_alive(KeepAlive::new().interval(KEEP_ALIVE))
 }

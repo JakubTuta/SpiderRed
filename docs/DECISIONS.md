@@ -38,7 +38,7 @@ The log was condensed once (ADR-036). The full original text, with all context a
 
 ## ADR-008: SSE invalidates, REST is the source of truth
 
-**Accepted.** `GET /api/v1/events` sends `<resource>.changed` events with no data. The UI invalidates the matching queries and refetches. Reconnecting just refetches. A future live-data event may carry a small payload under its own ADR.
+**Accepted.** `GET /api/v1/events` sends `<resource>.changed` events with no data. The UI invalidates the matching queries and refetches. Reconnecting just refetches. `live.changed` carries a small payload (ADR-040).
 
 ## ADR-009: Device identity is the MAC address
 
@@ -155,7 +155,7 @@ It stops web pages, other accounts (by file permission) and remote sessions. It 
 
 ## ADR-024: Charts with shadcn chart and recharts
 
-**Accepted.** `recharts` (MIT) through the shadcn `chart` component, the only new web dependency. Bars for history: an empty bucket stays empty. Every chart has a sentence that says the same in words, colour is never the only signal, and series are at least 3:1 against the card. Small lists are plain elements. The History route is code-split. The root `package.json` pins `react-is` to the React version with `overrides`. Charts have no size in jsdom, so tests check text and labels.
+**Accepted.** `recharts` (MIT) through the shadcn `chart` component, the only new web dependency. Bars for history: an empty bucket stays empty. Live data is a filled line (ADR-040). Every chart has a sentence that says the same in words, colour is never the only signal, and series are at least 3:1 against the card. Small lists are plain elements. The History route is code-split. The root `package.json` pins `react-is` to the React version with `overrides`. Charts have no size in jsdom, so tests check text and labels.
 
 ## ADR-025: A directory of common programs and websites
 
@@ -313,3 +313,14 @@ A service started from a folder someone later opened up exits with code 1 and lo
 - The welcome shows the switch first and already on, with the words that it can be turned off. Devices shows a button whenever it is off.
 - `Settings::default()` stays off: it is the fallback when settings cannot be read (fail open).
 - The first sweep can start before the welcome is read. The home network check keeps it to one network, and the installer and README say SpiderRed is for your own network.
+
+## ADR-040: Live speed, and events that carry data
+
+**Accepted.** Amends ADR-008 and ADR-024.
+
+- **This PC:** the server reads the counters of the adapter that holds the default route (`GetIfEntry2`, no rights, so it works in every backend) every 2 seconds. `core::live_rates::SpeedReader` turns two readings into bytes per second. It starts again when the adapter changes, a counter goes down or the PC is offline, and never reports a speed from a gap of less than 100 ms.
+- **Whole home:** the last router reading (ADR-017) at the time of the tick, so it repeats between router polls. It is empty when the router does not share counters.
+- **Kept in memory only:** the last 300 points (10 minutes). Nothing is written to disk. Counters for errors and discards are read for the quality check (planned) and not yet shown.
+- `GET /api/v1/live` returns `{ intervalMs, points }`, oldest first. `live.changed` on the event stream carries the new point as JSON (`LivePoint`), the one event with data. Refetching 300 points every 2 seconds for each window would be waste. A reader that missed points (a lagging stream skips them, a reconnection refetches) draws a gap, not a wrong line.
+- The web app appends the point to the cached list and keeps 300. It validates the shape, because the text comes from the network.
+- Live data is drawn as a filled line. History keeps bars, where an empty bucket must look empty.

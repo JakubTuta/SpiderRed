@@ -23,8 +23,8 @@ use spiderred_core::fake::FakeNetSource;
 use spiderred_core::host::Host;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    LanProbe, NetReader, NetSourceError, ProgramFile, RawConnection, RawNeighbor, RawNetwork,
-    TcpLimits, TrafficReading, UdpQuery, UdpReply,
+    AdapterCounters, LanProbe, NetReader, NetSourceError, ProgramFile, RawConnection, RawNeighbor,
+    RawNetwork, TcpLimits, TrafficReading, UdpQuery, UdpReply,
 };
 use spiderred_server::{ApiToken, App, ServerConfig};
 use spiderred_store::Store;
@@ -404,6 +404,10 @@ impl NetReader for SlowProbes {
 
     fn program_files(&self) -> Result<Vec<ProgramFile>, NetSourceError> {
         self.inner.program_files()
+    }
+
+    fn adapter_counters(&self) -> Result<Option<AdapterCounters>, NetSourceError> {
+        self.inner.adapter_counters()
     }
 }
 

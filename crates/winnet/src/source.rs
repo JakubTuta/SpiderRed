@@ -8,22 +8,26 @@ use std::time::{Duration, Instant};
 use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    CallerCheck, CallerRights, DnsHost, DnsListener, HostFacts, LanProbe, NetReader,
-    NetSourceError, ProcessLabel, ProgramBlockReport, ProgramBlocker, ProgramBytes, ProgramFile,
-    ProgramPath, RawConnection, RawNeighbor, RawNetwork, SecretBox, TcpLimits, TrafficReading,
-    UdpQuery, UdpReply,
+    AdapterCounters, CallerCheck, CallerRights, DnsHost, DnsListener, HostFacts, LanProbe,
+    NetReader, NetSourceError, ProcessLabel, ProgramBlockReport, ProgramBlocker, ProgramBytes,
+    ProgramFile, ProgramPath, RawConnection, RawNeighbor, RawNetwork, SecretBox, TcpLimits,
+    TrafficReading, UdpQuery, UdpReply,
 };
 
 use crate::blocks::{Blocks, Folders};
 use crate::ffi::etw::Session;
 use crate::ffi::{
-    adapters, arp, dpapi, firewall, neighbors, power, process, socket, tcp, token, wfp,
+    adapters, arp, dpapi, firewall, if_counters, neighbors, power, process, socket, tcp, token, wfp,
 };
 use crate::program_info::{FileCache, PathCache};
 use crate::{lan, primary};
 
 /// How long to wait before trying again after the trace session could not be started or ended.
 const TRACE_RETRY: Duration = Duration::from_secs(60);
+
+/// How long the primary adapter is remembered before it is looked for again, so that a switch
+/// from Wi-Fi to cable shows within a few readings.
+const ADAPTER_REFRESH: Duration = Duration::from_secs(10);
 
 /// Reads network state from the Windows IP Helper API, and traffic per program from ETW.
 ///
@@ -38,6 +42,9 @@ pub struct WinNetSource {
     paths: Mutex<PathCache>,
     /// The programs that are blocked right now (ADR-031).
     blocks: Mutex<Blocks<wfp::WfpEngine>>,
+    /// The interface index of the primary adapter and when it was found, for
+    /// [`NetReader::adapter_counters`].
+    primary: Mutex<Option<(u32, Instant)>>,
 }
 
 /// The state of the trace session behind [`NetReader::program_traffic`].
@@ -66,6 +73,21 @@ impl WinNetSource {
     /// Creates a source.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The interface index of the primary adapter. Found again every [`ADAPTER_REFRESH`], and on
+    /// every call while this PC is offline.
+    fn primary_index(&self) -> Result<Option<u32>, NetSourceError> {
+        let mut cache = self.primary.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((index, found)) = *cache
+            && found.elapsed() < ADAPTER_REFRESH
+        {
+            return Ok(Some(index));
+        }
+        let all = adapters::list()?;
+        let index = primary::select(&all).map(|adapter| adapter.if_index);
+        *cache = index.map(|index| (index, Instant::now()));
+        Ok(index)
     }
 
     /// The label of a process. A program file seen for the first time is read for its
@@ -147,6 +169,13 @@ impl NetReader for WinNetSource {
                 .clone();
         }
         Ok(connections)
+    }
+
+    fn adapter_counters(&self) -> Result<Option<AdapterCounters>, NetSourceError> {
+        let Some(index) = self.primary_index()? else {
+            return Ok(None);
+        };
+        if_counters::read(index).map(Some)
     }
 
     fn program_traffic(&self) -> Result<TrafficReading, NetSourceError> {

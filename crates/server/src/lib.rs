@@ -25,6 +25,7 @@ mod home_traffic;
 mod insight_routes;
 mod list_fetcher;
 mod list_routes;
+mod live_speed;
 mod monitor;
 mod name_filter;
 mod namer;

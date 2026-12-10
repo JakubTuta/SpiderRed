@@ -22,6 +22,32 @@ fn reads_network_without_error() {
 }
 
 #[test]
+fn reads_adapter_counters_that_only_grow() {
+    let source = WinNetSource::new();
+    let Some(network) = source.network().expect("adapters readable") else {
+        // No network on this machine: there are no counters either.
+        assert!(
+            source
+                .adapter_counters()
+                .expect("counters readable")
+                .is_none()
+        );
+        return;
+    };
+    let first = source
+        .adapter_counters()
+        .expect("counters readable")
+        .expect("the adapter of the network has counters");
+    let second = source
+        .adapter_counters()
+        .expect("counters readable")
+        .expect("the adapter of the network has counters");
+    assert_eq!(first.interface_index, network.interface_index);
+    assert!(second.received_bytes >= first.received_bytes);
+    assert!(second.sent_bytes >= first.sent_bytes);
+}
+
+#[test]
 fn reads_neighbors_without_error() {
     let neighbors = WinNetSource::new()
         .neighbors()

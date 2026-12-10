@@ -101,6 +101,10 @@ pub trait NetReader: Send + Sync {
     /// The programs whose files were looked at since the previous call, with what each file
     /// says about itself (ADR-025). A file is reported once. Never blocks for long.
     fn program_files(&self) -> Result<Vec<ProgramFile>, NetSourceError>;
+
+    /// What the primary network adapter has counted since it came up, for the live speed
+    /// (ADR-040). Needs no rights. `None` when this PC is offline. Never blocks for long.
+    fn adapter_counters(&self) -> Result<Option<AdapterCounters>, NetSourceError>;
 }
 
 /// Asks the local network questions. Only for targets inside this PC's own subnet (ADR-015).
@@ -307,6 +311,26 @@ pub struct ProgramBytes {
     /// The address on the other side. `0.0.0.0` when the source did not keep it, for example for
     /// the flows beyond the number it remembers (ADR-023).
     pub remote: IpAddr,
+}
+
+/// What a network adapter has counted since it came up. Every number only grows, until the
+/// adapter is reset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AdapterCounters {
+    /// Windows interface index. A different one means the PC switched to another adapter.
+    pub interface_index: u32,
+    /// Bytes received.
+    pub received_bytes: u64,
+    /// Bytes sent.
+    pub sent_bytes: u64,
+    /// Received packets that were damaged.
+    pub receive_errors: u64,
+    /// Received packets that were dropped although they were fine.
+    pub receive_discards: u64,
+    /// Packets that could not be sent.
+    pub send_errors: u64,
+    /// Packets that were dropped before they were sent.
+    pub send_discards: u64,
 }
 
 /// The answer of [`NetReader::program_traffic`].

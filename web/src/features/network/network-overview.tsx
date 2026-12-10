@@ -6,9 +6,9 @@ import { GlossaryTip } from '@/components/layout/glossary-tip'
 import { ErrorState, LoadingRows } from '@/components/layout/state-views'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { LiveSpeedCard } from '@/features/live/live-speed-card'
 import { plural } from '@/lib/format'
 
-import { HomeTrafficCard } from './home-traffic-card'
 import { useNetwork } from './use-network'
 
 /** How this PC is connected, how fast the whole home uses the internet, and the details. */
@@ -77,7 +77,7 @@ function NetworkDetails({ network }: { network: NetworkSummary }) {
           </details>
         </CardContent>
       </Card>
-      <HomeTrafficCard network={network} />
+      <LiveSpeedCard network={network} />
     </div>
   )
 }

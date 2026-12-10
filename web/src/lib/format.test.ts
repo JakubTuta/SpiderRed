@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   formatBucket,
+  formatClock,
   formatBytes,
   formatChange,
   formatDayRange,
@@ -84,6 +85,17 @@ describe('formatBucket', () => {
 
   it('is honest about unreadable times', () => {
     expect(formatBucket('not a date', 'hour')).toBe('unknown time')
+  })
+})
+
+describe('formatClock', () => {
+  it('shows the time of day with seconds', () => {
+    expect(formatClock('2026-12-02T14:05:09Z', 'UTC')).toBe('14:05:09')
+    expect(formatClock('2026-12-02T14:05:09Z', 'Europe/Warsaw')).toBe('15:05:09')
+  })
+
+  it('is honest about unreadable times', () => {
+    expect(formatClock('not a date')).toBe('unknown time')
   })
 })
 

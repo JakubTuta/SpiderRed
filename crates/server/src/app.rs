@@ -26,6 +26,7 @@ use crate::history_keeper::HistoryKeeper;
 use crate::home_network::HomeNetwork;
 use crate::home_traffic::HomeTrafficPoller;
 use crate::list_fetcher::ListFetcher;
+use crate::live_speed::{LiveSampler, LiveSpeedHandle};
 use crate::monitor::Monitor;
 use crate::name_filter;
 use crate::router::{RouterHandle, RouterPoller};
@@ -54,6 +55,7 @@ pub struct App {
     dns: DnsSensor,
     blocker: Blocker,
     lists: ListFetcher,
+    live_speed: LiveSampler,
     alerts: broadcast::Sender<NewDeviceAlert>,
     shutdown: CancellationToken,
 }
@@ -100,6 +102,12 @@ impl App {
             Arc::clone(&blocking.wake),
             &config,
         );
+        let helpers = Helpers::new(
+            &context,
+            live_rx.clone(),
+            discovery_tx,
+            router_handle.clone(),
+        );
         let state = AppState {
             live: live_rx.clone(),
             events: events.clone(),
@@ -120,6 +128,7 @@ impl App {
             blocking,
             lists: lists_handle,
             router: router_handle.clone(),
+            live_speed: helpers.live_speed_handle.clone(),
             home: Arc::clone(&home),
         };
         let router = build_router(
@@ -129,15 +138,6 @@ impl App {
             config.api_token.clone(),
         );
 
-        let Helpers {
-            traffic,
-            router_poller,
-            sweeper,
-            keeper,
-            digest,
-        } = Helpers::new(&context, live_rx, discovery_tx, router_handle);
-        let (alerts, _) = broadcast::channel::<NewDeviceAlert>(ALERT_BACKLOG);
-        let announcer = Announcer::new(settings.subscribe(), alerts.clone(), alert_log);
         let mut monitor = Monitor::new(
             Arc::clone(&host.reader),
             store,
@@ -147,7 +147,7 @@ impl App {
             history_gate,
             dns.tally(),
             discovery_rx,
-            announcer,
+            helpers.announcer,
             config,
         );
         monitor.load_program_files().await;
@@ -156,15 +156,16 @@ impl App {
         Ok(Self {
             router,
             monitor,
-            sweeper,
-            traffic,
-            router_poller,
-            keeper,
-            digest,
+            sweeper: helpers.sweeper,
+            traffic: helpers.traffic,
+            router_poller: helpers.router_poller,
+            keeper: helpers.keeper,
+            digest: helpers.digest,
             dns,
             blocker,
             lists,
-            alerts,
+            live_speed: helpers.live_speed,
+            alerts: helpers.alerts,
             shutdown,
         })
     }
@@ -243,6 +244,12 @@ impl App {
         self.blocker.tick().await;
     }
 
+    /// Reads the speed of this PC once, as if `elapsed` had passed since the reading before.
+    /// For tests: the real server reads it every two seconds.
+    pub async fn sample_live_speed_now(&mut self, elapsed: std::time::Duration) {
+        self.live_speed.sample_after(elapsed).await;
+    }
+
     /// Downloads the block lists that are switched on now, when they are due or with `force`.
     /// For tests: the real server looks at them in the background.
     pub async fn fetch_lists_now(&mut self, force: bool) {
@@ -262,6 +269,7 @@ impl App {
             dns,
             blocker,
             lists,
+            live_speed,
             alerts: _,
             shutdown,
         } = self;
@@ -274,6 +282,7 @@ impl App {
         let dns_task = tokio::spawn(dns.run(shutdown.clone()));
         let blocker_task = tokio::spawn(blocker.run(shutdown.clone()));
         let lists_task = tokio::spawn(lists.run(shutdown.clone()));
+        let live_speed_task = tokio::spawn(live_speed.run(shutdown.clone()));
 
         // The address each request came from is how the service finds out who sent it (ADR-030).
         let result = axum::serve(
@@ -294,6 +303,7 @@ impl App {
         let _ = dns_task.await;
         let _ = blocker_task.await;
         let _ = lists_task.await;
+        let _ = live_speed_task.await;
         result.map_err(ServerError::from)
     }
 }
@@ -353,14 +363,18 @@ struct Context<'a> {
     config: &'a ServerConfig,
 }
 
-/// The tasks that read the router's counters, search the network, trim the history and send the
-/// weekly summary.
+/// The tasks that read the router's counters, search the network, trim the history, sample the
+/// live speed, announce new devices and send the weekly summary.
 struct Helpers {
     traffic: HomeTrafficPoller,
     router_poller: RouterPoller,
     sweeper: Sweeper,
     keeper: HistoryKeeper,
     digest: DigestSender,
+    live_speed: LiveSampler,
+    live_speed_handle: LiveSpeedHandle,
+    announcer: Announcer,
+    alerts: broadcast::Sender<NewDeviceAlert>,
 }
 
 impl Helpers {
@@ -405,9 +419,17 @@ impl Helpers {
         let digest = DigestSender::new(
             Arc::clone(context.store),
             context.settings.subscribe(),
-            live,
+            live.clone(),
             context.alerts.clone(),
             context.config,
+        );
+        let (live_speed, live_speed_handle) =
+            LiveSampler::new(Arc::clone(&context.host.reader), live, context.config);
+        let (alerts, _) = broadcast::channel::<NewDeviceAlert>(ALERT_BACKLOG);
+        let announcer = Announcer::new(
+            context.settings.subscribe(),
+            alerts.clone(),
+            context.alerts.clone(),
         );
         Self {
             traffic,
@@ -415,6 +437,10 @@ impl Helpers {
             sweeper,
             keeper,
             digest,
+            live_speed,
+            live_speed_handle,
+            announcer,
+            alerts,
         }
     }
 }

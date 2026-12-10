@@ -16,6 +16,7 @@ use crate::blocking::BlockingHandle;
 use crate::clock::Clock;
 use crate::home_network::HomeNetwork;
 use crate::list_fetcher::ListsHandle;
+use crate::live_speed::LiveSpeedHandle;
 use crate::router::RouterHandle;
 use crate::zone::Zone;
 
@@ -63,6 +64,8 @@ pub(crate) struct AppState {
     pub lists: ListsHandle,
     /// How the router connector is doing, and how to wake it (ADR-035).
     pub router: RouterHandle,
+    /// The last minutes of speed, and new points as they are measured (ADR-040).
+    pub live_speed: LiveSpeedHandle,
     /// Tells the home network from another one, and takes the person's word that a network is theirs.
     pub home: Arc<HomeNetwork>,
 }

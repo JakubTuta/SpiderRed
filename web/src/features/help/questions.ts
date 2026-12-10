@@ -130,9 +130,10 @@ export const QUESTIONS: readonly Question[] = [
   },
   {
     id: 'whole-home',
-    question: 'What is "Whole home internet use"?',
+    question: 'What is "Internet speed right now"?',
     answer: [
-      'Your router counts all the data that goes in and out of your home. If it shares that count, SpiderRed shows how fast the whole household uses the internet, not just this PC. It only asks your own router, and only while "Search my network" is on. Many routers do not share this. Then Home says so, and that is normal.',
+      'A chart on Home of how fast data moved in the last ten minutes. "This PC" counts what the network adapter of this PC sends and receives. It needs no special rights and is not saved.',
+      'Your router counts all the data that goes in and out of your home. If it shares that count, "Whole home" shows how fast the whole household uses the internet, not just this PC. SpiderRed only asks your own router, and only while "Search my network" is on. Many routers do not share this. Then Home says so, and that is normal.',
     ],
   },
   {

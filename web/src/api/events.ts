@@ -3,8 +3,13 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import { apiFetch } from './connection'
+import type { LivePoint } from './generated/LivePoint'
+import type { LiveSpeed } from './generated/LiveSpeed'
 import { queryKeys } from './query-keys'
-import { SseParser } from './sse'
+import { SseParser, type SseEvent } from './sse'
+
+/** How many live points the chart keeps. The same as the server's ten minutes at two seconds. */
+const LIVE_POINTS_KEPT = 300
 
 /**
  * Server-sent event name → the queries it makes stale. The week report is built from devices
@@ -38,8 +43,10 @@ interface StreamTiming {
 const DEFAULT_TIMING: StreamTiming = { shortestMs: 1000, longestMs: 30_000, silenceMs: 45_000 }
 
 /**
- * Opens the server's event stream and refetches whatever it says changed.
- * Events carry no data: the REST API stays the single source of truth.
+ * Opens the server's event stream and refetches whatever it says changed. Events carry no data:
+ * the REST API stays the single source of truth. The one exception is `live.changed`, which
+ * carries a new point of the speed chart, because refetching every two seconds would be
+ * wasteful (ADR-040).
  *
  * The stream is read with `fetch`, because `EventSource` cannot send the token (ADR-019). When
  * it breaks, this reconnects with a growing pause. Events may have been missed meanwhile, so
@@ -80,8 +87,8 @@ async function keepStreamOpen(
       interrupted = false
       pause = timing.shortestMs
       onConnection(true)
-      await readEvents(response.body, signal, timing.silenceMs, (name) => {
-        handleEvent(queryClient, name)
+      await readEvents(response.body, signal, timing.silenceMs, (event) => {
+        handleEvent(queryClient, event)
       })
       if (isAborted(signal)) return
     } catch {
@@ -100,14 +107,60 @@ function isAborted(signal: AbortSignal): boolean {
   return signal.aborted
 }
 
-function handleEvent(queryClient: QueryClient, name: string): void {
-  if (name === 'resync') {
+function handleEvent(queryClient: QueryClient, event: SseEvent): void {
+  if (event.name === 'resync') {
     // Sent by the server when this client fell behind.
     void queryClient.invalidateQueries()
     return
   }
-  const keys = (EVENT_KEYS as Record<string, readonly (readonly string[])[] | undefined>)[name]
+  if (event.name === 'live.changed') {
+    addLivePoint(queryClient, event.data)
+    return
+  }
+  const keys = (EVENT_KEYS as Record<string, readonly (readonly string[])[] | undefined>)[
+    event.name
+  ]
   for (const queryKey of keys ?? []) void queryClient.invalidateQueries({ queryKey })
+}
+
+/**
+ * Adds the point of a `live.changed` event to the chart, when the chart has been loaded. A chart
+ * that is not loaded yet starts from the whole list, which has this point already.
+ */
+function addLivePoint(queryClient: QueryClient, data: string): void {
+  const point = parseLivePoint(data)
+  if (point === null) return
+  queryClient.setQueryData<LiveSpeed>(queryKeys.live, (old) =>
+    old === undefined
+      ? undefined
+      : { ...old, points: [...old.points, point].slice(-LIVE_POINTS_KEPT) },
+  )
+}
+
+/** The point in `data`, or `null` when the text is not one. The text comes from the network. */
+function parseLivePoint(data: string): LivePoint | null {
+  let value: unknown
+  try {
+    value = JSON.parse(data)
+  } catch {
+    return null
+  }
+  if (!isRecord(value) || typeof value.at !== 'string' || !isSpeed(value.thisPc)) return null
+  if (value.wholeHome !== null && !isSpeed(value.wholeHome)) return null
+  // Checked above: the shape is a `LivePoint`.
+  return value as unknown as LivePoint
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function isSpeed(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.downloadBytesPerSec === 'number' &&
+    typeof value.uploadBytesPerSec === 'number'
+  )
 }
 
 /**
@@ -118,7 +171,7 @@ async function readEvents(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
   silenceMs: number | undefined,
-  onEvent: (name: string) => void,
+  onEvent: (event: SseEvent) => void,
 ): Promise<void> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
@@ -133,7 +186,7 @@ async function readEvents(
         return
       }
       if (chunk.done) return
-      for (const name of parser.push(decoder.decode(chunk.value, { stream: true }))) onEvent(name)
+      for (const event of parser.push(decoder.decode(chunk.value, { stream: true }))) onEvent(event)
     }
   } finally {
     signal.removeEventListener('abort', stop)

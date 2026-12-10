@@ -13,7 +13,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 - Device names, makers ("Made by Samsung") and kinds ("Looks like a phone"), read from the devices themselves. A name you choose wins.
 - Windows notification when a new device joins (**Tell me about new devices**).
 - **Same device as…**: combine two entries that are one device.
-- **Whole home internet use** on Home, read from the router's counters when the router shares them.
+- **Internet speed right now** on Home: a chart of the last 10 minutes for this PC, and for the whole home when the router shares its counters.
 - **Usage › Now** shows the busiest programs first with their speed, a total for this PC, a search box and the website names programs talk to.
 - **Usage › Past**: data used by this PC and the whole home, top programs and websites, and when each device was online. **Keep history for** and **Delete history** are at the bottom.
 - **What is this?** buttons explain common programs and websites in plain words.

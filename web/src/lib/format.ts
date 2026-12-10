@@ -90,6 +90,18 @@ export function formatBucket(
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone })
 }
 
+/** The time of day with seconds: "14:05:09". `timeZone` is for tests. */
+export function formatClock(isoTime: string, timeZone?: string): string {
+  const date = new Date(isoTime)
+  if (Number.isNaN(date.getTime())) return 'unknown time'
+  return date.toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZone,
+  })
+}
+
 /**
  * The days of a week as a range: "25 Nov – 1 Dec". `from` is the start of the first day and `to`
  * the start of the day after the last one, as the server sends them. `timeZone` is for tests.

@@ -10,10 +10,10 @@ use crate::host::Host;
 use crate::https_fetch::{FetchError, HttpsFetch, HttpsUrl};
 use crate::model::MacAddress;
 use crate::net_source::{
-    CallerCheck, CallerRights, DnsHost, DnsListener, HostFacts, LanProbe, NetReader,
-    NetSourceError, ProgramBlockOutcome, ProgramBlockReport, ProgramBlockStatus, ProgramBlocker,
-    ProgramBytes, ProgramFile, ProgramPath, RawConnection, RawNeighbor, RawNetwork, SecretBox,
-    TcpLimits, TrafficReading, UdpQuery, UdpReply,
+    AdapterCounters, CallerCheck, CallerRights, DnsHost, DnsListener, HostFacts, LanProbe,
+    NetReader, NetSourceError, ProgramBlockOutcome, ProgramBlockReport, ProgramBlockStatus,
+    ProgramBlocker, ProgramBytes, ProgramFile, ProgramPath, RawConnection, RawNeighbor, RawNetwork,
+    SecretBox, TcpLimits, TrafficReading, UdpQuery, UdpReply,
 };
 
 /// Answers a UDP query the way the network would.
@@ -30,6 +30,7 @@ struct State {
     traffic: Option<Vec<ProgramBytes>>,
     dns_answers: Vec<DnsAnswer>,
     program_files: Vec<ProgramFile>,
+    adapter_counters: Option<AdapterCounters>,
     arp_replies: HashMap<Ipv4Addr, MacAddress>,
     probed: Vec<Ipv4Addr>,
     arp_fails_after: Option<usize>,
@@ -91,6 +92,12 @@ impl FakeNetSource {
     /// reports nothing, like a real counter that is read and reset.
     pub fn set_program_traffic(&self, traffic: Option<Vec<ProgramBytes>>) {
         self.state().traffic = traffic;
+    }
+
+    /// Sets what [`NetReader::adapter_counters`] reports until it is set again. `None` (the
+    /// start state) means this PC has no adapter to read.
+    pub fn set_adapter_counters(&self, counters: Option<AdapterCounters>) {
+        self.state().adapter_counters = counters;
     }
 
     /// Sets the lookups the next [`NetReader::dns_answers`] call reports. Like a real source
@@ -261,6 +268,12 @@ impl NetReader for FakeNetSource {
         let mut state = self.state();
         Self::check(&state)?;
         Ok(std::mem::take(&mut state.program_files))
+    }
+
+    fn adapter_counters(&self) -> Result<Option<AdapterCounters>, NetSourceError> {
+        let state = self.state();
+        Self::check(&state)?;
+        Ok(state.adapter_counters)
     }
 
     fn neighbors(&self) -> Result<Vec<RawNeighbor>, NetSourceError> {

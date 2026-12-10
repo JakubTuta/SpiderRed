@@ -116,6 +116,74 @@ describe('connectEvents', () => {
     expect(isStale(queryKeys.devices)).toBe(false)
   })
 
+  describe('live.changed', () => {
+    const point = (second: number) => ({
+      at: `2026-12-10T10:00:${String(second).padStart(2, '0')}Z`,
+      thisPc: { downloadBytesPerSec: second, uploadBytesPerSec: 1 },
+      wholeHome: null,
+    })
+    const start = { intervalMs: 2000, points: [point(0)] }
+
+    /** What the chart holds after the event had time to arrive. */
+    async function liveAfter(data: string, before: unknown = start) {
+      const { client, isStale } = await setup()
+      client.setQueryData(queryKeys.live, before)
+      emitEvent('live.changed', data)
+      emitEvent('devices.changed')
+      // Events arrive in order: once the second is handled, the first has been too.
+      await waitFor(() => {
+        expect(isStale(queryKeys.devices)).toBe(true)
+      })
+      return client.getQueryData<{ points: unknown[] }>(queryKeys.live)
+    }
+
+    it('adds its point to the chart without asking the server again', async () => {
+      const { client, isStale } = await setup()
+      client.setQueryData(queryKeys.live, start)
+
+      emitEvent('live.changed', JSON.stringify(point(2)))
+
+      await waitFor(() => {
+        expect(client.getQueryData<{ points: unknown[] }>(queryKeys.live)?.points).toHaveLength(2)
+      })
+      expect(isStale(queryKeys.live)).toBe(false)
+    })
+
+    it('keeps only the last ten minutes', async () => {
+      const full = {
+        intervalMs: 2000,
+        points: Array.from({ length: 300 }, (_, i) => point(i % 60)),
+      }
+
+      const after = await liveAfter(JSON.stringify(point(59)), full)
+
+      expect(after?.points).toHaveLength(300)
+      expect(after?.points.at(-1)).toEqual(point(59))
+    })
+
+    it.each(['{', '{}', 'null', '{"at":"x","thisPc":{},"wholeHome":null}'])(
+      'leaves the chart alone when the data is %s',
+      async (data) => {
+        const after = await liveAfter(data)
+
+        expect(after?.points).toHaveLength(1)
+      },
+    )
+
+    it('does not make a chart that was never loaded', async () => {
+      const { client, isStale } = await setup()
+      client.removeQueries({ queryKey: queryKeys.live })
+
+      emitEvent('live.changed', JSON.stringify(point(2)))
+      emitEvent('devices.changed')
+      await waitFor(() => {
+        expect(isStale(queryKeys.devices)).toBe(true)
+      })
+
+      expect(client.getQueryData(queryKeys.live)).toBeUndefined()
+    })
+  })
+
   it('ignores events it does not know', async () => {
     const { isStale } = await setup()
     emitEvent('something.else')
