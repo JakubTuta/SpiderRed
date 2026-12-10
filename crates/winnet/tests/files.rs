@@ -202,6 +202,8 @@ fn close_like_the_installer(folder: &Path) -> String {
     };
     let folder_text = folder.to_str().unwrap();
     run(&[folder_text, "/setowner", "*S-1-5-32-544", "/T", "/C", "/L"]);
+    // Drops the entries of its own that the folder got when it was made.
+    run(&[folder_text, "/reset"]);
     run(&[
         folder_text,
         "/inheritance:r",
@@ -224,6 +226,27 @@ fn put_a_program_in(folder: &Path) -> PathBuf {
 fn accepts_an_install_folder_closed_like_the_installer_closes_it() {
     let folder = TempFolder::new("install-closed");
     let program = put_a_program_in(&folder.0);
+    let log = close_like_the_installer(&folder.0);
+
+    if let Err(error) = check_install_is_locked(&program) {
+        panic!("{error:?}\n{log}\nfile: {}", sddl(&program));
+    }
+}
+
+#[test]
+fn accepts_an_install_folder_that_got_an_entry_of_its_own_for_the_account_that_made_it() {
+    let folder = TempFolder::new("install-creator");
+    let program = put_a_program_in(&folder.0);
+    // A folder made where nothing is passed on gets the default permissions of the account
+    // that made it, as an entry of its own. Inheritance cannot remove such an entry.
+    let user = std::env::var("USERNAME").unwrap();
+    let granted = Command::new("icacls")
+        .arg(&folder.0)
+        .args(["/inheritance:r", "/grant:r"])
+        .arg(format!("{user}:(OI)(CI)F"))
+        .output()
+        .unwrap();
+    assert!(granted.status.success());
     let log = close_like_the_installer(&folder.0);
 
     if let Err(error) = check_install_is_locked(&program) {

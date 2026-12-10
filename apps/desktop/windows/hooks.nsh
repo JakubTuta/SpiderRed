@@ -81,6 +81,11 @@ Var SpiderRedOldInstallDir
     nsExec::ExecToLog 'icacls "$INSTDIR" /setowner *S-1-5-32-544 /T /C /L'
     Pop $0
     StrCmp $0 0 0 SpiderRedLockFailed
+    ; A folder made where nothing is passed on keeps the default entries of the account that made
+    ; it, and removing inheritance does not remove those. The reset drops them.
+    nsExec::ExecToLog 'icacls "$INSTDIR" /reset'
+    Pop $0
+    StrCmp $0 0 0 SpiderRedLockFailed
     nsExec::ExecToLog 'icacls "$INSTDIR" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX'
     Pop $0
     StrCmp $0 0 0 SpiderRedLockFailed
