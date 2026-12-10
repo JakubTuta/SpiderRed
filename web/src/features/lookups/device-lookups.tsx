@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { AboutPopover } from '@/features/directory/about-popover'
+import { AlsoCounts } from '@/features/directory/also-counts'
 import { displayTitle, showsOriginalName } from '@/features/directory/about-text'
 import { BlockWebsitesDialog } from '@/features/blocking/block-websites-dialog'
 import { kindIcons } from '@/features/devices/device-kind'
@@ -17,9 +18,6 @@ import { useSettings } from '@/features/settings/use-settings'
 import { formatDuration, plural } from '@/lib/format'
 
 import { useDeviceLookups, useLookupDevices } from './use-lookups'
-
-/** How many website names a group shows. The server sends up to twenty. */
-const SHOWN_NAMES = 3
 
 /** What each device looked up, over the last day, week, month or year. */
 export function DeviceLookupsCard() {
@@ -213,12 +211,7 @@ export function DeviceNames({
                         />
                       </span>
                     </div>
-                    {item.includes.length > 0 ? (
-                      <p className="mt-0.5 text-xs break-all text-muted-foreground">
-                        Also counts: {item.includes.slice(0, SHOWN_NAMES).join(', ')}
-                        {item.includes.length > SHOWN_NAMES ? ' and more' : ''}
-                      </p>
-                    ) : null}
+                    <AlsoCounts names={item.includes} className="mt-0.5" />
                   </li>
                 ))}
               </ol>

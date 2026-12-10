@@ -145,6 +145,40 @@ describe('AdBlockerCard', () => {
     expect(screen.getByText(/not which device asked or when/)).toBeInTheDocument()
   })
 
+  it('says what a row stands for when names of one owner are put together', async () => {
+    blocking()
+    fake.blocked = {
+      blockedLookups: 30,
+      totalLookups: 100,
+      measuredSeconds: 86_400,
+      items: [
+        {
+          name: 'tracker.test',
+          lookups: 30,
+          blocked: 30,
+          about: {
+            title: 'tracker.test',
+            category: 'ads',
+            explanation: 'This name is on a list of ads and trackers that you switched on.',
+            madeBy: null,
+            source: 'blockList',
+          },
+          includes: ['a.tracker.test', 'b.tracker.test', 'c.tracker.test', 'd.tracker.test'],
+        },
+      ],
+    }
+    renderWithProviders(<Page />)
+
+    const list = await screen.findByRole('list', { name: 'Websites blocked most' })
+    expect(within(list).getByText('blocked 30 times')).toBeInTheDocument()
+    expect(
+      within(list).getByText(
+        'Also counts: a.tracker.test, b.tracker.test, c.tracker.test and more',
+      ),
+    ).toBeInTheDocument()
+    expect(within(list).getByRole('button', { name: 'What is tracker.test?' })).toBeVisible()
+  })
+
   it('says nothing was counted yet instead of showing zeros', async () => {
     blocking()
     renderWithProviders(<Page />)

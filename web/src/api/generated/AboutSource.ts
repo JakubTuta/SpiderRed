@@ -3,4 +3,4 @@
 /**
  * Where the words in [`About`] come from.
  */
-export type AboutSource = "directory" | "programFile";
+export type AboutSource = "directory" | "programFile" | "blockList";

@@ -14,11 +14,12 @@ use futures_util::{Stream, StreamExt, stream};
 use spiderred_core::api::{
     AlertList, ConnectionList, Device, DeviceDetail, DeviceList, DeviceSource, DnsSensorState,
     DnsSensorStatus, FeedList, HISTORY_DAYS_CHOICES, Health, LiveSpeed, MergeDeviceRequest,
-    NetworkSummary, Quality, Settings, TrafficList, UpdateDeviceRequest, UpdateSettingsRequest,
+    NetworkSummary, Quality, RemoteKind, Settings, TrafficList, UpdateDeviceRequest,
+    UpdateSettingsRequest,
 };
 use spiderred_core::control::changes;
 use spiderred_core::devices::display_name;
-use spiderred_core::directory::about_names;
+use spiderred_core::directory::{about_names, mark_listed};
 use spiderred_core::history::week_start;
 use spiderred_core::model::{DeviceId, DeviceName};
 use spiderred_core::presence::Presence;
@@ -176,9 +177,19 @@ async fn devices(State(state): State<AppState>) -> Json<DeviceList> {
 
 async fn connections(State(state): State<AppState>) -> Json<ConnectionList> {
     let live = state.live.borrow().clone();
+    let filter = state.blocking.filter.current();
+    let mut about = live.connection_about.clone();
+    mark_listed(
+        &mut about,
+        live.connections
+            .iter()
+            .filter(|connection| connection.remote_kind == RemoteKind::Website)
+            .map(|connection| connection.remote_name.as_str()),
+        &|name| filter.is_listed(name),
+    );
     Json(ConnectionList {
         items: live.connections.clone(),
-        about: live.connection_about.clone(),
+        about,
     })
 }
 
@@ -441,10 +452,16 @@ async fn feed(
         Ok(ProgramFiles::from_saved(store.program_files()?))
     })
     .await?;
-    let about = about_names(
+    let mut about = about_names(
         items.iter().filter_map(|line| line.program.as_deref()),
         items.iter().filter_map(|line| line.website.as_deref()),
         &files,
+    );
+    let filter = state.blocking.filter.current();
+    mark_listed(
+        &mut about,
+        items.iter().filter_map(|line| line.website.as_deref()),
+        &|name| filter.is_listed(name),
     );
     Ok(Json(FeedList {
         items,

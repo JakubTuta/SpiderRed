@@ -28,6 +28,9 @@ export function selfDescription(about: About): string {
 /** How SpiderRed knows what it knows, in one honest sentence. */
 export function sourceLine(kind: 'program' | 'website', name: string, about: About): string {
   if (about.source === 'programFile') return selfDescription(about)
+  if (about.source === 'blockList') {
+    return 'SpiderRed does not know this name. It is on a block list that you switched on, and a list can be wrong.'
+  }
   return kind === 'program'
     ? `SpiderRed knows this program by its file name, “${name}”. Another program could use the same name.`
     : 'This name comes from a lookup one of your programs made, so it can be wrong.'

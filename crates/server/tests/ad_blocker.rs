@@ -14,7 +14,9 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 use spiderred_core::blocklists;
+use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::lan::dns::parse_header;
+use spiderred_core::net_source::{ProcessLabel, RawConnection, TcpState};
 
 #[path = "support/harness.rs"]
 mod harness_support;
@@ -242,7 +244,7 @@ async fn counts_blocked_lookups_in_the_history_and_names_the_ones_blocked_most()
     }
     h.app.count_blocked_lookup_now(client, "x.tracker.example");
     for _ in 0..2 {
-        h.app.count_lookup_now(client, "news.example.com");
+        h.app.count_lookup_now(client, "news.sample.org");
     }
     h.app.count_lookup_now(client, "ads.example.com");
     h.app.flush_history_now().await;
@@ -256,7 +258,7 @@ async fn counts_blocked_lookups_in_the_history_and_names_the_ones_blocked_most()
     assert_eq!(
         items.len(),
         2,
-        "news.example.com was never blocked: {totals}"
+        "news.sample.org was never blocked: {totals}"
     );
     assert_eq!(items[0]["name"], "ads.example.com");
     assert_eq!(items[0]["lookups"], 4);
@@ -272,8 +274,112 @@ async fn counts_blocked_lookups_in_the_history_and_names_the_ones_blocked_most()
     let names = of_phone["items"].as_array().unwrap();
     let ads = names.iter().find(|item| item["name"] == "ads.example.com");
     assert_eq!(ads.unwrap()["blocked"], 3);
-    let news = names.iter().find(|item| item["name"] == "news.example.com");
+    let news = names.iter().find(|item| item["name"] == "news.sample.org");
     assert_eq!(news.unwrap()["blocked"], 0);
+}
+
+#[tokio::test]
+async fn calls_blocked_names_ads_once_a_list_holds_them_and_puts_one_owner_together() {
+    let mut h = harness().await;
+    let client = ip("192.168.1.20");
+    for _ in 0..2 {
+        h.app.count_blocked_lookup_now(client, "a.tracker.test");
+    }
+    h.app.count_blocked_lookup_now(client, "b.tracker.test");
+    h.app.count_blocked_lookup_now(client, "ads.example.com");
+    h.app.flush_history_now().await;
+
+    let (status, before) = get_json(&h.router, "/api/v1/history/blocked?range=day").await;
+    assert_eq!(status, StatusCode::OK, "{before}");
+    assert_eq!(before["items"][0]["name"], "tracker.test");
+    assert_eq!(before["items"][0]["blocked"], 3);
+    assert_eq!(
+        before["items"][0]["includes"],
+        json!(["a.tracker.test", "b.tracker.test"])
+    );
+    assert_eq!(
+        before["items"][0]["about"],
+        Value::Null,
+        "no list is on yet"
+    );
+
+    let list = "0.0.0.0 a.tracker.test\n0.0.0.0 b.tracker.test\n0.0.0.0 ads.example.com\n";
+    use_list(&mut h, STEVENBLACK, list, false).await;
+    let (_, after) = get_json(&h.router, "/api/v1/history/blocked?range=day").await;
+    let group = &after["items"][0];
+    assert_eq!(group["name"], "tracker.test");
+    assert_eq!(group["about"]["source"], "blockList");
+    assert_eq!(group["about"]["category"], "ads");
+    let single = &after["items"][1];
+    assert_eq!(single["name"], "ads.example.com");
+    assert_eq!(single["about"]["source"], "blockList");
+    assert_eq!(single["about"]["title"], "ads.example.com");
+}
+
+#[tokio::test]
+async fn marks_listed_websites_in_the_connections_and_the_feed_and_leaves_the_known_ones_alone() {
+    let mut h = harness().await;
+    let list = "0.0.0.0 pixel.sample.test\n0.0.0.0 youtube.com\n";
+    use_list(&mut h, STEVENBLACK, list, false).await;
+    let answers = [
+        ("pixel.sample.test", "203.0.113.7"),
+        ("www.youtube.com", "142.250.74.46"),
+        ("plain.sample.test", "203.0.113.8"),
+    ];
+    h.source.set_dns_answers(
+        answers
+            .iter()
+            .map(|(name, address)| DnsAnswer {
+                pid: 100,
+                name: (*name).to_owned(),
+                addresses: vec![ip(address)],
+            })
+            .collect(),
+    );
+    h.source.set_connections(
+        answers
+            .iter()
+            .map(|(_, address)| RawConnection {
+                local_ip: ip("192.168.1.57"),
+                local_port: 50_000,
+                remote_ip: ip(address),
+                remote_port: 443,
+                state: TcpState::Established,
+                pid: 100,
+                process: ProcessLabel::Named("msedge".to_owned()),
+            })
+            .collect(),
+    );
+    h.app.poll_now().await;
+
+    let (status, body) = get_json(&h.router, "/api/v1/connections").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let websites = &body["about"]["websites"];
+    assert_eq!(websites["pixel.sample.test"]["source"], "blockList");
+    assert_eq!(websites["pixel.sample.test"]["category"], "ads");
+    assert_eq!(
+        websites["www.youtube.com"]["source"], "directory",
+        "the directory knows YouTube, even if a list holds it"
+    );
+    assert_eq!(websites["plain.sample.test"], Value::Null);
+
+    let (status, feed) = get_json(&h.router, "/api/v1/feed").await;
+    assert_eq!(status, StatusCode::OK, "{feed}");
+    let lines = feed["items"].as_array().unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line["website"] == "pixel.sample.test"),
+        "the feed has a line about the listed website: {feed}"
+    );
+    assert_eq!(
+        feed["about"]["websites"]["pixel.sample.test"]["source"],
+        "blockList"
+    );
+    assert_eq!(
+        feed["about"]["websites"]["www.youtube.com"]["source"],
+        "directory"
+    );
 }
 
 #[tokio::test]

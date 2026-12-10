@@ -54,6 +54,18 @@ describe('showsOriginalName', () => {
   })
 })
 
+describe('sourceLine', () => {
+  it('says a name from a block list is not known and a list can be wrong', () => {
+    const line = sourceLine('website', 'ads.example.com', about({ source: 'blockList' }))
+    expect(line).toMatch(/does not know this name/)
+    expect(line).toMatch(/block list that you switched on/)
+  })
+
+  it('says a website name comes from a lookup that a program made', () => {
+    expect(sourceLine('website', 'example.com', about())).toMatch(/lookup one of your programs/)
+  })
+})
+
 describe('selfDescription', () => {
   it('says the words are unchecked and names the maker', () => {
     expect(

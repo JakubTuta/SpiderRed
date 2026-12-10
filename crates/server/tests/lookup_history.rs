@@ -200,7 +200,7 @@ async fn lists_the_names_one_device_asked_for_most_often_first() {
     for _ in 0..3 {
         h.app.count_lookup_now(phone, "www.example.com");
     }
-    h.app.count_lookup_now(phone, "api.example.com");
+    h.app.count_lookup_now(phone, "api.example.org");
     h.app.flush_history_now().await;
 
     let phone_id = device_id(&h, PHONE);
@@ -222,8 +222,39 @@ async fn lists_the_names_one_device_asked_for_most_often_first() {
             )
         })
         .collect();
-    assert_eq!(names, vec![("www.example.com", 3), ("api.example.com", 1)]);
+    assert_eq!(names, vec![("www.example.com", 3), ("api.example.org", 1)]);
     assert_eq!(body["otherLookups"], 0);
+}
+
+#[tokio::test]
+async fn puts_the_names_of_one_owner_together_in_what_a_device_asked_for() {
+    let mut h = harness().await;
+    let phone = ip("192.168.1.20");
+    for _ in 0..2 {
+        h.app.count_lookup_now(phone, "a.cdn.sample.org");
+    }
+    h.app.count_lookup_now(phone, "b.cdn.sample.org");
+    h.app.count_lookup_now(phone, "www.sample.org");
+    h.app.count_lookup_now(phone, "single.example.net");
+    h.app.flush_history_now().await;
+
+    let phone_id = device_id(&h, PHONE);
+    let (status, body) = get_json(
+        &h.router,
+        &format!("/api/v1/history/lookups?range=week&device={}", phone_id.0),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{body}");
+    assert_eq!(items[0]["name"], "sample.org");
+    assert_eq!(items[0]["lookups"], 4);
+    assert_eq!(
+        items[0]["includes"],
+        json!(["a.cdn.sample.org", "b.cdn.sample.org", "www.sample.org"])
+    );
+    assert_eq!(items[1]["name"], "single.example.net");
+    assert_eq!(items[1]["includes"], json!([]));
 }
 
 #[tokio::test]

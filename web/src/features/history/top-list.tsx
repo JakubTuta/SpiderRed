@@ -5,13 +5,12 @@ import type { NamedUsageList } from '@/api/generated/NamedUsageList'
 import { HelpTip } from '@/components/layout/help-tip'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { AboutPopover } from '@/features/directory/about-popover'
+import { AlsoCounts } from '@/features/directory/also-counts'
 import { displayTitle, showsOriginalName } from '@/features/directory/about-text'
 import { formatBytes } from '@/lib/format'
 
+import { KindList } from './kind-list'
 import { rangePhrase } from './ranges'
-
-/** How many website names a group shows. The server sends up to twenty. */
-const SHOWN_NAMES = 3
 
 interface TopListProps {
   title: string
@@ -96,16 +95,12 @@ export function TopList({ title, kind, help, note, emptyText, list }: TopListPro
                 <p className="mt-1 text-xs text-muted-foreground">
                   Downloaded {formatBytes(row.received)} · Uploaded {formatBytes(row.sent)}
                 </p>
-                {row.includes.length > 0 ? (
-                  <p className="mt-1 text-xs break-all text-muted-foreground">
-                    Also counts: {row.includes.slice(0, SHOWN_NAMES).join(', ')}
-                    {row.includes.length > SHOWN_NAMES ? ' and more' : ''}
-                  </p>
-                ) : null}
+                <AlsoCounts names={row.includes} className="mt-1" />
               </li>
             ))}
           </ol>
         )}
+        <KindList kinds={list.kinds} />
         {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
       </CardContent>
     </Card>

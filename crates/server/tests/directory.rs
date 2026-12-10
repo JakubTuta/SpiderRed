@@ -263,6 +263,16 @@ async fn explains_programs_in_the_history_lists() {
     assert_eq!(title("hellotool").as_deref(), Some("Hello Greeter"));
     assert_eq!(title("mystery"), None);
     assert!(list.items.iter().all(|item| item.includes.is_empty()));
+    let kinds: Vec<(ServiceCategory, u64)> = list
+        .kinds
+        .iter()
+        .map(|kind| (kind.category, kind.received_bytes))
+        .collect();
+    assert_eq!(
+        kinds,
+        [(ServiceCategory::Browser, 5_000)],
+        "a program that only describes itself has no kind"
+    );
 }
 
 #[tokio::test]
@@ -306,6 +316,49 @@ async fn puts_the_websites_of_one_service_together_in_the_history() {
         (500, 40),
         "everything else is what the total has beyond the listed groups"
     );
+    assert_eq!(
+        list.kinds.len(),
+        1,
+        "example.org has no kind: {:?}",
+        list.kinds
+    );
+    let video = list.kinds.first().unwrap();
+    assert_eq!(video.category, ServiceCategory::Streaming);
+    assert_eq!((video.received_bytes, video.sent_bytes), (10_000, 30));
+}
+
+#[tokio::test]
+async fn puts_unknown_websites_of_one_owner_together_in_the_history() {
+    let mut h = harness().await;
+    h.source.set_dns_answers(vec![
+        lookup("a.cdn.sample.test", "198.51.100.1"),
+        lookup("b.cdn.sample.test", "198.51.100.2"),
+        lookup("www.sample.test", "198.51.100.3"),
+        lookup("lonely.example.org", "198.51.100.4"),
+    ]);
+    use_network(
+        &mut h,
+        vec![
+            program("msedge", "198.51.100.1", 1, 3_000),
+            program("msedge", "198.51.100.2", 2, 2_000),
+            program("msedge", "198.51.100.3", 3, 1_000),
+            program("msedge", "198.51.100.4", 4, 500),
+        ],
+    )
+    .await;
+
+    let list: NamedUsageList = get!(h, "/api/v1/history/websites?range=day");
+    let names: Vec<&str> = list.items.iter().map(|item| item.name.as_str()).collect();
+    assert_eq!(names, ["sample.test", "lonely.example.org"]);
+    let owner = list.items.first().unwrap();
+    assert_eq!((owner.received_bytes, owner.sent_bytes), (6_000, 6));
+    assert_eq!(
+        owner.includes,
+        ["a.cdn.sample.test", "b.cdn.sample.test", "www.sample.test"]
+    );
+    assert_eq!(owner.about, None);
+    assert!(list.items.get(1).unwrap().includes.is_empty());
+    assert!(list.kinds.is_empty(), "nothing here has a kind");
 }
 
 #[tokio::test]

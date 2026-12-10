@@ -51,6 +51,28 @@ pub(crate) fn is_public_suffix(name: &str) -> bool {
         .is_some_and(|(_, parent)| rules.wildcard.contains(parent))
 }
 
+/// The part of `name` that one owner registered: the public suffix and the label before it.
+/// `tracker.eu.example.co.uk` gives `example.co.uk`. `None` when `name` is itself a public suffix
+/// or has only one label. A name under a suffix that the list does not know counts its last label
+/// as the suffix.
+pub(crate) fn registrable_domain(name: &str) -> Option<&str> {
+    let mut previous: Option<usize> = None;
+    let mut start = 0;
+    loop {
+        if is_public_suffix(&name[start..]) {
+            break;
+        }
+        match name[start..].find('.') {
+            Some(dot) => {
+                previous = Some(start);
+                start += dot + 1;
+            }
+            None => break,
+        }
+    }
+    previous.map(|from| &name[from..])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,5 +116,42 @@ mod tests {
         assert!(!is_public_suffix(""));
         assert!(!is_public_suffix("."));
         assert!(!is_public_suffix("COM"), "names are compared in lower case");
+    }
+
+    #[test]
+    fn finds_what_one_owner_registered() {
+        assert_eq!(registrable_domain("example.com"), Some("example.com"));
+        assert_eq!(registrable_domain("www.example.com"), Some("example.com"));
+        assert_eq!(
+            registrable_domain("r3---sn-abc.eu.example.co.uk"),
+            Some("example.co.uk")
+        );
+        assert_eq!(registrable_domain("a.b.allegro.pl"), Some("allegro.pl"));
+    }
+
+    #[test]
+    fn finds_nothing_for_a_suffix_or_a_single_label() {
+        for name in ["com", "co.uk", "localhost", ""] {
+            assert_eq!(registrable_domain(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn counts_the_last_label_as_the_suffix_when_the_list_does_not_know_it() {
+        assert_eq!(registrable_domain("printer.lan"), Some("printer.lan"));
+        assert_eq!(registrable_domain("a.printer.lan"), Some("printer.lan"));
+    }
+
+    #[test]
+    fn follows_a_wildcard_and_its_exception_for_the_registered_part() {
+        // `*.ck` makes `b.ck` a suffix, so the owner registered `a.b.ck`. `www.ck` is no suffix.
+        assert_eq!(registrable_domain("x.a.b.ck"), Some("a.b.ck"));
+        assert_eq!(registrable_domain("x.www.ck"), Some("www.ck"));
+    }
+
+    #[test]
+    fn keeps_hosts_of_private_owners_whole_below_their_suffix() {
+        // Private suffixes (`github.io`) are not in the ICANN section, so this is by design.
+        assert_eq!(registrable_domain("someone.github.io"), Some("github.io"));
     }
 }

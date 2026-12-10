@@ -12,7 +12,7 @@ use spiderred_core::api::{
     HistoryRange, HistoryResolution, NamedLookup, NamedLookupList, NamedUsage, NamedUsageList,
     NewSpeedTest, QualityHistory, SpeedTestList, SpeedTestResult, UsageHistory,
 };
-use spiderred_core::directory::group_websites;
+use spiderred_core::directory::{group_websites, kinds_of};
 use spiderred_core::dns_sensor::{coverage, is_encrypted_dns_name};
 use spiderred_core::history::{self, NameKind, Scope};
 use spiderred_core::live::Resource;
@@ -33,6 +33,9 @@ const TOP_NAMES: usize = 10;
 /// How many websites are read before they are grouped by service. One service can have dozens of
 /// names, so the busiest ten names would be one service and its helpers.
 const WEBSITE_CANDIDATES: usize = 500;
+
+/// How many programs are read, so that the kinds add up what more than the top ten used.
+const PROGRAM_CANDIDATES: usize = 100;
 
 /// How many devices the presence view lists.
 const MOST_DEVICES: usize = 50;
@@ -213,7 +216,7 @@ async fn top_list(
     let resolution = window.range.resolution();
     let (from, to) = (window.from_ms, window.to_ms);
     let candidates = match kind {
-        NameKind::Program => TOP_NAMES,
+        NameKind::Program => PROGRAM_CANDIDATES,
         NameKind::Website => WEBSITE_CANDIDATES,
     };
     let (items, files, total) = with_store(&state.store, move |store| {
@@ -235,7 +238,10 @@ async fn top_list(
         Ok((items, files, total))
     })
     .await?;
-    let items = explain(kind, items, &files);
+    let filter = state.blocking.filter.current();
+    let mut items = explain(kind, items, &files, &|name| filter.is_listed(name));
+    let kinds = kinds_of(&items);
+    items.truncate(TOP_NAMES);
     let listed = items.iter().fold((0_u64, 0_u64), |(received, sent), item| {
         (
             received.saturating_add(item.received_bytes),
@@ -247,12 +253,18 @@ async fn top_list(
         items,
         other_received_bytes: total.0.saturating_sub(listed.0),
         other_sent_bytes: total.1.saturating_sub(listed.1),
+        kinds,
     }))
 }
 
 /// Adds the plain words: to a program from the directory or what its file says, and to websites
-/// of one service together (ADR-025).
-fn explain(kind: NameKind, items: Vec<NamedUsage>, files: &ProgramFiles) -> Vec<NamedUsage> {
+/// of one service or owner together (ADR-025, ADR-046). Returns every row, biggest first.
+fn explain(
+    kind: NameKind,
+    items: Vec<NamedUsage>,
+    files: &ProgramFiles,
+    listed: &dyn Fn(&str) -> bool,
+) -> Vec<NamedUsage> {
     match kind {
         NameKind::Program => items
             .into_iter()
@@ -261,7 +273,7 @@ fn explain(kind: NameKind, items: Vec<NamedUsage>, files: &ProgramFiles) -> Vec<
                 ..item
             })
             .collect(),
-        NameKind::Website => group_websites(items, TOP_NAMES),
+        NameKind::Website => group_websites(items, listed),
     }
 }
 
@@ -420,7 +432,9 @@ async fn lookups(
     })
     .await?;
 
-    let items = named_lookups(names, TOP_NAMES);
+    let filter = state.blocking.filter.current();
+    let mut items = named_lookups(names, &|name| filter.is_listed(name));
+    items.truncate(TOP_NAMES);
     let listed = items
         .iter()
         .fold(0_u64, |sum, item| sum.saturating_add(item.lookups));
@@ -432,9 +446,9 @@ async fn lookups(
     }))
 }
 
-/// Names with how often they were asked for and blocked, put together by service (ADR-025), the
-/// `limit` that were asked for most.
-fn named_lookups(names: Vec<AskedName>, limit: usize) -> Vec<NamedLookup> {
+/// Names with how often they were asked for and blocked, put together by service or owner
+/// (ADR-025, ADR-046), the ones asked for most first.
+fn named_lookups(names: Vec<AskedName>, listed: &dyn Fn(&str) -> bool) -> Vec<NamedLookup> {
     // Grouping works on bytes. Lookups go in as "received" and blocked ones as "sent", and both
     // come out as counts.
     let counted = names
@@ -447,7 +461,7 @@ fn named_lookups(names: Vec<AskedName>, limit: usize) -> Vec<NamedLookup> {
             includes: Vec::new(),
         })
         .collect();
-    group_websites(counted, limit)
+    group_websites(counted, listed)
         .into_iter()
         .map(|group| NamedLookup {
             name: group.name,
@@ -477,7 +491,8 @@ async fn blocked(
     })
     .await?;
     // Services are put together first and then ordered by what was blocked, not by what was asked.
-    let mut items = named_lookups(names, WEBSITE_CANDIDATES);
+    let filter = state.blocking.filter.current();
+    let mut items = named_lookups(names, &|name| filter.is_listed(name));
     items.sort_by(|a, b| b.blocked.cmp(&a.blocked).then_with(|| a.name.cmp(&b.name)));
     items.truncate(TOP_NAMES);
     let sum = |value: fn(&spiderred_core::history::SensorRow) -> u64| {

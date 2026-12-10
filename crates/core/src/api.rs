@@ -1018,6 +1018,22 @@ pub struct NamedUsageList {
     pub other_received_bytes: u64,
     /// Bytes uploaded by everything that is not listed.
     pub other_sent_bytes: u64,
+    /// What the names read for this list were for, biggest first. Names with no known kind are
+    /// left out.
+    pub kinds: Vec<KindUsage>,
+}
+
+/// Bytes of the names of one kind, such as video or updates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KindUsage {
+    /// The kind.
+    pub category: ServiceCategory,
+    /// Bytes downloaded.
+    pub received_bytes: u64,
+    /// Bytes uploaded.
+    pub sent_bytes: u64,
 }
 
 /// How long one device was online in each bucket.
@@ -1190,6 +1206,9 @@ pub enum AboutSource {
     Directory,
     /// What the program's file says about itself. SpiderRed has not checked it.
     ProgramFile,
+    /// The name is on a block list that is switched on, and the directory does not know it
+    /// (ADR-046).
+    BlockList,
 }
 
 /// A plain-language explanation of a program or a website.

@@ -215,8 +215,8 @@ export interface FakeHistory {
 export function initialHistory(): FakeHistory {
   return {
     usage: [],
-    programs: { items: [], otherReceivedBytes: 0, otherSentBytes: 0 },
-    websites: { items: [], otherReceivedBytes: 0, otherSentBytes: 0 },
+    programs: { items: [], otherReceivedBytes: 0, otherSentBytes: 0, kinds: [] },
+    websites: { items: [], otherReceivedBytes: 0, otherSentBytes: 0, kinds: [] },
     devices: { starts: [], watchedSeconds: [], items: [] },
     requestedRanges: [],
     deletions: 0,

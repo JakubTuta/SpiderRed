@@ -116,6 +116,7 @@ describe('HistoryPage', () => {
       ],
       otherReceivedBytes: 0,
       otherSentBytes: 0,
+      kinds: [],
     }
     fake.history.websites = {
       items: [
@@ -140,6 +141,7 @@ describe('HistoryPage', () => {
       ],
       otherReceivedBytes: 0,
       otherSentBytes: 0,
+      kinds: [],
     }
     const user = userEvent.setup()
     renderWithProviders(<Page />)
@@ -168,6 +170,47 @@ describe('HistoryPage', () => {
     expect(within(websites).getByRole('button', { name: 'What is YouTube?' })).toBeInTheDocument()
   })
 
+  it('says what the websites were used for, biggest first, and counts only what is known', async () => {
+    fake.history.usage = [bucket(0)]
+    fake.history.websites = {
+      items: [
+        {
+          name: 'YouTube',
+          receivedBytes: 6_000_000_000,
+          sentBytes: 50_000_000,
+          about: null,
+          includes: [],
+        },
+      ],
+      otherReceivedBytes: 0,
+      otherSentBytes: 0,
+      kinds: [
+        { category: 'streaming', receivedBytes: 6_000_000_000, sentBytes: 50_000_000 },
+        { category: 'updates', receivedBytes: 1_000_000_000, sentBytes: 0 },
+      ],
+    }
+    renderWithProviders(<Page />)
+
+    const websites = await screen.findByRole('region', { name: 'Websites that used the most data' })
+    const kinds = within(websites).getByRole('list', { name: 'Kinds, biggest first' })
+    const rows = within(kinds).getAllByRole('listitem')
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('Video and music'),
+      expect.stringContaining('Updates'),
+    ])
+    expect(rows[0]).toHaveTextContent('6.0 GB')
+    expect(rows[1]).toHaveTextContent('1.0 GB')
+    expect(within(websites).getByText(/Only names that SpiderRed knows are counted/)).toBeVisible()
+  })
+
+  it('shows no kinds when none of the names is known', async () => {
+    fake.history.usage = [bucket(0)]
+    renderWithProviders(<Page />)
+
+    await screen.findByRole('region', { name: 'Websites that used the most data' })
+    expect(screen.queryByRole('list', { name: 'Kinds, biggest first' })).not.toBeInTheDocument()
+  })
+
   it('lists the programs and websites that used the most, and everything else', async () => {
     fake.history.usage = [bucket(0)]
     fake.history.programs = {
@@ -189,6 +232,7 @@ describe('HistoryPage', () => {
       ],
       otherReceivedBytes: 100_000_000,
       otherSentBytes: 5_000_000,
+      kinds: [],
     }
     fake.history.websites = {
       items: [
@@ -202,6 +246,7 @@ describe('HistoryPage', () => {
       ],
       otherReceivedBytes: 0,
       otherSentBytes: 0,
+      kinds: [],
     }
     renderWithProviders(<Page />)
 

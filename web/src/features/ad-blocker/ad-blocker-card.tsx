@@ -12,6 +12,7 @@ import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useBlockLists } from '@/features/blocking/use-block-lists'
 import { AboutPopover } from '@/features/directory/about-popover'
+import { AlsoCounts } from '@/features/directory/also-counts'
 import { displayTitle, showsOriginalName } from '@/features/directory/about-text'
 import { availableRanges, fitRange, parseRange, rangePhrase } from '@/features/history/ranges'
 import { useLookupSensor } from '@/features/lookups/use-lookups'
@@ -191,21 +192,24 @@ function StatsText({ stats, range }: { stats: BlockedStats; range: HistoryRange 
           <p className="text-sm font-medium">Blocked most</p>
           <ol aria-label="Websites blocked most" className="space-y-1">
             {stats.items.map((item) => (
-              <li key={item.name} className="flex items-baseline justify-between gap-3 text-sm">
-                <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                  <span className="font-medium break-all">
-                    {displayTitle(item.name, item.about)}
+              <li key={item.name} className="text-sm">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                    <span className="font-medium break-all">
+                      {displayTitle(item.name, item.about)}
+                    </span>
+                    {showsOriginalName(item.name, item.about) ? (
+                      <span className="break-all text-muted-foreground">{item.name}</span>
+                    ) : null}
+                    {item.about ? (
+                      <AboutPopover name={item.name} about={item.about} kind="website" />
+                    ) : null}
                   </span>
-                  {showsOriginalName(item.name, item.about) ? (
-                    <span className="break-all text-muted-foreground">{item.name}</span>
-                  ) : null}
-                  {item.about ? (
-                    <AboutPopover name={item.name} about={item.about} kind="website" />
-                  ) : null}
-                </span>
-                <span className="shrink-0 tabular-nums">
-                  blocked {plural(item.blocked, 'time')}
-                </span>
+                  <span className="shrink-0 tabular-nums">
+                    blocked {plural(item.blocked, 'time')}
+                  </span>
+                </div>
+                <AlsoCounts names={item.includes} />
               </li>
             ))}
           </ol>

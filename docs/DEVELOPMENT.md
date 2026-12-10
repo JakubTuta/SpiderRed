@@ -55,7 +55,7 @@ Refresh the first two before a release and commit the diff. Never copy text from
 | `programs.tsv` | program file name without `.exe`, lower case, service id |
 | `websites.tsv` | ending of a website name, lower case, service id |
 
-A website name matches the longest ending at a dot boundary. After an edit run `cargo test -p spiderred-core directory`: it checks unique keys, valid references, every service used, title up to 40 characters, explanation up to 200 characters and two sentences, a calm tone, and no generic file names such as `setup` or `helper`. A program that is not listed shows what its own file says about itself (`FileDescription`, `CompanyName`), worded "describes itself as".
+A website name matches the longest ending at a dot boundary. Names it does not match are grouped by registrable domain (ADR-046); try it with `cargo test -p spiderred-core directory`. Choose the category with care: Windows, Security and Updates protect a program from being blocked (`control/protection.rs`). After an edit run `cargo test -p spiderred-core directory`: it checks unique keys, valid references, every service used, title up to 40 characters, explanation up to 200 characters and two sentences, a calm tone, and no generic file names such as `setup` or `helper`. A program that is not listed shows what its own file says about itself (`FileDescription`, `CompanyName`), worded "describes itself as".
 
 ## Where data lives
 

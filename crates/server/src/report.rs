@@ -67,7 +67,7 @@ pub(crate) fn gather(
             sum.saturating_add(program.received_bytes)
                 .saturating_add(program.sent_bytes)
         });
-    let websites = group_websites(
+    let mut websites = group_websites(
         store.top_names(
             NameKind::Website,
             HistoryResolution::Day,
@@ -75,8 +75,9 @@ pub(crate) fn gather(
             last_ms,
             WEBSITES_READ,
         )?,
-        WEBSITES_SHOWN,
+        &|_| false,
     );
+    websites.truncate(WEBSITES_SHOWN);
 
     let week = week_report(&WeekInput {
         window,

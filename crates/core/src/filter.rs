@@ -342,6 +342,16 @@ impl DnsFilter {
         self.clients.get(&client.to_canonical()).copied()
     }
 
+    /// Whether a block list that is switched on holds `name`, so that SpiderRed can call it ads
+    /// or tracking (ADR-046). Rules do not count, and neither does a name that is never blocked.
+    pub fn is_listed(&self, name: &str) -> bool {
+        let name = clean(name);
+        !is_never_blocked(&name)
+            && self.lists.iter().any(|list| {
+                list.blocked.covers_clean(&name) && !list.exceptions.covers_clean(&name)
+            })
+    }
+
     /// What to do with a lookup of `name` from `device`, and why. In this order, the first line
     /// that matches decides: an allow rule for the device or the whole home lets it go on; a
     /// block rule for the device, then one for the whole home, blocks it; a block list blocks it
@@ -841,6 +851,45 @@ mod tests {
             filter.judge(ip(PHONE), "cdn.example").block,
             Some(Hit::Rule(RuleId(1)))
         );
+    }
+
+    #[test]
+    fn says_a_name_is_listed_when_a_list_holds_it_and_lets_no_exception_through() {
+        let filter = DnsFilter::new(
+            clients(),
+            vec![rule(1, &["rule-only.example"], None, false, false)],
+            vec![
+                list(
+                    "ads",
+                    &["tracker.example"],
+                    &["fine.tracker.example"],
+                    false,
+                ),
+                list(
+                    "watched",
+                    &["only-watched.example", "github.com"],
+                    &[],
+                    true,
+                ),
+            ],
+        );
+        assert!(filter.is_listed("tracker.example"));
+        assert!(filter.is_listed("A.Tracker.example."));
+        assert!(
+            filter.is_listed("only-watched.example"),
+            "a list that only watches still counts"
+        );
+        assert!(
+            !filter.is_listed("fine.tracker.example"),
+            "the list lets it through"
+        );
+        assert!(!filter.is_listed("rule-only.example"), "rules do not count");
+        assert!(
+            !filter.is_listed("api.github.com"),
+            "never blocked, so never called ads"
+        );
+        assert!(!filter.is_listed("example.org"));
+        assert!(!DnsFilter::default().is_listed("tracker.example"));
     }
 
     #[test]

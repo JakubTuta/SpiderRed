@@ -119,3 +119,188 @@ ad-networks	ads		Ad networks	Services that show ads on many websites.
 web-statistics	ads		Website statistics	Services that count and study the visitors of websites.
 shared-code	cdn		Shared code and fonts	Websites load common code and fonts from these servers, so they do not have to keep their own copy.
 delivery-networks	cdn		Delivery network	A delivery network. Many websites use it to load faster.
+prime-video	streaming	Amazon	Prime Video	Streams films and series from Amazon.
+hbo-max	streaming	Warner Bros. Discovery	Max (HBO)	Streams series and films from HBO and others.
+hulu	streaming	Disney	Hulu	Streams series and films, mostly in the United States.
+paramount-plus	streaming	Paramount	Paramount+	Streams series, films and sport.
+peacock	streaming	NBCUniversal	Peacock	Streams series and films from NBCUniversal.
+crunchyroll	streaming	Sony	Crunchyroll	Streams anime.
+tubi	streaming	Fox	Tubi	Streams films and series with ads, free of charge.
+pluto-tv	streaming	Paramount	Pluto TV	Streams TV channels and films with ads, free of charge.
+vimeo	streaming	Vimeo	Vimeo	A site for watching and sharing videos. Many websites play their videos from it.
+dailymotion	streaming	Dailymotion	Dailymotion	A site for watching and sharing videos.
+soundcloud	streaming	SoundCloud	SoundCloud	Streams music and podcasts that people upload.
+deezer	streaming	Deezer	Deezer	Streams music and podcasts.
+tidal	streaming	Tidal	Tidal	Streams music.
+pandora	streaming	SiriusXM	Pandora	Streams music radio, mostly in the United States.
+audible	streaming	Amazon	Audible	Streams and downloads audiobooks.
+jellyfin	streaming	Jellyfin	Jellyfin	A program that shares your own films and music with the devices at home.
+kodi	streaming	Kodi	Kodi	A media center for playing films, music and photos.
+cda	streaming	CDA	CDA	A Polish site for watching films and videos.
+tvn-player	streaming	TVN	Player and TVN	Streams Polish TV channels, series and news.
+polsat-ipla	streaming	Polsat	Ipla and Polsat Box Go	Streams Polish TV channels and series.
+tvp	streaming	TVP	TVP	Polish public TV: live channels and programs on demand.
+linkedin	social	Microsoft	LinkedIn	A social network for work and jobs.
+pinterest	social	Pinterest	Pinterest	A site for finding and saving pictures and ideas.
+snapchat	social	Snap	Snapchat	A chat and photo sharing app.
+tumblr	social	Automattic	Tumblr	A site for blogs and sharing pictures.
+bluesky	social	Bluesky	Bluesky	A social network for short posts.
+vk	social	VK	VK	A social network that is popular in Russia and nearby countries.
+quora	social	Quora	Quora	A site for questions and answers.
+medium	social	Medium	Medium	A site where people publish articles.
+imgur	social	Imgur	Imgur	A site for sharing pictures and GIFs.
+giphy	social	Giphy	Giphy	Animated pictures (GIFs) that chat apps and websites show.
+viber	chat	Rakuten	Viber	Chat and calls.
+wechat	chat	Tencent	WeChat	Chat, calls and payments, mostly in China.
+teamspeak	chat	TeamSpeak	TeamSpeak	Voice chat that gamers use to talk while they play.
+google-meet	chat	Google	Google Meet	Video meetings from Google.
+gmail	office	Google	Gmail	Google's email.
+google-maps	other	Google	Google Maps	Maps and directions.
+google-photos	cloudStorage	Google	Google Photos	Keeps your photos and videos online.
+google-play	devices	Google	Google Play	The app store of Android phones and tablets. It also updates the apps.
+android-connection-check	devices	Google	Android connection check	Android phones ask these addresses whether the internet works. They do it often, and it is normal.
+google-push	devices	Google	Google push messages	Android phones, Chrome and many apps use it to get notifications at once.
+apple-push	devices	Apple	Apple push messages	iPhones, iPads and Macs use it to get notifications at once.
+apple-connection-check	devices	Apple	Apple connection check	Apple devices ask this address whether the internet works. They do it often, and it is normal.
+google-gemini	other	Google	Gemini	Google's AI chat assistant.
+microsoft-copilot	other	Microsoft	Copilot	Microsoft's AI chat assistant.
+perplexity	other	Perplexity	Perplexity	An AI search assistant.
+notion	office	Notion	Notion	Notes, documents and to-do lists online.
+evernote	office	Bending Spoons	Evernote	Notes and documents online.
+atlassian	office	Atlassian	Atlassian (Jira, Trello)	Tools that teams use to plan tasks and projects.
+figma	office	Figma	Figma	Design and drawing in the browser.
+canva	office	Canva	Canva	Makes posters, slides and pictures in the browser.
+miro	office	Miro	Miro	An online whiteboard for teams.
+asana	office	Asana	Asana	Task and project planning for teams.
+proton-mail	office	Proton	Proton Mail	An email service that encrypts your messages.
+zoho	office	Zoho	Zoho	Email, documents and business tools.
+grammarly	office	Grammarly	Grammarly	Checks your spelling and writing as you type.
+libreoffice	office	The Document Foundation	LibreOffice	A free office program for documents and spreadsheets. It checks for updates.
+wetransfer	cloudStorage	WeTransfer	WeTransfer	Sends big files to other people by a link.
+box	cloudStorage	Box	Box	Keeps files online and shares them.
+mega	cloudStorage	Mega	MEGA	Keeps files online.
+nextcloud	cloudStorage	Nextcloud	Nextcloud	Keeps files on a server of your choice, which can be your own.
+syncthing	cloudStorage	Syncthing	Syncthing	Keeps folders the same on several devices, with no company server in between.
+lastpass	security	LastPass	LastPass	Keeps your passwords.
+bitwarden	security	Bitwarden	Bitwarden	Keeps your passwords.
+1password	security	1Password	1Password	Keeps your passwords.
+mcafee	security	McAfee	McAfee	An antivirus program.
+norton	security	Gen Digital	Norton	An antivirus program.
+sophos	security	Sophos	Sophos	An antivirus program.
+trend-micro	security	Trend Micro	Trend Micro	An antivirus program.
+surfshark	security	Surfshark	Surfshark	A VPN. It sends your traffic through another place.
+mullvad	security	Mullvad	Mullvad VPN	A VPN. It sends your traffic through another place.
+openvpn	security	OpenVPN	OpenVPN	A VPN. It sends your traffic through another place.
+tailscale	security	Tailscale	Tailscale	Links your own devices in a private network over the internet.
+gog	games	CD Projekt	GOG	A store and launcher for PC games.
+itch-io	games	itch.io	itch.io	A store for small and independent games.
+xbox	games	Microsoft	Xbox	The Xbox app and network: games, friends and downloads on PC and console.
+playstation	games	Sony	PlayStation	The PlayStation network: games, friends and downloads.
+nintendo	games	Nintendo	Nintendo	The Nintendo network: games and downloads for the Switch.
+rockstar	games	Rockstar Games	Rockstar Games	Games like GTA and Red Dead Redemption, with their online services.
+counter-strike	games	Valve	Counter-Strike	A shooting game. It talks to game servers.
+dota-2	games	Valve	Dota 2	A team strategy game. It talks to game servers.
+hoyoverse	games	HoYoverse	HoYoverse	Maker of Genshin Impact and Honkai: Star Rail.
+wargaming	games	Wargaming	Wargaming	Maker of World of Tanks and World of Warships.
+supercell	games	Supercell	Supercell	Maker of Clash of Clans, Brawl Stars and other mobile games.
+king	games	King	King	Maker of Candy Crush and other mobile games.
+unity	developer	Unity	Unity	A game engine. Many games use it and check in with its servers.
+ring	devices	Amazon	Ring	Doorbells and cameras.
+wyze	devices	Wyze	Wyze	Cameras and smart plugs.
+arlo	devices	Arlo	Arlo	Security cameras.
+eufy	devices	Anker	Eufy	Cameras, doorbells and robot vacuums.
+reolink	devices	Reolink	Reolink	Security cameras.
+hikvision	devices	Hikvision	Hikvision and EZVIZ	Security cameras and video recorders.
+google-nest	devices	Google	Google Nest	Thermostats, cameras and speakers.
+amazon-alexa	devices	Amazon	Amazon Alexa and Echo	Echo speakers and other Alexa devices. They ask Amazon's servers when you speak to them.
+smartthings	devices	Samsung	SmartThings	Controls smart devices from Samsung and other makers.
+xiaomi	devices	Xiaomi	Xiaomi	Phones, TVs, robot vacuums and smart devices from Xiaomi.
+huawei	devices	Huawei	Huawei	Phones, routers and other devices from Huawei.
+oneplus	devices	OnePlus	OnePlus	Phones from OnePlus.
+oppo	devices	Oppo	Oppo	Phones from Oppo.
+lg	devices	LG	LG	TVs and other devices from LG.
+bose	devices	Bose	Bose	Speakers and headphones.
+shelly	devices	Shelly	Shelly	Smart switches and plugs.
+ewelink	devices	CoolKit	eWeLink and Sonoff	Smart switches and plugs.
+home-assistant	devices	Home Assistant	Home Assistant	A program that controls the smart devices at home.
+asus	devices	Asus	Asus	Routers and PCs from Asus.
+netgear	devices	Netgear	Netgear	Routers and network devices.
+ubiquiti	devices	Ubiquiti	Ubiquiti UniFi	Routers, access points and cameras.
+avm-fritz	devices	AVM	AVM Fritz!Box	Routers from AVM.
+d-link	devices	D-Link	D-Link	Routers and cameras from D-Link.
+hp	devices	HP	HP	PCs and printers from HP.
+canon	devices	Canon	Canon	Printers and cameras.
+epson	devices	Epson	Epson	Printers and scanners.
+brother	devices	Brother	Brother	Printers.
+dell	devices	Dell	Dell	PCs from Dell. They check for driver updates.
+lenovo	devices	Lenovo	Lenovo	PCs and tablets from Lenovo. They check for driver updates.
+acer	devices	Acer	Acer	PCs from Acer.
+garmin	devices	Garmin	Garmin	Watches and GPS devices.
+fitbit	devices	Google	Fitbit	Fitness trackers and watches.
+corsair	devices	Corsair	Corsair	Keyboards, mice and PC parts.
+ebay	shopping	eBay	eBay	An online marketplace.
+allegro	shopping	Allegro	Allegro	The biggest online marketplace in Poland.
+olx	shopping	OLX	OLX	A site for selling and buying used things.
+aliexpress	shopping	Alibaba	AliExpress	An online shop with goods from China.
+temu	shopping	PDD	Temu	An online shop with goods from China.
+shein	shopping	Shein	Shein	An online clothes shop.
+etsy	shopping	Etsy	Etsy	An online marketplace for handmade and vintage things.
+walmart	shopping	Walmart	Walmart	An online shop of the American store chain.
+zalando	shopping	Zalando	Zalando	An online fashion shop.
+paypal	shopping	PayPal	PayPal	Pays for things online.
+stripe	shopping	Stripe	Stripe	Handles card payments for online shops.
+shopify	shopping	Shopify	Shopify	Runs online shops. Many small shops use it.
+inpost	other	InPost	InPost	A Polish parcel service with pick-up lockers.
+booking	other	Booking Holdings	Booking.com	A site for booking hotels and trips.
+airbnb	other	Airbnb	Airbnb	A site for renting rooms and homes for trips.
+uber	other	Uber	Uber	Rides and food delivery.
+bolt	other	Bolt	Bolt	Rides and food delivery.
+strava	other	Strava	Strava	Tracks runs and bike rides.
+duolingo	other	Duolingo	Duolingo	A language learning app.
+imdb	other	Amazon	IMDb	A database of films and series.
+bbc	other	BBC	BBC	News, programs and radio from the British broadcaster.
+archive-org	other	Internet Archive	Internet Archive	A library of old websites, books, films and music.
+yahoo	search	Yahoo	Yahoo	A web portal with search, news and email.
+duckduckgo	search	DuckDuckGo	DuckDuckGo	A search engine that says it does not follow what you search for.
+yandex	search	Yandex	Yandex	A search engine and web portal that is popular in Russia and nearby countries.
+onet	search	Ringier Axel Springer	Onet	A Polish news portal.
+wp-pl	search	Wirtualna Polska	WP	A Polish news portal and email.
+interia	search	Interia	Interia	A Polish news portal and email.
+wordpress	other	Automattic	WordPress	Many websites are built with it. It loads updates, plugins and pictures from these addresses.
+stack-overflow	developer	Stack Exchange	Stack Overflow	Questions and answers for programmers.
+gitlab	developer	GitLab	GitLab	A site that keeps code for programmers, like GitHub.
+sourceforge	developer	SourceForge	SourceForge	A site where programs are published for download.
+visual-studio	developer	Microsoft	Visual Studio	A big program for writing software.
+android-studio	developer	Google	Android Studio	A program for building Android apps.
+go-language	developer	Google	Go	Tools for programmers who use the Go language.
+dotnet	developer	Microsoft	.NET	Tools for programmers who build programs with .NET.
+java	developer	Oracle	Java	Many programs and games, such as Minecraft, run on Java. What they connect to depends on the program.
+ruby	developer	Ruby	Ruby	Tools for programmers who use Ruby.
+sublime-text	developer	Sublime HQ	Sublime Text	A program for writing code and text. It checks for updates.
+notepad-plus-plus	developer	Notepad++	Notepad++	A program for writing text and code. It checks for updates.
+filezilla	developer	FileZilla	FileZilla	Sends files to web servers over FTP.
+cursor	developer	Anysphere	Cursor	A code editor with an AI helper.
+curl	developer	curl	curl	A command-line tool that downloads from the web. Scripts and installers often use it.
+ssh	developer	OpenSSH	SSH	A command-line tool that opens a secure link to another computer.
+wsl	developer	Microsoft	Windows Subsystem for Linux	Runs Linux programs on Windows.
+virtualbox	developer	Oracle	VirtualBox	Runs a second operating system in a window.
+vmware	developer	Broadcom	VMware	Runs a second operating system in a window.
+powershell	developer	Microsoft	PowerShell	A command-line tool of Windows. Admin tools and scripts use it, so what it connects to depends on the script.
+windows-search	windows	Microsoft	Windows search	The search box of Windows. It can look on the web too.
+windows-widgets	windows	Microsoft	Windows widgets	The panel with news and weather.
+ccleaner	other	Gen Digital	CCleaner	A program that cleans up the PC. It checks for updates.
+linux-sources	updates		Linux software sources	Download addresses for Linux updates. Linux on Windows (WSL) and other Linux devices use them.
+vercel	cloud	Vercel	Vercel	Rents out computers where websites and apps run. Many of them live there.
+netlify	cloud	Netlify	Netlify	Rents out computers where websites and apps run. Many of them live there.
+heroku	cloud	Salesforce	Heroku	Rents out computers where websites and apps run. Many of them live there.
+digitalocean	cloud	DigitalOcean	DigitalOcean	Rents out computers where websites and apps run. Many of them live there.
+ovh	cloud	OVHcloud	OVHcloud	Rents out computers where websites and apps run. Many of them live there.
+hetzner	cloud	Hetzner	Hetzner	Rents out computers where websites and apps run. Many of them live there.
+oracle-cloud	cloud	Oracle	Oracle Cloud	Rents out computers where websites and apps run. Many of them live there.
+alibaba-cloud	cloud	Alibaba	Alibaba Cloud	Rents out computers where websites and apps run. Many of them live there.
+tencent	cloud	Tencent	Tencent	The company behind WeChat and many games. It also rents out computers.
+public-dns	other		Public name servers	A name server answers "where does this website live?". Some programs and devices use a public one instead of your router.
+ip-lookup	other		Address check	Programs ask these sites which public address your home uses. It is a small question and a common one.
+speed-tests	other		Internet speed tests	Sites and apps that measure how fast your internet is.
+cookie-banners	other		Cookie questions	Many websites use these to ask whether they may keep cookies.
+captcha	other		Checks that you are a person	Websites use these to tell people from programs, for example with a puzzle.
