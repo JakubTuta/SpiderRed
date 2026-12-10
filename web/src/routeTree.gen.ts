@@ -20,6 +20,8 @@ import { Route as LookupsRouteImport } from './routes/lookups'
 import { Route as ProtectionRouteImport } from './routes/protection'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as UsageRouteImport } from './routes/usage'
+import { Route as DevicesIndexRouteImport } from './routes/devices.index'
+import { Route as DevicesIdRouteImport } from './routes/devices.$id'
 import { Route as UsageIndexRouteImport } from './routes/usage.index'
 import { Route as UsagePastRouteImport } from './routes/usage.past'
 
@@ -78,6 +80,16 @@ const UsageRoute = UsageRouteImport.update({
   path: '/usage',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DevicesIndexRoute = DevicesIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => DevicesRoute,
+} as any)
+const DevicesIdRoute = DevicesIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => DevicesRoute,
+} as any)
 const UsageIndexRoute = UsageIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -93,7 +105,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/activity': typeof ActivityRoute
   '/blocking': typeof BlockingRoute
-  '/devices': typeof DevicesRoute
+  '/devices': typeof DevicesRouteWithChildren
   '/help': typeof HelpRoute
   '/history': typeof HistoryRoute
   '/live': typeof LiveRoute
@@ -101,21 +113,24 @@ export interface FileRoutesByFullPath {
   '/protection': typeof ProtectionRoute
   '/settings': typeof SettingsRoute
   '/usage': typeof UsageRouteWithChildren
+  '/devices/$id': typeof DevicesIdRoute
   '/usage/past': typeof UsagePastRoute
+  '/devices/': typeof DevicesIndexRoute
   '/usage/': typeof UsageIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/activity': typeof ActivityRoute
   '/blocking': typeof BlockingRoute
-  '/devices': typeof DevicesRoute
   '/help': typeof HelpRoute
   '/history': typeof HistoryRoute
   '/live': typeof LiveRoute
   '/lookups': typeof LookupsRoute
   '/protection': typeof ProtectionRoute
   '/settings': typeof SettingsRoute
+  '/devices/$id': typeof DevicesIdRoute
   '/usage/past': typeof UsagePastRoute
+  '/devices': typeof DevicesIndexRoute
   '/usage': typeof UsageIndexRoute
 }
 export interface FileRoutesById {
@@ -123,7 +138,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/activity': typeof ActivityRoute
   '/blocking': typeof BlockingRoute
-  '/devices': typeof DevicesRoute
+  '/devices': typeof DevicesRouteWithChildren
   '/help': typeof HelpRoute
   '/history': typeof HistoryRoute
   '/live': typeof LiveRoute
@@ -131,7 +146,9 @@ export interface FileRoutesById {
   '/protection': typeof ProtectionRoute
   '/settings': typeof SettingsRoute
   '/usage': typeof UsageRouteWithChildren
+  '/devices/$id': typeof DevicesIdRoute
   '/usage/past': typeof UsagePastRoute
+  '/devices/': typeof DevicesIndexRoute
   '/usage/': typeof UsageIndexRoute
 }
 export interface FileRouteTypes {
@@ -148,21 +165,24 @@ export interface FileRouteTypes {
     | '/protection'
     | '/settings'
     | '/usage'
+    | '/devices/$id'
     | '/usage/past'
+    | '/devices/'
     | '/usage/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/activity'
     | '/blocking'
-    | '/devices'
     | '/help'
     | '/history'
     | '/live'
     | '/lookups'
     | '/protection'
     | '/settings'
+    | '/devices/$id'
     | '/usage/past'
+    | '/devices'
     | '/usage'
   id:
     | '__root__'
@@ -177,7 +197,9 @@ export interface FileRouteTypes {
     | '/protection'
     | '/settings'
     | '/usage'
+    | '/devices/$id'
     | '/usage/past'
+    | '/devices/'
     | '/usage/'
   fileRoutesById: FileRoutesById
 }
@@ -185,7 +207,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ActivityRoute: typeof ActivityRoute
   BlockingRoute: typeof BlockingRoute
-  DevicesRoute: typeof DevicesRoute
+  DevicesRoute: typeof DevicesRouteWithChildren
   HelpRoute: typeof HelpRoute
   HistoryRoute: typeof HistoryRoute
   LiveRoute: typeof LiveRoute
@@ -274,6 +296,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UsageRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/devices/': {
+      id: '/devices/'
+      path: '/'
+      fullPath: '/devices/'
+      preLoaderRoute: typeof DevicesIndexRouteImport
+      parentRoute: typeof DevicesRoute
+    }
+    '/devices/$id': {
+      id: '/devices/$id'
+      path: '/$id'
+      fullPath: '/devices/$id'
+      preLoaderRoute: typeof DevicesIdRouteImport
+      parentRoute: typeof DevicesRoute
+    }
     '/usage/': {
       id: '/usage/'
       path: '/'
@@ -291,6 +327,19 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface DevicesRouteChildren {
+  DevicesIdRoute: typeof DevicesIdRoute
+  DevicesIndexRoute: typeof DevicesIndexRoute
+}
+
+const DevicesRouteChildren: DevicesRouteChildren = {
+  DevicesIdRoute: DevicesIdRoute,
+  DevicesIndexRoute: DevicesIndexRoute,
+}
+
+const DevicesRouteWithChildren =
+  DevicesRoute._addFileChildren(DevicesRouteChildren)
+
 interface UsageRouteChildren {
   UsagePastRoute: typeof UsagePastRoute
   UsageIndexRoute: typeof UsageIndexRoute
@@ -307,7 +356,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ActivityRoute: ActivityRoute,
   BlockingRoute: BlockingRoute,
-  DevicesRoute: DevicesRoute,
+  DevicesRoute: DevicesRouteWithChildren,
   HelpRoute: HelpRoute,
   HistoryRoute: HistoryRoute,
   LiveRoute: LiveRoute,

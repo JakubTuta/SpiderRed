@@ -146,7 +146,7 @@ Chosen after the review of 2026-12-09. Order is by value to the person at the PC
 - [x] Connection quality: delay, jitter and lost packets to the router and to the name server this PC uses (ADR-041)
 - [x] Speed test from the app, on a click (ADR-042)
 - [x] Live feed of what is happening, metadata only, in memory (ADR-043)
-- [ ] Device page: every name and address of one device, and a **Search now** button
+- [x] Device page: every name and address of one device, and a **Search now** button (ADR-044)
 - [ ] Ad blocker as one switch, with counts per day and "Why is this blocked?"
 - [ ] A larger directory of services, and website names grouped by site
 

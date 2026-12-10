@@ -1,11 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { getDevices, mergeDevice, renameDevice } from '@/api/client'
-import { queryKeys } from '@/api/query-keys'
+import { getDevice, getDevices, mergeDevice, renameDevice, searchNow } from '@/api/client'
+import { deviceKeys, queryKeys } from '@/api/query-keys'
 
 /** All known devices. Kept fresh by the server's `devices.changed` events. */
 export function useDevices() {
   return useQuery({ queryKey: queryKeys.devices, queryFn: getDevices })
+}
+
+/** One device and what each source said about it. Kept fresh by `devices.changed` events. */
+export function useDevice(id: number) {
+  return useQuery({ queryKey: deviceKeys.detail(id), queryFn: () => getDevice(id) })
+}
+
+/** Starts a search of the network now. The network query shows when it runs. */
+export function useSearchNow() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: searchNow,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.network }),
+  })
 }
 
 /** Says that two entries are one device. The first one stays. */

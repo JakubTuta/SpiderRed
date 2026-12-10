@@ -91,7 +91,11 @@ impl App {
         let alert_log = AlertLog::default();
         let feed = FeedLog::new(events.clone(), config.clock.clone());
         let router_handle = RouterHandle::new(host.service.is_some());
-        let home = Arc::new(HomeNetwork::new(&host, Arc::clone(&store)));
+        let home = Arc::new(HomeNetwork::new(
+            &host,
+            Arc::clone(&store),
+            config.clock.clone(),
+        ));
         let context = Context {
             host: &host,
             store: &store,

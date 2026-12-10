@@ -148,6 +148,11 @@ impl Sweeper {
                     self.sweep_once(&shutdown).await;
                     was_on = self.enabled();
                 }
+                () = home.search_now.asked() => {
+                    self.sweep_once(&shutdown).await;
+                    tick.reset();
+                    was_on = self.enabled();
+                }
                 () = home.accepted.notified() => {
                     // The person said this network is theirs: it is home now, searched or not.
                     self.emit(DiscoveryUpdate::Elsewhere(false)).await;
@@ -440,6 +445,7 @@ mod tests {
 
     use super::*;
     use crate::auth::ApiToken;
+    use crate::clock::Clock;
     use crate::home_network::Accepted;
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -504,6 +510,7 @@ mod tests {
         let home = Arc::new(HomeNetwork::new(
             &Host::in_process(Arc::clone(&source)),
             Arc::clone(&store),
+            Clock::system(),
         ));
         let sweeper = Sweeper::new(
             Arc::clone(&source) as _,
@@ -691,6 +698,41 @@ mod tests {
         assert_eq!(home.accept().await.unwrap(), Accepted::Done);
 
         assert_eq!(store.home_gateway().unwrap(), Some(OTHER_ROUTER));
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(2), updates.recv()).await,
+            Ok(Some(DiscoveryUpdate::Elsewhere(false)))
+        ));
+        assert!(matches!(
+            next(&mut updates).await,
+            Some(DiscoveryUpdate::Started)
+        ));
+        shutdown.cancel();
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn searches_again_when_the_person_presses_search_now() {
+        let rig = rig(true);
+        let Rig {
+            home,
+            sweeper,
+            mut updates,
+            ..
+        } = rig;
+        let shutdown = CancellationToken::new();
+        let task = tokio::spawn(sweeper.run(shutdown.clone()));
+        // The first search starts at once. The next one is an hour away.
+        while !matches!(
+            next(&mut updates).await,
+            Some(DiscoveryUpdate::Ended { .. }) | None
+        ) {}
+        assert!(
+            next(&mut updates).await.is_none(),
+            "nothing starts a search by itself"
+        );
+
+        assert_eq!(home.search_now.ask(), Ok(()));
+
         assert!(matches!(
             tokio::time::timeout(Duration::from_secs(2), updates.recv()).await,
             Ok(Some(DiscoveryUpdate::Elsewhere(false)))

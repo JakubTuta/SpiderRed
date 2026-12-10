@@ -12,16 +12,13 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { BlockDeviceDialog } from '@/features/blocking/block-device-dialog'
 import { deviceRuleBadge } from '@/features/blocking/rule-text'
 import { useBlocking, useRules } from '@/features/blocking/use-blocking'
 import { timeAgo } from '@/lib/format'
 
-import { kindIcons, kindLabels } from './device-kind'
+import { DeviceActions, deviceRuleOf, DeviceIcon, KindLine } from './device-parts'
 import { type DeviceFilter, type DeviceSort, filterDevices } from './filter-devices'
 import { linkSentence } from './link-text'
-import { MergeDeviceDialog } from './merge-device-dialog'
-import { RenameDeviceDialog } from './rename-device-dialog'
 import { SearchCard } from './search-card'
 import { useDevices } from './use-devices'
 
@@ -34,11 +31,6 @@ export function DeviceList() {
   const [show, setShow] = useState<DeviceFilter>('all')
   const [sort, setSort] = useState<DeviceSort>('online')
   const shown = filterDevices(devices.data ?? [], { search, show, sort })
-  const blocked = new Map(
-    (rules.data ?? []).flatMap((rule) =>
-      rule.subject.kind === 'device' ? [[rule.subject.deviceId, rule] as const] : [],
-    ),
-  )
 
   return (
     <section aria-labelledby="devices-heading" className="space-y-4">
@@ -114,7 +106,7 @@ export function DeviceList() {
                 <li key={device.id}>
                   <DeviceCard
                     device={device}
-                    rule={blocked.get(device.id) ?? null}
+                    rule={deviceRuleOf(rules.data, device.id)}
                     blocking={blocking.data}
                   />
                 </li>
@@ -193,50 +185,18 @@ function DeviceCard({
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
-          <RenameDeviceDialog device={device} />
-          {device.isRouter || device.isThisPc ? null : (
-            <>
-              {rule === null ? (
-                <BlockDeviceDialog device={device} />
-              ) : (
-                <Button variant="outline" size="sm" asChild>
-                  <Link to="/protection" aria-label={`Edit rule for ${device.name}`}>
-                    Edit rule
-                  </Link>
-                </Button>
-              )}
-              <MergeDeviceDialog device={device} />
-            </>
-          )}
+          <Button variant="outline" size="sm" asChild>
+            <Link
+              to="/devices/$id"
+              params={{ id: String(device.id) }}
+              aria-label={`Details of ${device.name}`}
+            >
+              Details
+            </Link>
+          </Button>
+          <DeviceActions device={device} rule={rule} />
         </div>
       </CardContent>
     </Card>
-  )
-}
-
-function DeviceIcon({ device }: { device: Device }) {
-  const Icon = kindIcons[device.kind]
-  return <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
-}
-
-/** "Made by Samsung · Looks like a phone": what SpiderRed worked out about the device. */
-function KindLine({ device }: { device: Device }) {
-  const parts: string[] = []
-  if (device.vendor !== null) parts.push(`Made by ${device.vendor}`)
-  if (!device.isRouter && !device.isThisPc) {
-    parts.push(
-      device.kind === 'unknown' ? 'Type unknown' : `Looks like a ${kindLabels[device.kind]}`,
-    )
-  }
-  if (parts.length === 0) return null
-
-  return (
-    <p className="text-sm text-muted-foreground">
-      {parts.join(' · ')}{' '}
-      <HelpTip label="How does SpiderRed guess?">
-        SpiderRed looks at who made the device&apos;s network chip and at what the device says about
-        itself. It can be wrong. You can always rename a device.
-      </HelpTip>
-    </p>
   )
 }

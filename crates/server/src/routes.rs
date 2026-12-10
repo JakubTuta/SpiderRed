@@ -6,14 +6,15 @@ use std::time::Duration;
 
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, RawQuery, State};
+use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::routing::{get, patch, post};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::{Stream, StreamExt, stream};
 use spiderred_core::api::{
-    AlertList, ConnectionList, Device, DeviceList, DnsSensorState, DnsSensorStatus, FeedList,
-    HISTORY_DAYS_CHOICES, Health, LiveSpeed, MergeDeviceRequest, NetworkSummary, Quality, Settings,
-    TrafficList, UpdateDeviceRequest, UpdateSettingsRequest,
+    AlertList, ConnectionList, Device, DeviceDetail, DeviceList, DeviceSource, DnsSensorState,
+    DnsSensorStatus, FeedList, HISTORY_DAYS_CHOICES, Health, LiveSpeed, MergeDeviceRequest,
+    NetworkSummary, Quality, Settings, TrafficList, UpdateDeviceRequest, UpdateSettingsRequest,
 };
 use spiderred_core::control::changes;
 use spiderred_core::devices::display_name;
@@ -45,8 +46,12 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/health", get(health))
         .route("/api/v1/network", get(network))
         .route("/api/v1/network/home", post(accept_network))
+        .route("/api/v1/discovery/scan", post(search_now))
         .route("/api/v1/devices", get(devices))
-        .route("/api/v1/devices/{id}", patch(update_device))
+        .route(
+            "/api/v1/devices/{id}",
+            get(device_detail).patch(update_device),
+        )
         .route("/api/v1/devices/{id}/merge", post(merge_device))
         .route("/api/v1/connections", get(connections))
         .route("/api/v1/traffic", get(traffic))
@@ -98,6 +103,68 @@ async fn accept_network(State(state): State<AppState>) -> Result<Json<NetworkSum
     let mut summary = state.live.borrow().network.clone();
     summary.other_network = false;
     Ok(Json(summary))
+}
+
+/// The person presses "Search now": the sweeper searches at once, at most once a minute
+/// (ADR-044). Anyone may: searching is not control (ground rule 1). Answers before the search
+/// has started, so the window watches the network summary for `searching`.
+async fn search_now(
+    State(state): State<AppState>,
+) -> Result<(StatusCode, Json<NetworkSummary>), ApiError> {
+    if !state.settings.borrow().discovery_enabled {
+        return Err(ApiError::cannot_search(
+            "\"Search my network\" is off. Switch it on first.",
+        ));
+    }
+    let summary = state.live.borrow().network.clone();
+    if summary.other_network {
+        return Err(ApiError::cannot_search(
+            "This is not your home network, so it is not searched.",
+        ));
+    }
+    // A search that is running already is the one the person wants.
+    if !summary.searching
+        && let Err(seconds) = state.home.search_now.ask()
+    {
+        return Err(ApiError::searched_just_now(seconds));
+    }
+    Ok((StatusCode::ACCEPTED, Json(summary)))
+}
+
+/// One device, with what each source said about it and the services it offers.
+async fn device_detail(
+    State(state): State<AppState>,
+    id: Result<Path<i64>, PathRejection>,
+) -> Result<Json<DeviceDetail>, ApiError> {
+    let Path(id) = id?;
+    let unknown = || ApiError::not_found("There is no device with this id.");
+    let live = state.live.borrow().clone();
+    let device = live
+        .devices
+        .iter()
+        .find(|device| device.id == id)
+        .ok_or_else(unknown)?
+        .clone();
+    let stored = with_store(&state.store, move |store| store.device(DeviceId(id)))
+        .await?
+        .ok_or_else(unknown)?;
+    let mut details = stored.details;
+    details.sort_by_key(|detail| detail.source);
+    let mut services = stored.services;
+    services.sort();
+    services.dedup();
+    Ok(Json(DeviceDetail {
+        device,
+        sources: details
+            .into_iter()
+            .map(|detail| DeviceSource {
+                source: detail.source.into(),
+                name: detail.name,
+                model: detail.model,
+            })
+            .collect(),
+        services,
+    }))
 }
 
 async fn devices(State(state): State<AppState>) -> Json<DeviceList> {

@@ -1,11 +1,17 @@
-import '@testing-library/jest-dom/vitest'
+import * as matchers from '@testing-library/jest-dom/matchers'
 import { cleanup, configure } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from 'vitest'
 
 import { rememberWelcomeSeen } from '@/lib/welcome'
 
 import { resetFake } from './handlers'
 import { server } from './server'
+
+// `@testing-library/jest-dom/vitest` does the same, but it imports `vitest` itself, and the
+// package store holds several copies of `vitest`. A test file then sometimes had an `expect`
+// without the matchers ("Invalid Chai property: toBeInTheDocument"). The types are in
+// `jest-dom.d.ts`.
+expect.extend(matchers)
 
 /** Adds a browser feature that jsdom lacks. Does nothing if it already exists. */
 function polyfill(target: object, name: string, value: unknown): void {

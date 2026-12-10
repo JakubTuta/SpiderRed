@@ -70,6 +70,28 @@ impl ApiError {
         )
     }
 
+    /// A search cannot start now, for a reason the person can change (ADR-044).
+    pub(crate) fn cannot_search(detail: &str) -> Self {
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "urn:spiderred:problem:cannot-search",
+            "SpiderRed cannot search now",
+            detail,
+        )
+    }
+
+    /// A search was asked for less than a minute ago (ADR-044).
+    pub(crate) fn searched_just_now(seconds: i64) -> Self {
+        Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "urn:spiderred:problem:too-soon",
+            "A search just started",
+            &format!(
+                "A search was started a moment ago. You can search again in {seconds} seconds."
+            ),
+        )
+    }
+
     /// The DNS sensor needs the background helper, and this backend is not it (ADR-027).
     pub(crate) fn needs_service() -> Self {
         Self::new(

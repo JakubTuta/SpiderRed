@@ -10,6 +10,7 @@ import type { ConnectRouterRequest } from '@/api/generated/ConnectRouterRequest'
 import type { CreateRuleRequest } from '@/api/generated/CreateRuleRequest'
 import type { Device } from '@/api/generated/Device'
 import type { DeviceLookupList } from '@/api/generated/DeviceLookupList'
+import type { DeviceSource } from '@/api/generated/DeviceSource'
 import type { DevicePresenceList } from '@/api/generated/DevicePresenceList'
 import type { DnsSensorStatus } from '@/api/generated/DnsSensorStatus'
 import type { FeedList } from '@/api/generated/FeedList'
@@ -443,6 +444,10 @@ export const fake = {
   routerRequests: [] as ConnectRouterRequest[],
   /** The points of the live speed chart. Empty: nothing was measured yet. */
   live: noLiveSpeed(),
+  /** What each device said about itself, by device id. A device that is not here said nothing. */
+  deviceSaid: {} as Record<number, { sources: DeviceSource[]; services: string[] }>,
+  /** How many times "Search now" was pressed. */
+  searchesStarted: 0,
   /** The lines of the live feed. Empty: nothing happened yet. */
   feed: noFeed(),
   /** What the echo requests to the router and the name server showed. */
@@ -496,6 +501,8 @@ export function resetFake(): void {
   fake.routerRequests = []
   fake.live = noLiveSpeed()
   fake.feed = noFeed()
+  fake.deviceSaid = {}
+  fake.searchesStarted = 0
   fake.quality = noQuality()
   fake.qualityHistory = noQualityHistory()
   fake.speedTests = noSpeedTests()
@@ -596,6 +603,16 @@ export const handlers = [
     return HttpResponse.json(fake.network)
   }),
   http.get(api('/api/v1/devices'), () => HttpResponse.json({ items: fake.devices })),
+  http.get(api('/api/v1/devices/:id'), ({ params }) => {
+    const device = fake.devices.find((item) => String(item.id) === params.id)
+    if (!device) return problem(404, 'There is no device with this id.')
+    const said = fake.deviceSaid[device.id] ?? { sources: [], services: [] }
+    return HttpResponse.json({ device, ...said })
+  }),
+  http.post(api('/api/v1/discovery/scan'), () => {
+    fake.searchesStarted += 1
+    return HttpResponse.json(fake.network, { status: 202 })
+  }),
   http.get(api('/api/v1/connections'), () =>
     HttpResponse.json({ items: fake.connections, about: fake.connectionAbout }),
   ),

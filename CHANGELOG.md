@@ -9,7 +9,8 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 - Desktop app with tray icon, close-to-tray and a single running copy; Windows installer; local-only API.
 - Home, Devices and Usage pages in a menu on the left; screens refresh by themselves.
 - Background helper (Windows service) that starts with Windows and keeps watching when the window is closed.
-- **Search my network**: asks every address at home whether a device is there. On for a new install.
+- **Search my network**: asks every address at home whether a device is there. On for a new install. **Search now** looks again at once, once a minute at most.
+- **Details** page for one device: its names and where each came from, addresses, what it offers on the network, when it was online and which websites it asked for.
 - Device names, makers ("Made by Samsung") and kinds ("Looks like a phone"), read from the devices themselves. A name you choose wins.
 - Windows notification when a new device joins (**Tell me about new devices**).
 - **Same device as…**: combine two entries that are one device.

@@ -5,10 +5,8 @@ import { describe, expect, it } from 'vitest'
 
 import type { Device } from '@/api/generated/Device'
 import { api, fake, problem } from '@/test/handlers'
-import { renderApp, renderWithProviders } from '@/test/render'
+import { renderApp } from '@/test/render'
 import { server } from '@/test/server'
-
-import { DeviceList } from './device-list'
 
 /** The unnamed phone of the fake network. */
 function unnamedPhone(): Device {
@@ -19,7 +17,7 @@ function unnamedPhone(): Device {
 
 describe('DeviceList', () => {
   it('lists devices with plain-language status and badges', async () => {
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const router = (await screen.findByRole('heading', { name: 'Your router' })).closest('li')
     expect(router).not.toBeNull()
@@ -43,7 +41,7 @@ describe('DeviceList', () => {
     fake.devices = fake.devices.map((d) =>
       d.id === 3 ? { ...d, link: { kind: 'wifi', band: 'ghz5', signalDbm: -48 } } : d,
     )
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const phone = (await screen.findByRole('heading', { name: 'Unnamed device' })).closest(
       'li',
@@ -59,7 +57,7 @@ describe('DeviceList', () => {
         ? { ...d, name: 'Living Room TV', discoveredName: 'Living Room TV', model: 'Chromecast' }
         : d,
     )
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const tv = (await screen.findByRole('heading', { name: 'Living Room TV' })).closest(
       'li',
@@ -79,7 +77,7 @@ describe('DeviceList', () => {
         ? { ...d, name: 'Anna phone', userName: 'Anna phone', discoveredName: 'Galaxy S23' }
         : d,
     )
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const phone = (await screen.findByRole('heading', { name: 'Anna phone' })).closest(
       'li',
@@ -93,7 +91,7 @@ describe('DeviceList', () => {
     fake.devices = fake.devices.map((d) =>
       d.id === 3 ? { ...d, name: 'Galaxy S23', vendor: 'Samsung', kind: 'phone' } : d,
     )
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const phone = (await screen.findByRole('heading', { name: 'Galaxy S23' })).closest(
       'li',
@@ -103,7 +101,7 @@ describe('DeviceList', () => {
   })
 
   it('says when it cannot tell what a device is', async () => {
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const unnamed = (await screen.findByRole('heading', { name: 'Unnamed device' })).closest(
       'li',
@@ -118,7 +116,7 @@ describe('DeviceList', () => {
   })
 
   it('does not say a router or this PC looks like something', async () => {
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const router = (await screen.findByRole('heading', { name: 'Your router' })).closest(
       'li',
@@ -140,7 +138,7 @@ describe('DeviceList', () => {
       },
     ]
     const user = userEvent.setup()
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     // Both entries are called "Unnamed device"; the first one in the list is the offline one.
     const [first] = await screen.findAllByRole('button', {
@@ -171,7 +169,7 @@ describe('DeviceList', () => {
 
   it('says so when there is nothing to combine a device with', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     await user.click(
       await screen.findByRole('button', { name: 'Same device as… (Unnamed device)' }),
@@ -194,7 +192,7 @@ describe('DeviceList', () => {
       },
     ]
     const user = userEvent.setup()
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const [first] = await screen.findAllByRole('button', {
       name: /Same device as… \(Unnamed device\)/,
@@ -222,7 +220,7 @@ describe('DeviceList', () => {
       ),
     )
     const user = userEvent.setup()
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const [first] = await screen.findAllByRole('button', {
       name: /Same device as… \(Unnamed device\)/,
@@ -240,7 +238,7 @@ describe('DeviceList', () => {
   })
 
   it('has no merge button for the router or this PC', async () => {
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const router = (await screen.findByRole('heading', { name: 'Your router' })).closest('li')
     expect(
@@ -249,7 +247,7 @@ describe('DeviceList', () => {
   })
 
   it('explains what online means', async () => {
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const router = (await screen.findByRole('heading', { name: 'Your router' })).closest('li')
     const help = within(router as HTMLElement).getByRole('button', {
@@ -265,19 +263,19 @@ describe('DeviceList', () => {
 
   it('shows an empty state when nothing is known yet', async () => {
     fake.devices = []
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
     expect(await screen.findByText('No devices yet')).toBeInTheDocument()
   })
 
   it('shows an error when the service does not answer', async () => {
     server.use(http.get(api('/api/v1/devices'), () => problem(500, 'SpiderRed hit a problem.')))
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
     expect(await screen.findByText('SpiderRed hit a problem.')).toBeInTheDocument()
   })
 
   it('renames a device and shows the new name', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     await user.click(await screen.findByRole('button', { name: 'Rename Unnamed device' }))
     const input = await screen.findByLabelText('Device name')
@@ -293,7 +291,7 @@ describe('DeviceList', () => {
 
   it('does not save the spaces around a name', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     await user.click(await screen.findByRole('button', { name: 'Rename Unnamed device' }))
     await user.type(await screen.findByLabelText('Device name'), '  Anna phone  ')
@@ -309,7 +307,7 @@ describe('DeviceList', () => {
       d.id === 3 ? { ...d, userName: 'Old name', name: 'Old name' } : d,
     )
     const user = userEvent.setup()
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     await user.click(await screen.findByRole('button', { name: 'Rename Old name' }))
     await user.click(await screen.findByRole('button', { name: 'Remove name' }))
@@ -324,7 +322,7 @@ describe('DeviceList', () => {
       ),
     )
     const user = userEvent.setup()
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     await user.click(await screen.findByRole('button', { name: 'Rename Unnamed device' }))
     await user.type(await screen.findByLabelText('Device name'), 'x')
@@ -335,7 +333,7 @@ describe('DeviceList', () => {
   })
 
   it('offers to block the internet of a device, but not of the router or this PC', async () => {
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const router = (await screen.findByRole('heading', { name: 'Your router' })).closest(
       'li',
@@ -431,7 +429,7 @@ describe('DeviceList', () => {
 
   it('finds a device by what the person types, and says when nothing matches', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     await screen.findByRole('heading', { name: 'This PC' })
     await user.type(screen.getByRole('searchbox', { name: 'Search devices' }), 'router')
@@ -445,7 +443,7 @@ describe('DeviceList', () => {
 
   it('shows only the devices that are online, or only those that are not', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     await screen.findByRole('heading', { name: 'Unnamed device' })
     await user.click(screen.getByRole('radio', { name: 'Online' }))
@@ -462,7 +460,7 @@ describe('DeviceList', () => {
 
   it('sorts devices by name when asked', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     await screen.findByRole('heading', { name: 'This PC' })
     await user.click(screen.getByRole('radio', { name: 'Name' }))

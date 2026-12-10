@@ -686,6 +686,49 @@ pub struct DeviceList {
     pub items: Vec<Device>,
 }
 
+/// Where something that a device said about itself came from (ADR-015, ADR-035).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum NameSource {
+    /// The device announced itself with mDNS (Apple, Google, printers, many smart devices).
+    Mdns,
+    /// The device described itself over UPnP.
+    Ssdp,
+    /// The device answered a Windows name request (PCs, NAS boxes, printers).
+    Netbios,
+    /// A name server at home knows the device by its address.
+    Dns,
+    /// The router's own list of devices.
+    Router,
+}
+
+/// What one source said about a device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DeviceSource {
+    /// Who said it.
+    pub source: NameSource,
+    /// The name it gave.
+    pub name: Option<String>,
+    /// The model it gave.
+    pub model: Option<String>,
+}
+
+/// Answer of `GET /api/v1/devices/{id}`: the device, and everything the network told about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DeviceDetail {
+    /// The device, as in the list.
+    pub device: Device,
+    /// What each source said about it, one entry per source.
+    pub sources: Vec<DeviceSource>,
+    /// Services it offers, such as `_googlecast._tcp`, sorted.
+    pub services: Vec<String>,
+}
+
 /// Body of `POST /api/v1/devices/{id}/merge`: the device in the address stays, and the device
 /// with `other_id` becomes part of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, TS)]

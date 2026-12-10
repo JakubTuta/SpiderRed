@@ -19,8 +19,8 @@ export const HOW_TOS: readonly HowTo[] = [
     title: 'How do I find every device on my network?',
     steps: [
       'Open Devices.',
-      'Check that "Search my network" is on. SpiderRed then asks every address at home who is there. A search takes a minute or two.',
-      'Press Rename next to a device to give it a name. Phones, TVs and speakers are easier to tell apart that way.',
+      'Check that "Search my network" is on. SpiderRed then asks every address at home who is there. A search takes a minute or two. Press Search now to look again at once.',
+      'Press Rename next to a device to give it a name. Phones, TVs and speakers are easier to tell apart that way. Press Details to see everything SpiderRed knows about it.',
       'A device that is switched off or asleep may not answer. Come back later, or choose "Not online" to see the ones that went quiet.',
     ],
   },

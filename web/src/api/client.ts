@@ -6,6 +6,7 @@ import type { ConnectionList } from './generated/ConnectionList'
 import type { ConnectRouterRequest } from './generated/ConnectRouterRequest'
 import type { CreateRuleRequest } from './generated/CreateRuleRequest'
 import type { Device } from './generated/Device'
+import type { DeviceDetail } from './generated/DeviceDetail'
 import type { DeviceList } from './generated/DeviceList'
 import type { DeviceLookupList } from './generated/DeviceLookupList'
 import type { DevicePresenceList } from './generated/DevicePresenceList'
@@ -159,6 +160,16 @@ export function updateSettings(change: UpdateSettingsRequest): Promise<Settings>
 }
 
 /** Makes `otherId` part of the device `keepId`. Answers with the merged device. */
+/** One device, with what each source said about it. */
+export function getDevice(id: number): Promise<DeviceDetail> {
+  return request(`/api/v1/devices/${id}`)
+}
+
+/** Starts a network search now. Answers before it has started, with the network as it was. */
+export function searchNow(): Promise<NetworkSummary> {
+  return request('/api/v1/discovery/scan', { method: 'POST' })
+}
+
 export function mergeDevice(keepId: number, otherId: number): Promise<Device> {
   const body: MergeDeviceRequest = { otherId }
   return request(`/api/v1/devices/${keepId}/merge`, {

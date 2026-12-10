@@ -157,13 +157,24 @@ function DeviceRow({ device, range }: { device: DeviceLookups; range: HistoryRan
           </Button>
         </span>
       </div>
-      <div id={listId}>{open ? <DeviceNames device={device} range={range} /> : null}</div>
+      <div id={listId}>
+        {open ? <DeviceNames deviceId={device.deviceId} name={device.name} range={range} /> : null}
+      </div>
     </div>
   )
 }
 
-function DeviceNames({ device, range }: { device: DeviceLookups; range: HistoryRange }) {
-  const names = useDeviceLookups(device.deviceId, range, true)
+/** The names one device asked for most often, each with a button to block it for that device. */
+export function DeviceNames({
+  deviceId,
+  name,
+  range,
+}: {
+  deviceId: number
+  name: string
+  range: HistoryRange
+}) {
+  const names = useDeviceLookups(deviceId, range, true)
 
   return (
     <div className="mt-2 border-l-2 pl-3">
@@ -196,8 +207,8 @@ function DeviceNames({ device, range }: { device: DeviceLookups; range: HistoryR
                         </span>
                         <BlockWebsitesDialog
                           names={[item.name]}
-                          device={{ id: device.deviceId, name: device.name }}
-                          ariaLabel={`Block ${item.name} for ${device.name}`}
+                          device={{ id: deviceId, name }}
+                          ariaLabel={`Block ${item.name} for ${name}`}
                         />
                       </span>
                     </div>

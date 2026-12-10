@@ -322,6 +322,13 @@ impl Store {
         read_devices(&connection, None)
     }
 
+    /// One device with its remembered addresses and details. `None` for an id that does not
+    /// exist or that was merged into another device.
+    pub fn device(&self, id: DeviceId) -> Result<Option<StoredDevice>, StoreError> {
+        let connection = self.read();
+        Ok(read_devices(&connection, Some(id))?.into_iter().next())
+    }
+
     /// Makes `other` part of `keep`: its addresses, details and services move over, and its
     /// hardware address (and every address merged into it before) now belongs to `keep`.
     ///

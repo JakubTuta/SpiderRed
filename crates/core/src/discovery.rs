@@ -63,6 +63,18 @@ pub enum HintSource {
     Router,
 }
 
+impl From<HintSource> for crate::api::NameSource {
+    fn from(source: HintSource) -> Self {
+        match source {
+            HintSource::Mdns => Self::Mdns,
+            HintSource::Ssdp => Self::Ssdp,
+            HintSource::Netbios => Self::Netbios,
+            HintSource::Dns => Self::Dns,
+            HintSource::Router => Self::Router,
+        }
+    }
+}
+
 impl HintSource {
     /// The text saved in the database.
     pub const fn as_str(self) -> &'static str {

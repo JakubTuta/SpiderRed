@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http } from 'msw'
 import { describe, expect, it } from 'vitest'
 
+import { queryKeys } from '@/api/query-keys'
 import { api, connectedNetwork, fake, problem } from '@/test/handlers'
 import { renderWithProviders } from '@/test/render'
 import { server } from '@/test/server'
@@ -109,6 +110,78 @@ describe('SearchCard', () => {
 
     expect(await screen.findByText('Paused. This is not your home network.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'This is my network' })).toBeInTheDocument()
+  })
+
+  it('starts a search at once when the person asks for one', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SearchCard />)
+
+    await user.click(await screen.findByRole('button', { name: 'Search now' }))
+
+    await waitFor(() => {
+      expect(fake.searchesStarted).toBe(1)
+    })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows the search that follows when the network says it is running', async () => {
+    const user = userEvent.setup()
+    const { client } = renderWithProviders(<SearchCard />)
+    await user.click(await screen.findByRole('button', { name: 'Search now' }))
+    await waitFor(() => {
+      expect(fake.searchesStarted).toBe(1)
+    })
+
+    // What the server's `network.changed` event makes the app do.
+    fake.network = { ...connectedNetwork, searching: true }
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.network }))
+
+    expect(await screen.findByText('Searching your network now…')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Search now' })).toBeDisabled()
+  })
+
+  it('does not offer a search while a search is running', async () => {
+    fake.network = { ...connectedNetwork, searching: true }
+    renderWithProviders(<SearchCard />)
+
+    await screen.findByText('Searching your network now…')
+    expect(screen.getByRole('button', { name: 'Search now' })).toBeDisabled()
+  })
+
+  it('does not offer a search while searching is off or on another network', async () => {
+    searchOff()
+    renderWithProviders(<SearchCard />)
+
+    await screen.findByText('Off. Only devices this PC has talked to are listed.')
+    expect(screen.queryByRole('button', { name: 'Search now' })).not.toBeInTheDocument()
+  })
+
+  it('does not offer a search on a network that is not the home network', async () => {
+    fake.network = { ...connectedNetwork, otherNetwork: true }
+    renderWithProviders(<SearchCard />)
+
+    await screen.findByText('Paused. This is not your home network.')
+    expect(screen.queryByRole('button', { name: 'Search now' })).not.toBeInTheDocument()
+  })
+
+  it('says why a search could not start', async () => {
+    server.use(
+      http.post(api('/api/v1/discovery/scan'), () =>
+        problem(
+          429,
+          'A search was started a moment ago. You can search again in 40 seconds.',
+          'urn:spiderred:problem:too-soon',
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    renderWithProviders(<SearchCard />)
+
+    await user.click(await screen.findByRole('button', { name: 'Search now' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You can search again in 40 seconds.',
+    )
   })
 
   it('explains what searching sends', async () => {

@@ -59,7 +59,7 @@ export function DevicePresenceCard({ list }: { list: DevicePresenceList }) {
             <ul className="space-y-4">
               {list.items.map((device) => (
                 <li key={device.deviceId}>
-                  <Strip device={device} list={list} />
+                  <DevicePresenceStrip device={device} list={list} />
                 </li>
               ))}
             </ul>
@@ -69,7 +69,7 @@ export function DevicePresenceCard({ list }: { list: DevicePresenceList }) {
                 <span>Now</span>
               </div>
             ) : null}
-            <Legend />
+            <PresenceLegend />
           </>
         )}
       </CardContent>
@@ -77,7 +77,14 @@ export function DevicePresenceCard({ list }: { list: DevicePresenceList }) {
   )
 }
 
-function Strip({ device, list }: { device: DevicePresence; list: DevicePresenceList }) {
+/** One device's line of cells, with how long it was online. */
+export function DevicePresenceStrip({
+  device,
+  list,
+}: {
+  device: DevicePresence
+  list: DevicePresenceList
+}) {
   const summary =
     device.onlineSeconds > 0
       ? `Online for ${formatDuration(device.onlineSeconds)}`
@@ -108,7 +115,7 @@ function Strip({ device, list }: { device: DevicePresence; list: DevicePresenceL
 }
 
 /** Says what the shades mean, in words, so colour is not the only signal. */
-function Legend() {
+export function PresenceLegend() {
   const items: { state: CellState; text: string }[] = [
     { state: 'all', text: 'Online' },
     { state: 'most', text: 'Online most of the time' },

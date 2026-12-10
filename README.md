@@ -18,7 +18,7 @@ SpiderRed is a Windows app that answers simple questions, in everyday language:
 ## What you will see
 
 - **Home**: how this PC is connected, a chart of how fast this PC and your home use the internet over the last 10 minutes, your week in numbers, and a few things worth a look.
-- **Devices**: everything SpiderRed finds at home, with names you can change. You can search the list. A message tells you when a new device joins.
+- **Devices**: everything SpiderRed finds at home, with names you can change. You can search the list and press **Search now** to look again. **Details** shows everything SpiderRed knows about one device: its names, addresses, what it says about itself, when it was online and which websites it asked for. A message tells you when a new device joins.
 - **Usage**: which programs on this PC talk to the internet right now, busiest first, and to which websites. A **What is this?** button explains a program or website in plain words. **Past** shows how much data this PC and your whole home used over an hour, a day, a week, a month or a year, and when each device was online.
 - **Live**: what is happening on your network, line by line, as it happens: a program opened a connection, a device looked up a website, a lookup was blocked, a device joined. You can pause it, filter it and search it. SpiderRed keeps these lines in memory only.
 - **Protection**: stop a program on this PC, a device at home, or a website. Switch on well-known lists that block ads and trackers. Every rule can be watched first, paused and undone. Only a Windows administrator can block. Here you also find the advanced **Home name server**: your devices ask this PC where a website lives, which makes website blocking and block lists work for them.

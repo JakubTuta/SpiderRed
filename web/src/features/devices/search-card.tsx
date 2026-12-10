@@ -2,6 +2,7 @@ import type { NetworkSummary } from '@/api/generated/NetworkSummary'
 import { HelpTip } from '@/components/layout/help-tip'
 import { Query } from '@/components/layout/state-views'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -9,6 +10,8 @@ import { OtherNetworkNotice } from '@/features/network/other-network-notice'
 import { useNetwork } from '@/features/network/use-network'
 import { useSettings, useUpdateSettings } from '@/features/settings/use-settings'
 import { timeAgo } from '@/lib/format'
+
+import { useSearchNow } from './use-devices'
 
 /** The switch that makes SpiderRed look for every device at home, with a line on how it is going. */
 export function SearchCard() {
@@ -21,6 +24,7 @@ export function SearchCard() {
 function SearchPanel({ saved }: { saved: boolean }) {
   const update = useUpdateSettings()
   const network = useNetwork()
+  const searchNow = useSearchNow()
   // While a change is being saved, show the new choice right away.
   const enabled = update.isPending ? (update.variables.discoveryEnabled ?? saved) : saved
 
@@ -51,6 +55,29 @@ function SearchPanel({ saved }: { saved: boolean }) {
             your devices.
           </HelpTip>
         </p>
+        {enabled && !network.data?.otherNetwork ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={searchNow.isPending || network.data?.searching === true}
+              onClick={() => {
+                searchNow.mutate()
+              }}
+            >
+              Search now
+            </Button>
+            <p className="text-sm text-muted-foreground">
+              Looks for new devices at once. You can do this once a minute.
+            </p>
+          </div>
+        ) : null}
+        {searchNow.isError ? (
+          <Alert variant="destructive">
+            <AlertTitle>We could not start a search</AlertTitle>
+            <AlertDescription>{searchNow.error.message}</AlertDescription>
+          </Alert>
+        ) : null}
         <OtherNetworkNotice />
         {enabled && network.data?.searchLimited ? (
           <p className="text-sm text-muted-foreground">

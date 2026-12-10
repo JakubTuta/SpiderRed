@@ -21,6 +21,11 @@ export const queryKeys = {
   speedTestStatus: ['speed-test-status'] as const,
 }
 
+/** The device queries. Both start with `queryKeys.devices`, so one event makes them stale. */
+export const deviceKeys = {
+  detail: (id: number) => [...queryKeys.devices, id] as const,
+}
+
 /** The history queries. All start with `queryKeys.history`, so one event makes them all stale. */
 export const historyKeys = {
   usage: (range: HistoryRange) => [...queryKeys.history, 'usage', range] as const,
