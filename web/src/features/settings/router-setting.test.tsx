@@ -22,6 +22,28 @@ describe('RouterSetting', () => {
     expect(screen.queryByRole('button', { name: 'Forget the router' })).not.toBeInTheDocument()
   })
 
+  it('keeps the card under "More" for a router that SpiderRed cannot read', async () => {
+    fake.router = {
+      ...fake.router,
+      maker: 'Acme',
+      suggested: null,
+      userHint: null,
+      passwordHint: null,
+    }
+    const user = userEvent.setup()
+    renderWithProviders(<RouterSetting />)
+
+    const more = await screen.findByRole('button', { name: 'More: read my router' })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Not connected.')).not.toBeInTheDocument()
+
+    await user.click(more)
+
+    expect(await screen.findByText('Not connected.')).toBeInTheDocument()
+    expect(screen.getByText(/SpiderRed can read routers made by Halny/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More: read my router' })).not.toBeInTheDocument()
+  })
+
   it('connects with the usual login of the make, and never shows the password again', async () => {
     const user = userEvent.setup()
     renderWithProviders(<RouterSetting />)
@@ -145,6 +167,7 @@ describe('RouterSetting', () => {
     const user = userEvent.setup()
     renderWithProviders(<RouterSetting />)
 
+    await user.click(await screen.findByRole('button', { name: 'More: read my router' }))
     expect(await screen.findByText(/can read routers made by Halny/)).toBeInTheDocument()
     const dialog = await openDialog(user)
     expect(

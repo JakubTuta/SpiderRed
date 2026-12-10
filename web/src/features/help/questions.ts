@@ -196,7 +196,7 @@ export const QUESTIONS: readonly Question[] = [
     question: 'Can SpiderRed read my router?',
     answer: [
       'Only if your router lets a program ask it. Most home routers do not, and many that come from an internet provider are locked. Today SpiderRed knows one make, Halny (also sold as Fibrain), and that part has not been tried on a real Halny yet.',
-      'To find out, open Settings, find "Read my router" and press Connect…. You need the user name and password the router wants. If the router says no, nothing is saved and nothing changes. SpiderRed only reads and never changes your router. The password is kept locked, so only the background helper can open it, and you can forget it at any time. The router is asked over your home network without a lock, so another device at home could read the login while it travels.',
+      'To find out, open Settings, find "Read my router" (it sits under "More" when SpiderRed does not know your router) and press Connect…. You need the user name and password the router wants. If the router says no, nothing is saved and nothing changes. SpiderRed only reads and never changes your router. The password is kept locked, so only the background helper can open it, and you can forget it at any time. The router is asked over your home network without a lock, so another device at home could read the login while it travels.',
     ],
   },
   {

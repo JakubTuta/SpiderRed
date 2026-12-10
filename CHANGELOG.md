@@ -13,6 +13,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 - **Block ads for the whole home**: one switch on Protection that turns on the home name server and a list of ads and trackers. It shows how many lookups it blocked and which websites most. **Why is a website blocked?** names the rule or list, and **Always allow** frees it. Blocked websites are marked in what a device looked up. A name that only leads to a blocked name is blocked too. While it is on, Firefox and iCloud Private Relay are told to keep their private lookups off on this network. Switching a list on or off can be undone.
 - **Details** page for one device: its names and where each came from, addresses, what it offers on the network, when it was online and which websites it asked for.
 - Device names, makers ("Made by Samsung") and kinds ("Looks like a phone"), read from the devices themselves. A name you choose wins.
+- **Read my router** in Settings shows at once only for a router that SpiderRed can read. For any other it sits under **More**.
 - Windows notification when a new device joins (**Tell me about new devices**).
 - **Same device as…**: combine two entries that are one device.
 - **Internet speed right now** on Home: a chart of the last 10 minutes for this PC, and for the whole home when the router shares its counters.

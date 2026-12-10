@@ -20,7 +20,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
-import { routerSentence } from './router-text'
+import { routerIsRelevant, routerSentence } from './router-text'
 import { useConnectRouter, useForgetRouter, useRouterStatus } from './use-router'
 
 /**
@@ -29,6 +29,22 @@ import { useConnectRouter, useForgetRouter, useRouterStatus } from './use-router
  */
 export function RouterSetting() {
   const status = useRouterStatus()
+  const [more, setMore] = useState(false)
+
+  if (status.isSuccess && !routerIsRelevant(status.data) && !more) {
+    return (
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-expanded={false}
+        onClick={() => {
+          setMore(true)
+        }}
+      >
+        More: read my router
+      </Button>
+    )
+  }
 
   return (
     <Card>
