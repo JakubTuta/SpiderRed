@@ -191,11 +191,14 @@ fn refuses_a_file_in_the_way_and_leaves_it_alone() {
 
 /// What the installer does to the install folder (`apps/desktop/windows/hooks.nsh`; keep the two
 /// in step): the administrators own it, only the system and administrators may change it, users
-/// may read and run, and what is already inside gets the same.
-fn close_like_the_installer(folder: &Path) {
-    let run = |arguments: &[&str]| {
+/// may read and run, and what is already inside gets the same. Answers the permissions after
+/// each step, for the message of a test that fails.
+fn close_like_the_installer(folder: &Path) -> String {
+    let mut log = vec![format!("start: {}", sddl(folder))];
+    let mut run = |arguments: &[&str]| {
         let output = Command::new("icacls").args(arguments).output().unwrap();
         assert!(output.status.success(), "icacls {arguments:?} failed");
+        log.push(format!("{}: {}", arguments[1], sddl(folder)));
     };
     let folder_text = folder.to_str().unwrap();
     run(&[folder_text, "/setowner", "*S-1-5-32-544", "/T", "/C", "/L"]);
@@ -208,6 +211,7 @@ fn close_like_the_installer(folder: &Path) {
         "*S-1-5-32-545:(OI)(CI)RX",
     ]);
     run(&[&format!("{folder_text}\\*"), "/reset", "/T", "/C", "/L"]);
+    log.join("\n")
 }
 
 fn put_a_program_in(folder: &Path) -> PathBuf {
@@ -220,14 +224,10 @@ fn put_a_program_in(folder: &Path) -> PathBuf {
 fn accepts_an_install_folder_closed_like_the_installer_closes_it() {
     let folder = TempFolder::new("install-closed");
     let program = put_a_program_in(&folder.0);
-    close_like_the_installer(&folder.0);
+    let log = close_like_the_installer(&folder.0);
 
     if let Err(error) = check_install_is_locked(&program) {
-        panic!(
-            "{error:?}\nfolder: {}\nfile: {}",
-            sddl(&folder.0),
-            sddl(&program)
-        );
+        panic!("{error:?}\n{log}\nfile: {}", sddl(&program));
     }
 }
 
