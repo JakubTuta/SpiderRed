@@ -1,3 +1,6 @@
+import { Link } from '@tanstack/react-router'
+import { useState } from 'react'
+
 import type { Device } from '@/api/generated/Device'
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { Rule } from '@/api/generated/Rule'
@@ -5,13 +8,17 @@ import { GlossaryTip } from '@/components/layout/glossary-tip'
 import { HelpTip } from '@/components/layout/help-tip'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/layout/state-views'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { BlockDeviceDialog } from '@/features/blocking/block-device-dialog'
 import { deviceRuleBadge } from '@/features/blocking/rule-text'
 import { useBlocking, useRules } from '@/features/blocking/use-blocking'
 import { timeAgo } from '@/lib/format'
 
 import { kindIcons, kindLabels } from './device-kind'
+import { type DeviceFilter, type DeviceSort, filterDevices } from './filter-devices'
 import { linkSentence } from './link-text'
 import { MergeDeviceDialog } from './merge-device-dialog'
 import { RenameDeviceDialog } from './rename-device-dialog'
@@ -23,6 +30,10 @@ export function DeviceList() {
   const devices = useDevices()
   const rules = useRules()
   const blocking = useBlocking()
+  const [search, setSearch] = useState('')
+  const [show, setShow] = useState<DeviceFilter>('all')
+  const [sort, setSort] = useState<DeviceSort>('online')
+  const shown = filterDevices(devices.data ?? [], { search, show, sort })
   const blocked = new Map(
     (rules.data ?? []).flatMap((rule) =>
       rule.subject.kind === 'device' ? [[rule.subject.deviceId, rule] as const] : [],
@@ -52,17 +63,65 @@ export function DeviceList() {
         </EmptyState>
       ) : null}
       {devices.isSuccess && devices.data.length > 0 ? (
-        <ul className="space-y-3">
-          {devices.data.map((device) => (
-            <li key={device.id}>
-              <DeviceCard
-                device={device}
-                rule={blocked.get(device.id) ?? null}
-                blocking={blocking.data}
-              />
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <Input
+              type="search"
+              aria-label="Search devices"
+              placeholder="Search by name, maker or address"
+              className="max-w-xs"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value)
+              }}
+            />
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              value={show}
+              aria-label="Show"
+              onValueChange={(value) => {
+                // Clicking the choice that is already picked sends an empty value. Keep the choice.
+                if (value === 'all' || value === 'online' || value === 'offline') setShow(value)
+              }}
+            >
+              <ToggleGroupItem value="all">All</ToggleGroupItem>
+              <ToggleGroupItem value="online">Online</ToggleGroupItem>
+              <ToggleGroupItem value="offline">Not online</ToggleGroupItem>
+            </ToggleGroup>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              value={sort}
+              aria-label="Sort by"
+              onValueChange={(value) => {
+                if (value === 'online' || value === 'name') setSort(value)
+              }}
+            >
+              <ToggleGroupItem value="online">Online first</ToggleGroupItem>
+              <ToggleGroupItem value="name">Name</ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+          {shown.length === 0 ? (
+            <EmptyState title="No device matches">
+              Try a shorter word, or choose All to see everything.
+            </EmptyState>
+          ) : (
+            <ul className="space-y-3">
+              {shown.map((device) => (
+                <li key={device.id}>
+                  <DeviceCard
+                    device={device}
+                    rule={blocked.get(device.id) ?? null}
+                    blocking={blocking.data}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       ) : null}
     </section>
   )
@@ -137,7 +196,15 @@ function DeviceCard({
           <RenameDeviceDialog device={device} />
           {device.isRouter || device.isThisPc ? null : (
             <>
-              {rule === null ? <BlockDeviceDialog device={device} /> : null}
+              {rule === null ? (
+                <BlockDeviceDialog device={device} />
+              ) : (
+                <Button variant="outline" size="sm" asChild>
+                  <Link to="/protection" aria-label={`Edit rule for ${device.name}`}>
+                    Edit rule
+                  </Link>
+                </Button>
+              )}
               <MergeDeviceDialog device={device} />
             </>
           )}

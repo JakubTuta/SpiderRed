@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Device } from '@/api/generated/Device'
 import { api, fake, problem } from '@/test/handlers'
-import { renderWithProviders } from '@/test/render'
+import { renderApp, renderWithProviders } from '@/test/render'
 import { server } from '@/test/server'
 
 import { DeviceList } from './device-list'
@@ -351,7 +351,7 @@ describe('DeviceList', () => {
     ).toBeInTheDocument()
   })
 
-  it('shows that a device is blocked, and no second button', async () => {
+  it('shows that a device is blocked, and offers to edit its rule instead of a second block', async () => {
     fake.rules.rules = [
       {
         id: 1,
@@ -366,7 +366,7 @@ describe('DeviceList', () => {
         wouldBlockLookups: 0,
       },
     ]
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const unnamed = (await screen.findByRole('heading', { name: 'Unnamed device' })).closest(
       'li',
@@ -375,6 +375,9 @@ describe('DeviceList', () => {
     expect(
       within(unnamed).queryByRole('button', { name: /Block internet/ }),
     ).not.toBeInTheDocument()
+    expect(
+      within(unnamed).getByRole('link', { name: 'Edit rule for Unnamed device' }),
+    ).toHaveAttribute('href', '/protection')
   })
 
   it('does not say blocked for a rule that is switched off or paused', async () => {
@@ -392,7 +395,7 @@ describe('DeviceList', () => {
         wouldBlockLookups: 0,
       },
     ]
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const unnamed = (await screen.findByRole('heading', { name: 'Unnamed device' })).closest(
       'li',
@@ -417,12 +420,54 @@ describe('DeviceList', () => {
       },
     ]
     fake.blocking = { ...fake.blocking, state: 'paused', pauseReason: 'user' }
-    renderWithProviders(<DeviceList />)
+    await renderApp('/devices')
 
     const unnamed = (await screen.findByRole('heading', { name: 'Unnamed device' })).closest(
       'li',
     ) as HTMLElement
     expect(await within(unnamed).findByText('Block is paused')).toBeInTheDocument()
     expect(within(unnamed).queryByText('Internet blocked')).not.toBeInTheDocument()
+  })
+
+  it('finds a device by what the person types, and says when nothing matches', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<DeviceList />)
+
+    await screen.findByRole('heading', { name: 'This PC' })
+    await user.type(screen.getByRole('searchbox', { name: 'Search devices' }), 'router')
+    expect(screen.getByRole('heading', { name: 'Your router' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'This PC' })).not.toBeInTheDocument()
+
+    await user.clear(screen.getByRole('searchbox', { name: 'Search devices' }))
+    await user.type(screen.getByRole('searchbox', { name: 'Search devices' }), 'zzzz')
+    expect(screen.getByText('No device matches')).toBeInTheDocument()
+  })
+
+  it('shows only the devices that are online, or only those that are not', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<DeviceList />)
+
+    await screen.findByRole('heading', { name: 'Unnamed device' })
+    await user.click(screen.getByRole('radio', { name: 'Online' }))
+    expect(screen.queryByRole('heading', { name: 'Unnamed device' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'This PC' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('radio', { name: 'Not online' }))
+    expect(screen.getByRole('heading', { name: 'Unnamed device' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'This PC' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('radio', { name: 'All' }))
+    expect(screen.getByRole('heading', { name: 'This PC' })).toBeInTheDocument()
+  })
+
+  it('sorts devices by name when asked', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<DeviceList />)
+
+    await screen.findByRole('heading', { name: 'This PC' })
+    await user.click(screen.getByRole('radio', { name: 'Name' }))
+
+    const names = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)))
   })
 })

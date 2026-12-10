@@ -1,7 +1,9 @@
 import type { About } from '@/api/generated/About'
 import type { Connection } from '@/api/generated/Connection'
 import type { ConnectionAbout } from '@/api/generated/ConnectionAbout'
+import type { ProgramTraffic } from '@/api/generated/ProgramTraffic'
 import type { RemoteKind } from '@/api/generated/RemoteKind'
+import { displayTitle } from '@/features/directory/about-text'
 
 /** One group of connections of a program to the same kind of other side. */
 interface Peer {
@@ -26,7 +28,7 @@ const NO_WORDS: ConnectionAbout = { programs: {}, websites: {} }
 /**
  * Groups connections by program, then by who is on the other side. Websites of one service are
  * one group: dozens of video servers are "YouTube".
- * Programs keep the order of the input; peers are sorted by name.
+ * Programs keep the order of the input (see `sortBusiestFirst`); peers are sorted by name.
  */
 export function groupByProgram(
   connections: Connection[],
@@ -59,4 +61,32 @@ export function groupByProgram(
       peers: [...peers.values()].sort((a, b) => a.name.localeCompare(b.name)),
     }
   })
+}
+
+/** Programs moving the most data first. Programs that move none keep their order by name. */
+export function sortBusiestFirst(
+  activities: ProgramActivity[],
+  speeds: ReadonlyMap<string, ProgramTraffic>,
+): ProgramActivity[] {
+  const rate = (activity: ProgramActivity): number => {
+    const speed = speeds.get(activity.program)
+    return speed ? speed.downloadBytesPerSec + speed.uploadBytesPerSec : 0
+  }
+  return [...activities].sort(
+    (a, b) =>
+      rate(b) - rate(a) ||
+      displayTitle(a.program, a.about).localeCompare(displayTitle(b.program, b.about)),
+  )
+}
+
+/** Whether the words typed in the search box appear in the program's names or in who it talks to. */
+export function matchesSearch(activity: ProgramActivity, search: string): boolean {
+  const words = search.trim().toLowerCase()
+  if (words === '') return true
+  const names = [
+    activity.program,
+    displayTitle(activity.program, activity.about),
+    ...activity.peers.map((peer) => peer.name),
+  ]
+  return names.some((name) => name.toLowerCase().includes(words))
 }

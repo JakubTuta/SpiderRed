@@ -106,6 +106,45 @@ describe('ActivityList', () => {
     expect(screen.getByText('No data is moving right now.')).toBeInTheDocument()
   })
 
+  it('lists the program that moves the most data first and adds up this PC', async () => {
+    fake.connections = [
+      ...sampleConnections,
+      ...sampleConnections.map((connection) => ({ ...connection, program: 'steam' })),
+    ]
+    fake.traffic = {
+      available: true,
+      items: [
+        { program: 'vivaldi', downloadBytesPerSec: 1_000, uploadBytesPerSec: 0 },
+        { program: 'steam', downloadBytesPerSec: 5_000_000, uploadBytesPerSec: 20_000 },
+      ],
+    }
+    renderWithProviders(<ActivityList />)
+
+    expect(
+      await screen.findByText('This PC now: downloading 5.0 MB/s, uploading 20.0 KB/s.'),
+    ).toBeInTheDocument()
+    const names = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
+    expect(names.slice(1)).toEqual(['steam', 'vivaldi'])
+  })
+
+  it('narrows the list to what the person types, and says when nothing matches', async () => {
+    fake.connections = [
+      ...sampleConnections,
+      ...sampleConnections.map((connection) => ({ ...connection, program: 'steam' })),
+    ]
+    const user = userEvent.setup()
+    renderWithProviders(<ActivityList />)
+
+    await user.type(await screen.findByRole('searchbox', { name: 'Search programs' }), 'ste')
+    expect(screen.getByRole('heading', { name: 'steam' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'vivaldi' })).not.toBeInTheDocument()
+
+    await user.clear(screen.getByRole('searchbox', { name: 'Search programs' }))
+    await user.type(screen.getByRole('searchbox', { name: 'Search programs' }), 'zzz')
+    expect(screen.getByText('No program matches “zzz”')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'steam' })).not.toBeInTheDocument()
+  })
+
   it('says calmly that speeds need the background helper when they cannot be measured', async () => {
     renderWithProviders(<ActivityList />)
 

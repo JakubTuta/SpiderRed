@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 
 import type { ProgramTraffic } from '@/api/generated/ProgramTraffic'
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
@@ -6,6 +6,7 @@ import type { Rule } from '@/api/generated/Rule'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/layout/state-views'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { AboutPopover } from '@/features/directory/about-popover'
 import { BlockProgramDialog } from '@/features/blocking/block-program-dialog'
 import { isBlockable } from '@/features/blocking/blockable'
@@ -14,7 +15,12 @@ import { useBlocking, useRules } from '@/features/blocking/use-blocking'
 import { displayTitle, showsOriginalName } from '@/features/directory/about-text'
 import { formatRate, plural } from '@/lib/format'
 
-import { groupByProgram, type ProgramActivity } from './group-connections'
+import {
+  groupByProgram,
+  matchesSearch,
+  type ProgramActivity,
+  sortBusiestFirst,
+} from './group-connections'
 import { useConnections } from './use-connections'
 import { useTraffic } from './use-traffic'
 
@@ -26,6 +32,12 @@ export function ActivityList() {
   const blocking = useBlocking()
   const speedsKnown = traffic.isSuccess && traffic.data.available
   const speeds = new Map(traffic.data?.items.map((item) => [item.program, item]))
+  const [search, setSearch] = useState('')
+  const programs = sortBusiestFirst(
+    groupByProgram(connections.data?.items ?? [], connections.data?.about),
+    speeds,
+  )
+  const shown = programs.filter((activity) => matchesSearch(activity, search))
   // The rules of programs, by the name this list shows.
   const ruleOf = new Map<string, Rule>()
   for (const rule of rules.data ?? []) {
@@ -69,19 +81,40 @@ export function ActivityList() {
         </EmptyState>
       ) : null}
       {connections.isSuccess && connections.data.items.length > 0 ? (
-        <ul className="space-y-3">
-          {groupByProgram(connections.data.items, connections.data.about).map((activity) => (
-            <li key={activity.program}>
-              <ProgramCard
-                activity={activity}
-                speed={speeds.get(activity.program)}
-                speedsKnown={speedsKnown}
-                rule={ruleOf.get(activity.program.toLowerCase())}
-                blocking={blocking.data}
-              />
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Input
+              type="search"
+              aria-label="Search programs"
+              placeholder="Search programs and websites"
+              className="max-w-xs"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value)
+              }}
+            />
+            {speedsKnown ? <TotalSpeed speeds={traffic.data.items} /> : null}
+          </div>
+          {shown.length === 0 ? (
+            <EmptyState title={`No program matches “${search.trim()}”`}>
+              Try a shorter word, or clear the search.
+            </EmptyState>
+          ) : (
+            <ul className="space-y-3">
+              {shown.map((activity) => (
+                <li key={activity.program}>
+                  <ProgramCard
+                    activity={activity}
+                    speed={speeds.get(activity.program)}
+                    speedsKnown={speedsKnown}
+                    rule={ruleOf.get(activity.program.toLowerCase())}
+                    blocking={blocking.data}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       ) : null}
     </section>
   )
@@ -145,6 +178,17 @@ function ProgramCard({
         {speedsKnown ? <Speed speed={speed} /> : null}
       </CardContent>
     </Card>
+  )
+}
+
+/** Everything this PC moves right now, with the busiest programs listed first below it. */
+function TotalSpeed({ speeds }: { speeds: ProgramTraffic[] }) {
+  const download = speeds.reduce((total, item) => total + item.downloadBytesPerSec, 0)
+  const upload = speeds.reduce((total, item) => total + item.uploadBytesPerSec, 0)
+  return (
+    <p className="text-sm">
+      This PC now: downloading {formatRate(download)}, uploading {formatRate(upload)}.
+    </p>
   )
 }
 

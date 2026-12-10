@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest'
 import type { About } from '@/api/generated/About'
 import type { Connection } from '@/api/generated/Connection'
 
-import { groupByProgram } from './group-connections'
+import type { ProgramTraffic } from '@/api/generated/ProgramTraffic'
+
+import {
+  groupByProgram,
+  matchesSearch,
+  type ProgramActivity,
+  sortBusiestFirst,
+} from './group-connections'
 
 function connection(
   program: string,
@@ -71,5 +78,91 @@ describe('groupByProgram', () => {
 
   it('returns nothing for no connections', () => {
     expect(groupByProgram([])).toEqual([])
+  })
+})
+
+/** The first group, for tests that know there is one. */
+function first(groups: ProgramActivity[]): ProgramActivity {
+  const [group] = groups
+  if (group === undefined) throw new Error('expected a group')
+  return group
+}
+
+function speed(program: string, down: number, up: number): ProgramTraffic {
+  return { program, downloadBytesPerSec: down, uploadBytesPerSec: up }
+}
+
+describe('sortBusiestFirst', () => {
+  it('puts the program that moves the most data first, counting both directions', () => {
+    const groups = groupByProgram([
+      connection('alpha', 'internet', 'Internet'),
+      connection('bravo', 'internet', 'Internet'),
+      connection('charlie', 'internet', 'Internet'),
+    ])
+    const speeds = new Map([
+      ['alpha', speed('alpha', 100, 0)],
+      ['bravo', speed('bravo', 50, 400)],
+    ])
+
+    expect(sortBusiestFirst(groups, speeds).map((g) => g.program)).toEqual([
+      'bravo',
+      'alpha',
+      'charlie',
+    ])
+  })
+
+  it('keeps programs that move nothing in order by their shown name', () => {
+    const groups = groupByProgram([
+      connection('zed.exe', 'internet', 'Internet'),
+      connection('msedge', 'internet', 'Internet'),
+      connection('abc.exe', 'internet', 'Internet'),
+    ])
+    const known: About = {
+      title: 'Edge',
+      category: null,
+      explanation: null,
+      madeBy: 'Microsoft',
+      source: 'directory',
+    }
+    groups[1] = { ...first(groups.slice(1)), about: known }
+
+    expect(sortBusiestFirst(groups, new Map()).map((g) => g.program)).toEqual([
+      'abc.exe',
+      'msedge',
+      'zed.exe',
+    ])
+  })
+
+  it('does not change the list it was given', () => {
+    const groups = groupByProgram([
+      connection('a', 'internet', 'Internet'),
+      connection('b', 'internet', 'Internet'),
+    ])
+    sortBusiestFirst(groups, new Map([['b', speed('b', 1, 1)]]))
+    expect(groups.map((g) => g.program)).toEqual(['a', 'b'])
+  })
+})
+
+describe('matchesSearch', () => {
+  const chrome = first(
+    groupByProgram([
+      connection('chrome', 'website', 'rr1.googlevideo.com'),
+      connection('chrome', 'device', 'Living room TV'),
+    ]),
+  )
+
+  it('matches every program while the box is empty or only spaces', () => {
+    expect(matchesSearch(chrome, '')).toBe(true)
+    expect(matchesSearch(chrome, '   ')).toBe(true)
+  })
+
+  it('matches the program name and who it talks to, ignoring case', () => {
+    expect(matchesSearch(chrome, 'CHR')).toBe(true)
+    expect(matchesSearch(chrome, 'living')).toBe(true)
+    expect(matchesSearch(chrome, 'googlevideo')).toBe(true)
+  })
+
+  it('does not match something that is not there', () => {
+    expect(matchesSearch(chrome, 'firefox')).toBe(false)
   })
 })
