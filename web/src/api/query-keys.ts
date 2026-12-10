@@ -15,11 +15,13 @@ export const queryKeys = {
   blocking: ['blocking'] as const,
   router: ['router'] as const,
   live: ['live'] as const,
+  quality: ['quality'] as const,
 }
 
 /** The history queries. All start with `queryKeys.history`, so one event makes them all stale. */
 export const historyKeys = {
   usage: (range: HistoryRange) => [...queryKeys.history, 'usage', range] as const,
+  quality: (range: HistoryRange) => [...queryKeys.history, 'quality', range] as const,
   programs: (range: HistoryRange) => [...queryKeys.history, 'programs', range] as const,
   websites: (range: HistoryRange) => [...queryKeys.history, 'websites', range] as const,
   devices: (range: HistoryRange) => [...queryKeys.history, 'devices', range] as const,

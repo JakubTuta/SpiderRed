@@ -324,3 +324,14 @@ A service started from a folder someone later opened up exits with code 1 and lo
 - `GET /api/v1/live` returns `{ intervalMs, points }`, oldest first. `live.changed` on the event stream carries the new point as JSON (`LivePoint`), the one event with data. Refetching 300 points every 2 seconds for each window would be waste. A reader that missed points (a lagging stream skips them, a reconnection refetches) draws a gap, not a wrong line.
 - The web app appends the point to the cached list and keeps 300. It validates the shape, because the text comes from the network.
 - Live data is drawn as a filled line. History keeps bars, where an empty bucket must look empty.
+
+## ADR-041: Connection quality from echo requests
+
+**Accepted.** Amends ADR-011 (a new outbound call) and ADR-015.
+
+- **What is sent:** one ICMP echo request (`IcmpSendEcho`, 32 zero bytes, 1 second timeout, no rights needed, any backend) every 5 seconds to (a) the default gateway and (b) the first IPv4 name server of the adapter that is on the internet. Nothing else is ever asked. When every name server is at home (the router), only (a) is sent. A PC set to a public name server pings that company; the packet carries nothing about the person and the server already sees this PC's address in every lookup.
+- **Switch:** `Settings::quality_check`, on by default. Off sends nothing and forgets the window. Open to every user: it reveals nothing and changes no network behavior.
+- **Kept:** the last 120 requests per link in memory (10 minutes), and per-minute counts (requests, lost, sum of times, slowest) in `quality_history` as minute, hour and day rows. They follow the history retention, trimming and "Delete history". The writer takes the same gate as the history flush, so a delete is never followed by an older write.
+- **Judging** (`core::quality`): at least 6 requests, then loss of 2 % is poor and 10 % bad; the slowest answer of 20 (95th percentile) over 40 / 100 ms is poor / bad for the router and over 120 / 400 ms for the internet. The summary blames the home network first, because the path to the internet includes it.
+- **Silent addresses:** an address that never answered since the window started is "silent", not bad, because some routers and servers ignore echo requests. A link that answered and then stopped is bad.
+- **Not done:** Wi-Fi signal and link speed of this PC (`WlanQueryInterface`), and the uptime read of ADR-017; both are in the parking lot.

@@ -13,6 +13,8 @@ import type { DnsSensorStatus } from './generated/DnsSensorStatus'
 import type { InsightReport } from './generated/InsightReport'
 import type { HistoryRange } from './generated/HistoryRange'
 import type { LiveSpeed } from './generated/LiveSpeed'
+import type { Quality } from './generated/Quality'
+import type { QualityHistory } from './generated/QualityHistory'
 import type { MergeDeviceRequest } from './generated/MergeDeviceRequest'
 import type { NamedLookupList } from './generated/NamedLookupList'
 import type { NamedUsageList } from './generated/NamedUsageList'
@@ -100,6 +102,11 @@ export function getNetwork(): Promise<NetworkSummary> {
   return request('/api/v1/network')
 }
 
+/** How good the way to the router and to the internet was over the last minutes. */
+export function getQuality(): Promise<Quality> {
+  return request('/api/v1/quality')
+}
+
 /** The last ten minutes of how fast this PC and the whole home moved data. */
 export function getLiveSpeed(): Promise<LiveSpeed> {
   return request('/api/v1/live')
@@ -152,6 +159,11 @@ export function mergeDevice(keepId: number, otherId: number): Promise<Device> {
 /** How much data this PC and the whole home used, one entry per stretch of time. */
 export function getUsageHistory(range: HistoryRange): Promise<UsageHistory> {
   return request(`/api/v1/history/usage?range=${range}`)
+}
+
+/** How good the connection was per stretch of time. */
+export function getQualityHistory(range: HistoryRange): Promise<QualityHistory> {
+  return request(`/api/v1/history/quality?range=${range}`)
 }
 
 /** The programs that used the most data. */

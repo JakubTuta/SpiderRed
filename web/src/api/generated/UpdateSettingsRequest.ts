@@ -29,4 +29,8 @@ dnsSensor?: boolean,
 /**
  * Turn the daily look for a new version on or off. Absent means unchanged.
  */
-checkUpdates?: boolean, };
+checkUpdates?: boolean, 
+/**
+ * Turn the connection quality check on or off. Absent means unchanged.
+ */
+qualityCheck?: boolean, };

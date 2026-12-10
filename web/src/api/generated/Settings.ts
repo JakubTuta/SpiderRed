@@ -32,4 +32,9 @@ dnsSensor: boolean,
  * The desktop app looks for a new version of SpiderRed once a day (ADR-028). On by
  * default. It never installs by itself.
  */
-checkUpdates: boolean, };
+checkUpdates: boolean, 
+/**
+ * SpiderRed sends a small echo request to the router and to the name server this PC uses
+ * every few seconds, to see how good the connection is (ADR-041). On by default.
+ */
+qualityCheck: boolean, };

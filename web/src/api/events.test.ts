@@ -68,6 +68,17 @@ describe('connectEvents', () => {
     expect(isStale(queryKeys.blocking)).toBe(false)
   })
 
+  it('asks for the connection quality again, and for nothing else, when it changes', async () => {
+    const { isStale } = await setup()
+
+    emitEvent('quality.changed')
+    await waitFor(() => {
+      expect(isStale(queryKeys.quality)).toBe(true)
+    })
+    expect(isStale(queryKeys.devices)).toBe(false)
+    expect(isStale(queryKeys.history)).toBe(false)
+  })
+
   it('asks for rules, changes and the pause again when blocking changes', async () => {
     const { isStale } = await setup()
 

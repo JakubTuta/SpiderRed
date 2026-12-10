@@ -29,6 +29,7 @@ use crate::list_fetcher::ListFetcher;
 use crate::live_speed::{LiveSampler, LiveSpeedHandle};
 use crate::monitor::Monitor;
 use crate::name_filter;
+use crate::quality::{QualityChecker, QualityHandle};
 use crate::router::{RouterHandle, RouterPoller};
 use crate::routes;
 use crate::security::{Guard, guard};
@@ -56,6 +57,7 @@ pub struct App {
     blocker: Blocker,
     lists: ListFetcher,
     live_speed: LiveSampler,
+    quality: QualityChecker,
     alerts: broadcast::Sender<NewDeviceAlert>,
     shutdown: CancellationToken,
 }
@@ -107,6 +109,7 @@ impl App {
             live_rx.clone(),
             discovery_tx,
             router_handle.clone(),
+            Arc::clone(&history_gate),
         );
         let state = AppState {
             live: live_rx.clone(),
@@ -129,6 +132,7 @@ impl App {
             lists: lists_handle,
             router: router_handle.clone(),
             live_speed: helpers.live_speed_handle.clone(),
+            quality: helpers.quality_handle.clone(),
             home: Arc::clone(&home),
         };
         let router = build_router(
@@ -165,6 +169,7 @@ impl App {
             blocker,
             lists,
             live_speed: helpers.live_speed,
+            quality: helpers.quality,
             alerts: helpers.alerts,
             shutdown,
         })
@@ -250,6 +255,18 @@ impl App {
         self.live_speed.sample_after(elapsed).await;
     }
 
+    /// Sends one round of echo requests, if the check is on. For tests: the real server does it
+    /// every few seconds.
+    pub async fn check_quality_now(&mut self) {
+        self.quality.check_once().await;
+    }
+
+    /// Writes the counts of the minute that is running to the history. For tests: the real
+    /// server does it when the minute changes.
+    pub async fn save_quality_now(&mut self) {
+        self.quality.save_now().await;
+    }
+
     /// Downloads the block lists that are switched on now, when they are due or with `force`.
     /// For tests: the real server looks at them in the background.
     pub async fn fetch_lists_now(&mut self, force: bool) {
@@ -270,6 +287,7 @@ impl App {
             blocker,
             lists,
             live_speed,
+            quality,
             alerts: _,
             shutdown,
         } = self;
@@ -283,6 +301,7 @@ impl App {
         let blocker_task = tokio::spawn(blocker.run(shutdown.clone()));
         let lists_task = tokio::spawn(lists.run(shutdown.clone()));
         let live_speed_task = tokio::spawn(live_speed.run(shutdown.clone()));
+        let quality_task = tokio::spawn(quality.run(shutdown.clone()));
 
         // The address each request came from is how the service finds out who sent it (ADR-030).
         let result = axum::serve(
@@ -304,6 +323,7 @@ impl App {
         let _ = blocker_task.await;
         let _ = lists_task.await;
         let _ = live_speed_task.await;
+        let _ = quality_task.await;
         result.map_err(ServerError::from)
     }
 }
@@ -373,6 +393,8 @@ struct Helpers {
     digest: DigestSender,
     live_speed: LiveSampler,
     live_speed_handle: LiveSpeedHandle,
+    quality: QualityChecker,
+    quality_handle: QualityHandle,
     announcer: Announcer,
     alerts: broadcast::Sender<NewDeviceAlert>,
 }
@@ -383,6 +405,7 @@ impl Helpers {
         live: watch::Receiver<Arc<LiveState>>,
         discovery: mpsc::Sender<crate::sweeper::DiscoveryUpdate>,
         router: RouterHandle,
+        history_gate: Arc<tokio::sync::Mutex<u64>>,
     ) -> Self {
         let (wan_tx, wan_rx) = watch::channel(None);
         let traffic = HomeTrafficPoller::new(
@@ -425,6 +448,14 @@ impl Helpers {
         );
         let (live_speed, live_speed_handle) =
             LiveSampler::new(Arc::clone(&context.host.reader), live, context.config);
+        let (quality, quality_handle) = QualityChecker::new(
+            context.host,
+            Arc::clone(context.store),
+            context.settings.subscribe(),
+            context.events.clone(),
+            history_gate,
+            context.config,
+        );
         let (alerts, _) = broadcast::channel::<NewDeviceAlert>(ALERT_BACKLOG);
         let announcer = Announcer::new(
             context.settings.subscribe(),
@@ -439,6 +470,8 @@ impl Helpers {
             digest,
             live_speed,
             live_speed_handle,
+            quality,
+            quality_handle,
             announcer,
             alerts,
         }

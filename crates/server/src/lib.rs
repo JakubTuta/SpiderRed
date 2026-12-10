@@ -29,6 +29,7 @@ mod live_speed;
 mod monitor;
 mod name_filter;
 mod namer;
+mod quality;
 mod report;
 mod router;
 mod router_routes;

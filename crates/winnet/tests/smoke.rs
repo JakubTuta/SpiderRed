@@ -7,8 +7,11 @@
     reason = "test helpers may panic on failure"
 )]
 
+use std::net::Ipv4Addr;
+use std::time::Duration;
+
 use spiderred_core::model::{IpScope, ip_scope};
-use spiderred_core::net_source::{LanProbe, NetReader};
+use spiderred_core::net_source::{EchoProbe, LanProbe, NetReader};
 use spiderred_winnet::WinNetSource;
 
 #[test]
@@ -45,6 +48,25 @@ fn reads_adapter_counters_that_only_grow() {
     assert_eq!(first.interface_index, network.interface_index);
     assert!(second.received_bytes >= first.received_bytes);
     assert!(second.sent_bytes >= first.sent_bytes);
+}
+
+#[test]
+fn gets_an_echo_answer_from_this_pc() {
+    let answer = WinNetSource::new()
+        .echo(Ipv4Addr::LOCALHOST, Duration::from_secs(1))
+        .expect("echo can be sent");
+
+    let time = answer.expect("this PC answers its own echo request");
+    assert!(time < Duration::from_secs(1));
+}
+
+#[test]
+fn gets_no_echo_answer_from_an_address_that_is_reserved_for_examples() {
+    let answer = WinNetSource::new()
+        .echo(Ipv4Addr::new(192, 0, 2, 1), Duration::from_millis(300))
+        .expect("echo can be sent");
+
+    assert_eq!(answer, None);
 }
 
 #[test]

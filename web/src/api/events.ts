@@ -26,6 +26,7 @@ const EVENT_KEYS = {
   'lookups.changed': [queryKeys.lookups],
   'blocking.changed': [queryKeys.blocking],
   'router.changed': [queryKeys.router],
+  'quality.changed': [queryKeys.quality],
 } as const
 
 /** When the stream is asked for again, and when it is given up on. */

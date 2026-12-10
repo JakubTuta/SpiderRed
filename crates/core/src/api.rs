@@ -178,6 +178,106 @@ pub struct NetworkSummary {
     pub router_shares_traffic: Option<bool>,
 }
 
+/// How good one link is, in one word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum QualityLevel {
+    /// Fast, and nothing is lost.
+    Good,
+    /// Slower than it should be, or a few packets are lost.
+    Poor,
+    /// Slow, or many packets are lost.
+    Bad,
+}
+
+/// What the echo requests to one address show over the last minutes (ADR-041).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LinkQuality {
+    /// The address that was asked.
+    pub address: String,
+    /// How good it is, or `None` while there are too few answers to say, or when the address
+    /// never answers at all (see `silent`).
+    pub level: Option<QualityLevel>,
+    /// The address has not answered a single request since SpiderRed started asking it. Some
+    /// routers and servers ignore echo requests on purpose, so this says nothing about the
+    /// connection.
+    pub silent: bool,
+    /// How many requests are counted.
+    pub samples: u32,
+    /// How many of them got no answer, in percent.
+    pub loss_percent: f64,
+    /// The average time to an answer in milliseconds, or `None` when none came.
+    pub average_ms: Option<f64>,
+    /// The time that 19 of 20 answers beat, in milliseconds.
+    pub slowest_ms: Option<f64>,
+    /// How much the time changes from one answer to the next, in milliseconds.
+    pub jitter_ms: Option<f64>,
+    /// The time of each request, oldest first, one every few seconds. `None` is a lost request.
+    pub recent_ms: Vec<Option<f64>>,
+}
+
+/// Answer of `GET /api/v1/quality`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Quality {
+    /// The check is switched on (see [`Settings::quality_check`]).
+    pub enabled: bool,
+    /// The way to the router.
+    pub home: Option<LinkQuality>,
+    /// The way to the name server that this PC uses on the internet. `None` when this PC asks
+    /// its router for names, so there is nothing beyond the router to ask.
+    pub internet: Option<LinkQuality>,
+    /// What it means, in plain words.
+    pub summary: String,
+    /// How many seconds apart the requests are.
+    pub every_seconds: u32,
+}
+
+/// What the echo requests to one address showed in one bucket of the history.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct QualityPoint {
+    /// How many requests were sent.
+    pub samples: u32,
+    /// How many got no answer, in percent.
+    pub loss_percent: f64,
+    /// The average time to an answer in milliseconds, or `None` when none came.
+    pub average_ms: Option<f64>,
+    /// The slowest answer in milliseconds, or `None` when none came.
+    pub slowest_ms: Option<f64>,
+}
+
+/// One bucket of the quality history. A link that was not asked in the bucket is `None`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct QualityBucket {
+    /// When the bucket starts.
+    pub start: Timestamp,
+    /// The way to the router.
+    pub home: Option<QualityPoint>,
+    /// The way to the name server on the internet.
+    pub internet: Option<QualityPoint>,
+}
+
+/// Answer of `GET /api/v1/history/quality`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct QualityHistory {
+    /// The range that was asked for.
+    pub range: HistoryRange,
+    /// How long one bucket is.
+    pub resolution: HistoryResolution,
+    /// Every bucket of the range, oldest first, also the ones with no data.
+    pub items: Vec<QualityBucket>,
+}
+
 /// Answer of `GET /api/v1/settings`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -204,6 +304,9 @@ pub struct Settings {
     /// The desktop app looks for a new version of SpiderRed once a day (ADR-028). On by
     /// default. It never installs by itself.
     pub check_updates: bool,
+    /// SpiderRed sends a small echo request to the router and to the name server this PC uses
+    /// every few seconds, to see how good the connection is (ADR-041). On by default.
+    pub quality_check: bool,
 }
 
 /// The numbers of days the history can be kept for (ADR-022): a week, a month, three months, a
@@ -222,6 +325,7 @@ impl Default for Settings {
             weekly_digest: false,
             dns_sensor: false,
             check_updates: true,
+            quality_check: true,
         }
     }
 }
@@ -257,6 +361,10 @@ pub struct UpdateSettingsRequest {
     #[serde(default)]
     #[ts(optional)]
     pub check_updates: Option<bool>,
+    /// Turn the connection quality check on or off. Absent means unchanged.
+    #[serde(default)]
+    #[ts(optional)]
+    pub quality_check: Option<bool>,
 }
 
 /// Where the look for a new version stands.

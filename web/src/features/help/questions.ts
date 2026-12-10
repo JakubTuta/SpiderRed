@@ -58,7 +58,8 @@ export const HOW_TOS: readonly HowTo[] = [
     id: 'internet-slow',
     title: 'Why is my internet slow?',
     steps: [
-      'Open Home. If your router shares it, you see how fast the whole home uses the internet right now.',
+      'Open Home. The speed chart shows how fast data moves right now. If your router shares it, you see the whole home, not just this PC.',
+      'Look at Connection quality on Home. It says if the trouble is in your home (Wi-Fi or cable to the router) or beyond your router, with your internet provider.',
       'Open Usage. A program near the top that is downloading a lot can slow everything else down.',
       'Open Devices and look for a device that is online and busy, such as a TV that is streaming.',
       'Restart your router if nothing stands out. Wait a minute and look again.',
@@ -126,6 +127,15 @@ export const QUESTIONS: readonly Question[] = [
     question: 'When does SpiderRed tell me about a new device?',
     answer: [
       'When it sees a device it has never seen before. It stays quiet the first time it looks at your network, because everything it finds then was already there. Phones that change their hardware address on purpose can look new each time. You can turn the messages off in Settings.',
+    ],
+  },
+  {
+    id: 'connection-quality',
+    question: 'What is "Connection quality"?',
+    answer: [
+      'Every few seconds SpiderRed sends a tiny "are you there?" message (a ping) to your router and to the name server your PC uses to find websites. It times each answer and counts the ones that never come back. It sends nothing else and nothing about you. You can switch it off in Settings.',
+      '"Good" means fast answers and nothing lost. "Poor" means slow answers, or a few lost. "Bad" means very slow, or many lost. If your router is the problem, the trouble is in your home: try moving closer, or use a cable. If only the internet is slow, the cause is beyond your router, often your internet provider.',
+      'Some routers and servers ignore pings on purpose. SpiderRed then says "Does not answer pings" and does not call the connection bad.',
     ],
   },
   {

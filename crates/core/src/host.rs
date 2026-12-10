@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use crate::api::BackendMode;
 use crate::https_fetch::HttpsFetch;
-use crate::net_source::{CallerCheck, DnsHost, LanProbe, NetReader, ProgramBlocker, SecretBox};
+use crate::net_source::{
+    CallerCheck, DnsHost, EchoProbe, LanProbe, NetReader, ProgramBlocker, SecretBox,
+};
 
 /// The parts of the PC a backend can use. Cloning shares them.
 #[derive(Clone)]
@@ -19,6 +21,8 @@ pub struct Host {
     pub reader: Arc<dyn NetReader>,
     /// Asks the local subnet questions.
     pub probe: Arc<dyn LanProbe>,
+    /// Sends the echo requests of the connection quality check.
+    pub echo: Arc<dyn EchoProbe>,
     /// What only the Windows Service has, or `None` for a backend that runs as the signed-in
     /// user.
     pub service: Option<ServiceHost>,
@@ -44,11 +48,12 @@ impl Host {
     #[must_use]
     pub fn in_process<S>(source: Arc<S>) -> Self
     where
-        S: NetReader + LanProbe + 'static,
+        S: NetReader + LanProbe + EchoProbe + 'static,
     {
         Self {
             reader: Arc::clone(&source) as Arc<dyn NetReader>,
-            probe: source,
+            probe: Arc::clone(&source) as Arc<dyn LanProbe>,
+            echo: source,
             service: None,
         }
     }
@@ -58,11 +63,19 @@ impl Host {
     #[must_use]
     pub fn service<S>(source: Arc<S>) -> Self
     where
-        S: NetReader + LanProbe + DnsHost + SecretBox + ProgramBlocker + CallerCheck + 'static,
+        S: NetReader
+            + LanProbe
+            + EchoProbe
+            + DnsHost
+            + SecretBox
+            + ProgramBlocker
+            + CallerCheck
+            + 'static,
     {
         Self {
             reader: Arc::clone(&source) as Arc<dyn NetReader>,
             probe: Arc::clone(&source) as Arc<dyn LanProbe>,
+            echo: Arc::clone(&source) as Arc<dyn EchoProbe>,
             service: Some(ServiceHost {
                 dns: Arc::clone(&source) as Arc<dyn DnsHost>,
                 secrets: Arc::clone(&source) as Arc<dyn SecretBox>,

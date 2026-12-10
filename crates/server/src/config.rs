@@ -18,6 +18,10 @@ pub struct ServerConfig {
     pub allowed_origins: Vec<String>,
     /// How often the speed of this PC is read for the live chart (ADR-040).
     pub live_interval: Duration,
+    /// How often an echo request goes to the router and to the name server (ADR-041).
+    pub quality_interval: Duration,
+    /// How long an echo request waits for an answer.
+    pub echo_timeout: Duration,
     /// How often the TCP connection table is read.
     pub connections_interval: Duration,
     /// How often the adapter and neighbor tables are read.
@@ -82,6 +86,8 @@ impl ServerConfig {
             api_token,
             allowed_origins: vec!["http://tauri.localhost".to_owned()],
             live_interval: Duration::from_secs(2),
+            quality_interval: Duration::from_secs(5),
+            echo_timeout: Duration::from_secs(1),
             connections_interval: Duration::from_secs(2),
             network_interval: Duration::from_secs(5),
             sweep_interval: Duration::from_mins(5),

@@ -3,6 +3,9 @@ import { EmptyState, ErrorState, LoadingRows, Query } from '@/components/layout/
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useSettings } from '@/features/settings/use-settings'
 
+import { QualitySection } from '@/features/quality/quality-chart'
+import { useQualityHistory } from '@/features/quality/use-quality'
+
 import { DevicePresenceCard } from './device-presence'
 import { DeleteHistorySetting, KeepHistorySetting } from './keep-history'
 import { availableRanges, fitRange, parseRange, RANGES, retentionLabel } from './ranges'
@@ -94,6 +97,7 @@ function HistoryContent({ range }: { range: HistoryRange }) {
   const programs = useProgramHistory(range)
   const websites = useWebsiteHistory(range)
   const devices = useDeviceHistory(range)
+  const quality = useQualityHistory(range)
 
   if (usage.isSuccess && usage.data.items.every((bucket) => bucket.watchedSeconds === 0)) {
     return (
@@ -106,6 +110,7 @@ function HistoryContent({ range }: { range: HistoryRange }) {
   return (
     <div className="space-y-4">
       <Query result={usage}>{(history) => <UsageSection history={history} />}</Query>
+      <Query result={quality}>{(found) => <QualitySection history={found} />}</Query>
       <Query result={programs}>
         {(list) => (
           <TopList

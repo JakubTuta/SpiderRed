@@ -8,16 +8,17 @@ use std::time::{Duration, Instant};
 use spiderred_core::etw::dns_client::DnsAnswer;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    AdapterCounters, CallerCheck, CallerRights, DnsHost, DnsListener, HostFacts, LanProbe,
-    NetReader, NetSourceError, ProcessLabel, ProgramBlockReport, ProgramBlocker, ProgramBytes,
-    ProgramFile, ProgramPath, RawConnection, RawNeighbor, RawNetwork, SecretBox, TcpLimits,
-    TrafficReading, UdpQuery, UdpReply,
+    AdapterCounters, CallerCheck, CallerRights, DnsHost, DnsListener, EchoProbe, HostFacts,
+    LanProbe, NetReader, NetSourceError, ProcessLabel, ProgramBlockReport, ProgramBlocker,
+    ProgramBytes, ProgramFile, ProgramPath, RawConnection, RawNeighbor, RawNetwork, SecretBox,
+    TcpLimits, TrafficReading, UdpQuery, UdpReply,
 };
 
 use crate::blocks::{Blocks, Folders};
 use crate::ffi::etw::Session;
 use crate::ffi::{
-    adapters, arp, dpapi, firewall, if_counters, neighbors, power, process, socket, tcp, token, wfp,
+    adapters, arp, dpapi, firewall, icmp, if_counters, neighbors, power, process, socket, tcp,
+    token, wfp,
 };
 use crate::program_info::{FileCache, PathCache};
 use crate::{lan, primary};
@@ -242,6 +243,16 @@ impl LanProbe for WinNetSource {
         limits: TcpLimits,
     ) -> Result<Vec<u8>, NetSourceError> {
         lan::tcp_exchange(target, request, limits)
+    }
+}
+
+impl EchoProbe for WinNetSource {
+    fn echo(
+        &self,
+        target: Ipv4Addr,
+        timeout: Duration,
+    ) -> Result<Option<Duration>, NetSourceError> {
+        icmp::echo(target, timeout)
     }
 }
 

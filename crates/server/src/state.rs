@@ -17,6 +17,7 @@ use crate::clock::Clock;
 use crate::home_network::HomeNetwork;
 use crate::list_fetcher::ListsHandle;
 use crate::live_speed::LiveSpeedHandle;
+use crate::quality::QualityHandle;
 use crate::router::RouterHandle;
 use crate::zone::Zone;
 
@@ -66,6 +67,8 @@ pub(crate) struct AppState {
     pub router: RouterHandle,
     /// The last minutes of speed, and new points as they are measured (ADR-040).
     pub live_speed: LiveSpeedHandle,
+    /// What the echo requests to the router and the name server showed lately.
+    pub quality: QualityHandle,
     /// Tells the home network from another one, and takes the person's word that a network is theirs.
     pub home: Arc<HomeNetwork>,
 }

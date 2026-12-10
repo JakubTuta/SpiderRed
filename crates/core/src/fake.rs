@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, UdpSocket};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use crate::api::BackendMode;
 use crate::etw::dns_client::DnsAnswer;
@@ -10,10 +11,10 @@ use crate::host::Host;
 use crate::https_fetch::{FetchError, HttpsFetch, HttpsUrl};
 use crate::model::MacAddress;
 use crate::net_source::{
-    AdapterCounters, CallerCheck, CallerRights, DnsHost, DnsListener, HostFacts, LanProbe,
-    NetReader, NetSourceError, ProgramBlockOutcome, ProgramBlockReport, ProgramBlockStatus,
-    ProgramBlocker, ProgramBytes, ProgramFile, ProgramPath, RawConnection, RawNeighbor, RawNetwork,
-    SecretBox, TcpLimits, TrafficReading, UdpQuery, UdpReply,
+    AdapterCounters, CallerCheck, CallerRights, DnsHost, DnsListener, EchoProbe, HostFacts,
+    LanProbe, NetReader, NetSourceError, ProgramBlockOutcome, ProgramBlockReport,
+    ProgramBlockStatus, ProgramBlocker, ProgramBytes, ProgramFile, ProgramPath, RawConnection,
+    RawNeighbor, RawNetwork, SecretBox, TcpLimits, TrafficReading, UdpQuery, UdpReply,
 };
 
 /// Answers a UDP query the way the network would.
@@ -31,6 +32,8 @@ struct State {
     dns_answers: Vec<DnsAnswer>,
     program_files: Vec<ProgramFile>,
     adapter_counters: Option<AdapterCounters>,
+    echo_replies: HashMap<Ipv4Addr, Duration>,
+    echoed: Vec<Ipv4Addr>,
     arp_replies: HashMap<Ipv4Addr, MacAddress>,
     probed: Vec<Ipv4Addr>,
     arp_fails_after: Option<usize>,
@@ -98,6 +101,21 @@ impl FakeNetSource {
     /// start state) means this PC has no adapter to read.
     pub fn set_adapter_counters(&self, counters: Option<AdapterCounters>) {
         self.state().adapter_counters = counters;
+    }
+
+    /// Sets how fast `target` answers an echo request. `None` (the start state for every
+    /// address) means it does not answer.
+    pub fn set_echo_reply(&self, target: Ipv4Addr, after: Option<Duration>) {
+        let mut state = self.state();
+        match after {
+            Some(after) => state.echo_replies.insert(target, after),
+            None => state.echo_replies.remove(&target),
+        };
+    }
+
+    /// The addresses that were sent an echo request, oldest first.
+    pub fn echoed(&self) -> Vec<Ipv4Addr> {
+        self.state().echoed.clone()
     }
 
     /// Sets the lookups the next [`NetReader::dns_answers`] call reports. Like a real source
@@ -286,6 +304,19 @@ impl NetReader for FakeNetSource {
         let state = self.state();
         Self::check(&state)?;
         Ok(state.connections.clone())
+    }
+}
+
+impl EchoProbe for FakeNetSource {
+    fn echo(
+        &self,
+        target: Ipv4Addr,
+        _timeout: Duration,
+    ) -> Result<Option<Duration>, NetSourceError> {
+        let mut state = self.state();
+        Self::check(&state)?;
+        state.echoed.push(target);
+        Ok(state.echo_replies.get(&target).copied())
     }
 }
 

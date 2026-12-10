@@ -23,8 +23,8 @@ use spiderred_core::fake::FakeNetSource;
 use spiderred_core::host::Host;
 use spiderred_core::model::MacAddress;
 use spiderred_core::net_source::{
-    AdapterCounters, LanProbe, NetReader, NetSourceError, ProgramFile, RawConnection, RawNeighbor,
-    RawNetwork, TcpLimits, TrafficReading, UdpQuery, UdpReply,
+    AdapterCounters, EchoProbe, LanProbe, NetReader, NetSourceError, ProgramFile, RawConnection,
+    RawNeighbor, RawNetwork, TcpLimits, TrafficReading, UdpQuery, UdpReply,
 };
 use spiderred_server::{ApiToken, App, ServerConfig};
 use spiderred_store::Store;
@@ -179,7 +179,8 @@ async fn returns_search_on_when_never_changed() {
             "historyDays": 30,
             "weeklyDigest": false,
             "dnsSensor": false,
-            "checkUpdates": true
+            "checkUpdates": true,
+            "qualityCheck": true
         })
     );
 }
@@ -213,7 +214,8 @@ async fn saves_settings_when_patched() {
             "historyDays": 30,
             "weeklyDigest": false,
             "dnsSensor": false,
-            "checkUpdates": true
+            "checkUpdates": true,
+            "qualityCheck": true
         })
     );
     let (_, body) = get_json(&h.router, "/api/v1/settings").await;
@@ -408,6 +410,16 @@ impl NetReader for SlowProbes {
 
     fn adapter_counters(&self) -> Result<Option<AdapterCounters>, NetSourceError> {
         self.inner.adapter_counters()
+    }
+}
+
+impl EchoProbe for SlowProbes {
+    fn echo(
+        &self,
+        target: Ipv4Addr,
+        timeout: Duration,
+    ) -> Result<Option<Duration>, NetSourceError> {
+        self.inner.echo(target, timeout)
     }
 }
 

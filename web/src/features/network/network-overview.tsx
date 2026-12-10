@@ -7,6 +7,7 @@ import { ErrorState, LoadingRows } from '@/components/layout/state-views'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { LiveSpeedCard } from '@/features/live/live-speed-card'
+import { QualityCard } from '@/features/quality/quality-card'
 import { plural } from '@/lib/format'
 
 import { useNetwork } from './use-network'
@@ -78,6 +79,7 @@ function NetworkDetails({ network }: { network: NetworkSummary }) {
         </CardContent>
       </Card>
       <LiveSpeedCard network={network} />
+      <QualityCard />
     </div>
   )
 }

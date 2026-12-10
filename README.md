@@ -36,6 +36,10 @@ SpiderRed keeps a list of devices and a history: how much data was used, by whic
 
 SpiderRed asks the internet for two things only, and both are fixed web addresses. Once a day the app asks GitHub whether a new version exists. You can switch this off. If you switch on a block list, the background helper downloads that list from its maker, now and then. Neither request says anything about you, your network or your devices.
 
+SpiderRed also tests your connection. Every few seconds it sends one tiny "are you there?" message (a ping) to your router, and one to the name server your PC uses to find websites. A ping carries no information about you. You can switch this off in **Settings**.
+
+SpiderRed also tests your connection. Every few seconds it sends one tiny "are you there?" message (a ping) to your router, and one to the name server your PC uses to find websites. A ping carries no information about you. You can switch this off in **Settings**.
+
 Everything SpiderRed saves lives in a folder called `data` inside the folder you installed it in. You can delete all history at any time under **Usage**, **Past**.
 
 ## Use it only on your own network

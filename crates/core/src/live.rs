@@ -40,6 +40,8 @@ pub enum Resource {
     /// `GET /api/v1/router`. Not part of [`LiveState`]: sent when the router connector connects,
     /// is forgotten, or its state changes.
     Router,
+    /// `GET /api/v1/quality`. Not part of [`LiveState`]: sent after every round of echo requests.
+    Quality,
 }
 
 impl Resource {
@@ -54,6 +56,7 @@ impl Resource {
             Self::Lookups => "lookups.changed",
             Self::Blocking => "blocking.changed",
             Self::Router => "router.changed",
+            Self::Quality => "quality.changed",
         }
     }
 }

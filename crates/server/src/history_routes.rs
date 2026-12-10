@@ -9,7 +9,8 @@ use axum::{Json, Router};
 use jiff::Timestamp;
 use spiderred_core::api::{
     DeviceLookupList, DeviceLookups, DevicePresence, DevicePresenceList, DnsCoverage, HistoryRange,
-    HistoryResolution, NamedLookup, NamedLookupList, NamedUsage, NamedUsageList, UsageHistory,
+    HistoryResolution, NamedLookup, NamedLookupList, NamedUsage, NamedUsageList, QualityHistory,
+    UsageHistory,
 };
 use spiderred_core::directory::group_websites;
 use spiderred_core::dns_sensor::{coverage, is_encrypted_dns_name};
@@ -17,6 +18,7 @@ use spiderred_core::history::{self, NameKind, Scope};
 use spiderred_core::live::Resource;
 use spiderred_core::model::DeviceId;
 use spiderred_core::program_files::ProgramFiles;
+use spiderred_core::quality;
 
 use crate::blocking::with_store;
 use crate::error::ApiError;
@@ -39,6 +41,7 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/history", delete(delete_history))
         .route("/api/v1/history/usage", get(usage))
+        .route("/api/v1/history/quality", get(quality))
         .route("/api/v1/history/programs", get(programs))
         .route("/api/v1/history/websites", get(websites))
         .route("/api/v1/history/devices", get(devices))
@@ -127,6 +130,25 @@ async fn usage(
         range: window.range,
         resolution,
         items: history::usage_buckets(&window.starts, &rows),
+    }))
+}
+
+/// How good the connection was per bucket of time (ADR-041).
+async fn quality(
+    State(state): State<AppState>,
+    RawQuery(query): RawQuery,
+) -> Result<Json<QualityHistory>, ApiError> {
+    let window = window(&state, query.as_deref())?;
+    let resolution = window.range.resolution();
+    let (from, to) = (window.from_ms, window.to_ms);
+    let rows = with_store(&state.store, move |store| {
+        store.quality_rows(resolution, from, to)
+    })
+    .await?;
+    Ok(Json(QualityHistory {
+        range: window.range,
+        resolution,
+        items: quality::buckets(&window.starts, &rows),
     }))
 }
 

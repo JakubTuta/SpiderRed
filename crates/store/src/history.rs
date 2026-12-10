@@ -9,6 +9,7 @@ use spiderred_core::history::{
 };
 use spiderred_core::model::DeviceId;
 use spiderred_core::program_files::ProgramFileRow;
+use spiderred_core::quality;
 
 use crate::error::StoreError;
 use crate::store::Store;
@@ -39,8 +40,9 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const MAX_TRIM_STEPS: u32 = 400;
 
 /// Every table that holds history. They are pruned and trimmed together.
-const HISTORY_TABLES: [&str; 5] = [
+const HISTORY_TABLES: [&str; 6] = [
     "usage_history",
+    "quality_history",
     "name_history",
     "presence_history",
     "lookup_history",
@@ -268,6 +270,84 @@ impl Store {
             Ok((DeviceId(row.get(0)?), row.get::<_, String>(1)?))
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Adds echo request counts to what is saved, in one transaction.
+    pub fn record_quality(&self, rows: &[quality::Row]) -> Result<(), StoreError> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        for row in rows {
+            transaction
+                .prepare_cached(
+                    "INSERT INTO quality_history \
+                     (resolution, bucket_ms, target, requests, lost, time_sum_us, slowest_us) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+                     ON CONFLICT (resolution, bucket_ms, target) DO UPDATE SET \
+                     requests = requests + excluded.requests, \
+                     lost = lost + excluded.lost, \
+                     time_sum_us = time_sum_us + excluded.time_sum_us, \
+                     slowest_us = MAX(slowest_us, excluded.slowest_us)",
+                )?
+                .execute(params![
+                    row.resolution.as_str(),
+                    row.bucket_ms,
+                    row.target.as_str(),
+                    to_i64(row.totals.requests),
+                    to_i64(row.totals.lost),
+                    to_i64(row.totals.time_sum_us),
+                    to_i64(row.totals.slowest_us),
+                ])?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// The echo request counts of every bucket from `from_ms` to `to_ms`, both included.
+    pub fn quality_rows(
+        &self,
+        resolution: HistoryResolution,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<quality::Row>, StoreError> {
+        let connection = self.read();
+        let mut statement = connection.prepare_cached(
+            "SELECT bucket_ms, target, requests, lost, time_sum_us, slowest_us \
+             FROM quality_history WHERE resolution = ?1 AND bucket_ms BETWEEN ?2 AND ?3 \
+             ORDER BY bucket_ms, target",
+        )?;
+        let rows = statement.query_map(params![resolution.as_str(), from_ms, to_ms], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                [
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, i64>(5)?,
+                ],
+            ))
+        })?;
+        let mut found = Vec::new();
+        for row in rows {
+            let (bucket_ms, target, [requests, lost, time_sum_us, slowest_us]) = row?;
+            let target = quality::Target::parse(&target)
+                .ok_or_else(|| StoreError::Corrupt(format!("bad quality target {target:?}")))?;
+            found.push(quality::Row {
+                resolution,
+                bucket_ms,
+                target,
+                totals: quality::Totals {
+                    requests: to_u64(requests),
+                    lost: to_u64(lost),
+                    time_sum_us: to_u64(time_sum_us),
+                    slowest_us: to_u64(slowest_us),
+                },
+            });
+        }
+        Ok(found)
     }
 
     /// The numbers per scope of every bucket from `from_ms` to `to_ms`, both included.
@@ -532,6 +612,7 @@ impl Store {
              DELETE FROM presence_history; \
              DELETE FROM lookup_history; \
              DELETE FROM sensor_history; \
+             DELETE FROM quality_history; \
              DELETE FROM history_names; \
              DELETE FROM program_files; \
              COMMIT;",
@@ -1180,6 +1261,103 @@ mod tests {
         }
         assert_eq!(store.list_devices().unwrap().len(), 2);
         assert_eq!(store.settings().unwrap().history_days, 30);
+    }
+
+    fn quality_row(
+        resolution: HistoryResolution,
+        at_time: &str,
+        target: quality::Target,
+        requests: u64,
+        lost: u64,
+    ) -> quality::Row {
+        quality::Row {
+            resolution,
+            bucket_ms: at(at_time).as_millisecond(),
+            target,
+            totals: quality::Totals {
+                requests,
+                lost,
+                time_sum_us: (requests - lost) * 2_000,
+                slowest_us: 2_000 + lost,
+            },
+        }
+    }
+
+    #[test]
+    fn adds_echo_request_counts_to_what_is_saved() {
+        let store = Store::open_in_memory().unwrap();
+        let minute = HistoryResolution::Minute;
+        let first = quality_row(minute, "2026-12-02T10:05:00Z", quality::Target::Home, 12, 1);
+        let second = quality_row(minute, "2026-12-02T10:05:00Z", quality::Target::Home, 12, 3);
+        let other = quality_row(
+            minute,
+            "2026-12-02T10:05:00Z",
+            quality::Target::Internet,
+            12,
+            0,
+        );
+
+        store.record_quality(&[first, other]).unwrap();
+        store.record_quality(&[second]).unwrap();
+
+        let rows = store.quality_rows(minute, 0, i64::MAX).unwrap();
+        assert_eq!(rows.len(), 2);
+        let home = rows
+            .iter()
+            .find(|row| row.target == quality::Target::Home)
+            .unwrap();
+        assert_eq!(home.totals.requests, 24);
+        assert_eq!(home.totals.lost, 4);
+        assert_eq!(home.totals.time_sum_us, 40_000);
+        assert_eq!(
+            home.totals.slowest_us, 2_003,
+            "the slowest of the two, not the sum"
+        );
+    }
+
+    #[test]
+    fn reads_only_the_resolution_and_range_asked_for() {
+        let store = Store::open_in_memory().unwrap();
+        let minute = HistoryResolution::Minute;
+        let hour = HistoryResolution::Hour;
+        store
+            .record_quality(&[
+                quality_row(minute, "2026-12-02T10:05:00Z", quality::Target::Home, 12, 0),
+                quality_row(minute, "2026-12-02T11:05:00Z", quality::Target::Home, 12, 0),
+                quality_row(hour, "2026-12-02T10:00:00Z", quality::Target::Home, 12, 0),
+            ])
+            .unwrap();
+
+        let from = at("2026-12-02T10:00:00Z").as_millisecond();
+        let rows = store
+            .quality_rows(minute, from, from + 3_600_000 - 1)
+            .unwrap();
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0].bucket_ms,
+            at("2026-12-02T10:05:00Z").as_millisecond()
+        );
+    }
+
+    #[test]
+    fn prunes_trims_and_deletes_echo_request_counts_with_the_history() {
+        let store = Store::open_in_memory().unwrap();
+        let minute = HistoryResolution::Minute;
+        store
+            .record_quality(&[
+                quality_row(minute, "2026-10-01T10:05:00Z", quality::Target::Home, 12, 0),
+                quality_row(minute, "2026-12-02T10:05:00Z", quality::Target::Home, 12, 0),
+            ])
+            .unwrap();
+
+        store
+            .prune_history(&cutoffs(at("2026-12-02T12:00:00Z"), 7, &TimeZone::UTC))
+            .unwrap();
+        assert_eq!(store.quality_rows(minute, 0, i64::MAX).unwrap().len(), 1);
+
+        store.delete_history().unwrap();
+        assert!(store.quality_rows(minute, 0, i64::MAX).unwrap().is_empty());
     }
 
     fn file_row(program: &str, description: &str) -> ProgramFileRow {

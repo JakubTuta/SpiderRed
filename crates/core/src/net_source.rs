@@ -130,6 +130,16 @@ pub trait LanProbe: Send + Sync {
     ) -> Result<Vec<u8>, NetSourceError>;
 }
 
+/// Sends one ICMP echo request (a ping). Unlike [`LanProbe`] it may go to an address on the
+/// internet, so only the connection quality check uses it, and only for the router and the name
+/// server this PC uses (ADR-041).
+pub trait EchoProbe: Send + Sync {
+    /// Sends one echo request and waits up to `timeout`. `Ok(Some(time))` is the time until the
+    /// answer came, `Ok(None)` means nothing came back.
+    fn echo(&self, target: Ipv4Addr, timeout: Duration)
+    -> Result<Option<Duration>, NetSourceError>;
+}
+
 /// What the home name server needs from Windows (ADR-027). Only the Windows Service has it.
 pub trait DnsHost: Send + Sync {
     /// Opens port 53 on `address`, over UDP and TCP. The ports are held exclusively, so no other
@@ -411,6 +421,15 @@ impl RawNetwork {
         })
     }
 
+    /// The first IPv4 name server of this adapter that is on the internet, not at home: the
+    /// address the connection quality check asks (ADR-041). `None` when the PC asks its router.
+    pub fn internet_dns_v4(&self) -> Option<Ipv4Addr> {
+        self.dns_servers.iter().find_map(|ip| match ip {
+            IpAddr::V4(v4) if ip_scope(*ip) == IpScope::Internet => Some(*v4),
+            _ => None,
+        })
+    }
+
     /// Where `ip` lives, as seen from this network: like [`ip_scope`], but a public IPv6 address
     /// that is in one of this adapter's own IPv6 networks is [`IpScope::Lan`].
     pub fn scope_of(&self, ip: IpAddr) -> IpScope {
@@ -573,6 +592,25 @@ mod tests {
 
     fn scope(net: &RawNetwork, text: &str) -> IpScope {
         net.scope_of(text.parse().unwrap())
+    }
+
+    #[test]
+    fn picks_the_first_name_server_on_the_internet_and_never_one_at_home() {
+        let mut net = network(&[]);
+        net.dns_servers = [
+            "192.168.1.1",
+            "fe80::1",
+            "2606:4700::1111",
+            "1.1.1.1",
+            "8.8.8.8",
+        ]
+        .iter()
+        .map(|text| text.parse().unwrap())
+        .collect();
+        assert_eq!(net.internet_dns_v4(), Some(Ipv4Addr::new(1, 1, 1, 1)));
+
+        net.dns_servers = vec!["192.168.1.1".parse().unwrap()];
+        assert_eq!(net.internet_dns_v4(), None);
     }
 
     #[test]

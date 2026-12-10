@@ -11,7 +11,7 @@ use axum::{Json, Router};
 use futures_util::{Stream, StreamExt, stream};
 use spiderred_core::api::{
     AlertList, ConnectionList, Device, DeviceList, DnsSensorState, DnsSensorStatus,
-    HISTORY_DAYS_CHOICES, Health, LiveSpeed, MergeDeviceRequest, NetworkSummary, Settings,
+    HISTORY_DAYS_CHOICES, Health, LiveSpeed, MergeDeviceRequest, NetworkSummary, Quality, Settings,
     TrafficList, UpdateDeviceRequest, UpdateSettingsRequest,
 };
 use spiderred_core::control::changes;
@@ -48,6 +48,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/connections", get(connections))
         .route("/api/v1/traffic", get(traffic))
         .route("/api/v1/live", get(live_speed))
+        .route("/api/v1/quality", get(quality))
         .route("/api/v1/alerts", get(alerts))
         .route("/api/v1/settings", get(settings).patch(update_settings))
         .route("/api/v1/lookups", get(lookups))
@@ -356,6 +357,11 @@ async fn merge_device(
 /// Events carry no data. The UI refetches the matching resource. If a slow client misses events
 /// it receives `resync` and should refetch everything.
 /// The speed of this PC over the last minutes (ADR-040).
+/// What the echo requests to the router and the name server showed lately (ADR-041).
+async fn quality(State(state): State<AppState>) -> Json<Quality> {
+    Json(state.quality.snapshot())
+}
+
 async fn live_speed(State(state): State<AppState>) -> Json<LiveSpeed> {
     Json(state.live_speed.snapshot())
 }

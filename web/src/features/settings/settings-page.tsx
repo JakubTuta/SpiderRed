@@ -5,13 +5,14 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { QualitySetting } from '@/features/quality/quality-setting'
 import { UpdateSetting } from '@/features/updates/update-setting'
 
 import { DigestSetting } from './digest-setting'
 import { RouterSetting } from './router-setting'
 import { useSettings, useUpdateSettings } from './use-settings'
 
-/** Alerts, updates and the router. Choices that belong to one page sit on that page. */
+/** Alerts, the connection check, updates and the router. Choices that belong to one page sit on that page. */
 export function SettingsPage() {
   const settings = useSettings()
 
@@ -27,6 +28,7 @@ export function SettingsPage() {
       ) : null}
       {settings.isSuccess ? <NotifySetting settings={settings.data} /> : null}
       {settings.isSuccess ? <DigestSetting settings={settings.data} /> : null}
+      {settings.isSuccess ? <QualitySetting settings={settings.data} /> : null}
       {settings.isSuccess ? <UpdateSetting settings={settings.data} /> : null}
       {settings.isSuccess ? <RouterSetting /> : null}
     </section>
