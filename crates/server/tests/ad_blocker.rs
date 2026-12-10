@@ -13,8 +13,10 @@ use std::net::Ipv4Addr;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
+use spiderred_core::api::HistoryResolution;
 use spiderred_core::blocklists;
 use spiderred_core::etw::dns_client::DnsAnswer;
+use spiderred_core::history::{HistoryBatch, NameKind, NameRow};
 use spiderred_core::lan::dns::parse_header;
 use spiderred_core::net_source::{ProcessLabel, RawConnection, TcpState};
 
@@ -380,6 +382,45 @@ async fn marks_listed_websites_in_the_connections_and_the_feed_and_leaves_the_kn
         feed["about"]["websites"]["www.youtube.com"]["source"],
         "directory"
     );
+}
+
+#[tokio::test]
+async fn names_the_websites_of_the_week_that_a_list_holds_as_ads() {
+    let mut h = harness().await;
+    // The clock is on Thursday 3 December: the week is 26 November to 2 December.
+    let day = "2026-11-30T00:00:00Z".parse::<jiff::Timestamp>().unwrap();
+    let row = |name: &str, received: u64| NameRow {
+        resolution: HistoryResolution::Day,
+        bucket_ms: day.as_millisecond(),
+        kind: NameKind::Website,
+        name: name.to_owned(),
+        received,
+        sent: 0,
+    };
+    h.store
+        .record_history(&HistoryBatch {
+            names: vec![
+                row("a.tracker.test", 600_000_000),
+                row("b.tracker.test", 300_000_000),
+                row("www.youtube.com", 100_000_000),
+            ],
+            ..HistoryBatch::default()
+        })
+        .unwrap();
+
+    let (_, before) = get_json(&h.router, "/api/v1/insights").await;
+    let sites = before["week"]["topWebsites"].as_array().unwrap();
+    assert_eq!(sites[0]["name"], "tracker.test");
+    assert_eq!(sites[0]["about"], Value::Null, "no list is on yet");
+
+    let list = "0.0.0.0 a.tracker.test\n0.0.0.0 b.tracker.test\n";
+    use_list(&mut h, STEVENBLACK, list, false).await;
+    let (_, after) = get_json(&h.router, "/api/v1/insights").await;
+    let sites = after["week"]["topWebsites"].as_array().unwrap();
+    assert_eq!(sites[0]["name"], "tracker.test");
+    assert_eq!(sites[0]["about"]["source"], "blockList");
+    assert_eq!(sites[0]["about"]["category"], "ads");
+    assert_eq!(sites[1]["name"], "YouTube", "a known name keeps its words");
 }
 
 #[tokio::test]

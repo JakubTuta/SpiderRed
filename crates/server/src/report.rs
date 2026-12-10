@@ -24,13 +24,16 @@ const WEBSITES_READ: usize = 500;
 /// How many websites the report lists.
 const WEBSITES_SHOWN: usize = 3;
 
-/// The report for the weeks before `now`. Blocking: call it off the async runtime.
+/// The report for the weeks before `now`. `listed` says whether an enabled block list holds a
+/// website name, so that an unknown name on a list is called ads. Blocking: call it off the async
+/// runtime.
 pub(crate) fn gather(
     store: &Store,
     live: &LiveState,
     settings: Settings,
     now: Timestamp,
     zone: &TimeZone,
+    listed: &dyn Fn(&str) -> bool,
 ) -> Result<InsightReport, StoreError> {
     let window = week_window(now, zone);
     // Rows and names are read from the first to the last millisecond, both included. The week
@@ -75,7 +78,7 @@ pub(crate) fn gather(
             last_ms,
             WEBSITES_READ,
         )?,
-        &|_| false,
+        listed,
     );
     websites.truncate(WEBSITES_SHOWN);
 

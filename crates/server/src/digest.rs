@@ -137,7 +137,8 @@ fn prepare(
     if store.digest_week()?.is_some_and(|done| done >= week) {
         return Ok(Due::No);
     }
-    let report = gather(store, live, settings, now, zone)?;
+    // The summary names no website, so no list is asked.
+    let report = gather(store, live, settings, now, zone, &|_| false)?;
     let text = digest_text(&report.week);
     store.set_digest_week(week)?;
     Ok(text.map_or(Due::Nothing, Due::Say))

@@ -118,6 +118,37 @@ describe('LookupsSection', () => {
     })
   })
 
+  it('fills the form with the names of a service, not with the words that stand for it', async () => {
+    withDevices()
+    fake.lookups.names[5] = {
+      items: [
+        {
+          name: 'YouTube',
+          lookups: 40,
+          blocked: 0,
+          about: null,
+          includes: ['rr3---sn-abc.googlevideo.com', 'www.youtube.com'],
+        },
+      ],
+      otherLookups: 0,
+    }
+    const user = userEvent.setup()
+    renderWithProviders(<LookupsSection />)
+
+    const card = await screen.findByRole('region', { name: 'What devices looked up' })
+    await user.click(
+      await within(card).findByRole('button', { name: 'Show names looked up by Mia phone' }),
+    )
+    await user.click(
+      await within(card).findByRole('button', { name: 'Block YouTube for Mia phone' }),
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: 'Block websites?' })
+    expect(within(dialog).getByRole('textbox', { name: 'Website names' })).toHaveValue(
+      'rr3---sn-abc.googlevideo.com, www.youtube.com',
+    )
+  })
+
   it('asks for another time and never for a range of minutes', async () => {
     withDevices()
     const user = userEvent.setup()

@@ -205,7 +205,7 @@ export function DeviceNames({
                           {item.blocked > 0 ? `, ${item.blocked} blocked` : ''}
                         </span>
                         <BlockWebsitesDialog
-                          names={[item.name]}
+                          names={item.includes.length > 0 ? item.includes : [item.name]}
                           device={{ id: deviceId, name }}
                           ariaLabel={`Block ${item.name} for ${name}`}
                         />
