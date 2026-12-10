@@ -13,7 +13,7 @@ import { useProgramPreview } from './use-blocking'
 import { useRuleForm } from './use-rule-form'
 
 /** What a program did last week, in a sentence. */
-export function previewSentence(preview: RulePreview): string {
+function previewSentence(preview: RulePreview): string {
   if (preview.bytesLastWeek === null || preview.daysSeen === 0) {
     return 'SpiderRed saw nothing from this program in the last week.'
   }

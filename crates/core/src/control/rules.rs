@@ -88,11 +88,6 @@ impl RuleError {
             }
         }
     }
-
-    /// The program is protected, so the answer is "protected" and not just "invalid".
-    pub const fn is_protected(&self) -> bool {
-        matches!(self, Self::Protected(_) | Self::NeverBlocked(_))
-    }
 }
 
 impl From<TimingError> for RuleError {
@@ -199,7 +194,7 @@ pub fn normalize(
 
 /// A program name as it is kept: lower case, without `.exe`. `None` when it is empty, too long
 /// or has a character a file name cannot have.
-pub fn program_name(raw: &str) -> Option<String> {
+pub(crate) fn program_name(raw: &str) -> Option<String> {
     let name = raw.trim().to_lowercase();
     let name = name.strip_suffix(".exe").unwrap_or(&name).trim_end();
     let valid = !name.is_empty()
@@ -214,7 +209,7 @@ pub fn program_name(raw: &str) -> Option<String> {
 /// A website name as it is kept: lower case, without a `*.`, a dot at the start or a dot at the
 /// end. `None` when it is not a name that could belong to one website: a public suffix such as
 /// `co.uk` is refused too.
-pub fn website_name(raw: &str) -> Option<String> {
+pub(crate) fn website_name(raw: &str) -> Option<String> {
     clean_name(raw).filter(|name| !is_public_suffix(name))
 }
 
@@ -292,11 +287,10 @@ mod tests {
             normalize(&program("svchost.exe"), now()).unwrap_err(),
             RuleError::Protected(ProtectionReason::Windows)
         );
-        assert!(
-            normalize(&program("SpiderRed"), now())
-                .unwrap_err()
-                .is_protected()
-        );
+        assert!(matches!(
+            normalize(&program("SpiderRed"), now()),
+            Err(RuleError::Protected(ProtectionReason::SpiderRed))
+        ));
     }
 
     #[test]
@@ -445,11 +439,10 @@ mod tests {
 
     #[test]
     fn never_blocks_what_windows_needs_but_allows_it() {
-        assert!(
-            normalize(&websites(&["github.com"], RuleAction::Block), now())
-                .unwrap_err()
-                .is_protected()
-        );
+        assert!(matches!(
+            normalize(&websites(&["github.com"], RuleAction::Block), now()),
+            Err(RuleError::NeverBlocked(_))
+        ));
         assert!(normalize(&websites(&["github.com"], RuleAction::Allow), now()).is_ok());
     }
 

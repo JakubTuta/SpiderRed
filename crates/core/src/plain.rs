@@ -34,7 +34,7 @@ pub fn bytes(size: u64) -> String {
 }
 
 /// A count with its noun: "1 device", "3 devices".
-pub fn plural(count: u64, noun: &str) -> String {
+pub(crate) fn plural(count: u64, noun: &str) -> String {
     format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
 }
 

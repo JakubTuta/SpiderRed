@@ -151,7 +151,7 @@ fn normalize_path(path: &str) -> String {
 
 /// Whether a website name may never be blocked: Windows and SpiderRed need it, or it is not a
 /// website at all (a name on the home network, a reverse lookup, the self-test).
-pub fn is_never_blocked(name: &str) -> bool {
+pub(crate) fn is_never_blocked(name: &str) -> bool {
     let name = name.trim_end_matches('.').to_ascii_lowercase();
     let reverse_lookup = name.rsplit('.').next() == Some("arpa");
     if !name.contains('.') || reverse_lookup || name == crate::dns_sensor::SELF_TEST_NAME {

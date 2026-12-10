@@ -8,7 +8,7 @@ use crate::api::DeviceKind;
 
 /// What is known about a device.
 #[derive(Debug, Clone, Copy)]
-pub struct KindEvidence<'a> {
+pub(crate) struct KindEvidence<'a> {
     /// The device is the default gateway.
     pub is_router: bool,
     /// The device is the PC running `SpiderRed`.
@@ -257,7 +257,7 @@ const WEAK_VENDOR_RULES: &[(DeviceKind, &[&str])] = &[
 ];
 
 /// Guesses the kind of a device. See the module docs for how.
-pub fn guess_kind(evidence: &KindEvidence<'_>) -> DeviceKind {
+pub(crate) fn guess_kind(evidence: &KindEvidence<'_>) -> DeviceKind {
     if evidence.is_router {
         return DeviceKind::Router;
     }

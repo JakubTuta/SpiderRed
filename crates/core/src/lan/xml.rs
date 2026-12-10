@@ -12,7 +12,7 @@ const MAX_INPUT_BYTES: usize = 64 * 1024;
 ///
 /// `None` when there is no such element, when it is empty, or when it holds other elements
 /// instead of text.
-pub fn first_text(doc: &str, tag: &str) -> Option<String> {
+pub(crate) fn first_text(doc: &str, tag: &str) -> Option<String> {
     let (inner, _) = find_element(doc, tag, 0)?;
     let text = text_of(inner)?;
     let text = text.trim();

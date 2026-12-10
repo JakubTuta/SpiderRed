@@ -27,23 +27,23 @@ const DAY_MS: i64 = 24 * HOUR_MS;
 
 /// The buffer holds at most this many minutes. When the database cannot be written for longer,
 /// the oldest minutes are dropped.
-pub const MAX_BUFFERED_MINUTES: usize = 60;
+pub(crate) const MAX_BUFFERED_MINUTES: usize = 60;
 
 /// The most programs kept per minute. Anything beyond it only counts in the totals.
-pub const MAX_PROGRAMS_PER_MINUTE: usize = 100;
+pub(crate) const MAX_PROGRAMS_PER_MINUTE: usize = 100;
 
 /// The most websites kept per minute. Anything beyond it only counts in the totals.
-pub const MAX_WEBSITES_PER_MINUTE: usize = 200;
+pub(crate) const MAX_WEBSITES_PER_MINUTE: usize = 200;
 
 /// The most pairs of device and name kept per minute. Anything beyond it only counts in the
 /// sensor's total.
-pub const MAX_LOOKUP_PAIRS_PER_MINUTE: usize = 500;
+pub(crate) const MAX_LOOKUP_PAIRS_PER_MINUTE: usize = 500;
 
 /// Minute rows are kept this long.
-pub const KEEP_MINUTES_FOR: Duration = Duration::from_hours(48);
+pub(crate) const KEEP_MINUTES_FOR: Duration = Duration::from_hours(48);
 
 /// Hour rows are kept this many days, or as long as the history is kept if that is shorter.
-pub const KEEP_HOURS_FOR_DAYS: u16 = 31;
+pub(crate) const KEEP_HOURS_FOR_DAYS: u16 = 31;
 
 /// Where a byte count or a measuring time belongs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -679,7 +679,7 @@ pub fn cutoffs(now: Timestamp, days: u16, zone: &TimeZone) -> Cutoffs {
 
 /// The start of the local day that is `count` days before the day starting at `day_start`.
 /// Counts calendar days, so it is right across a change to or from summer time.
-pub fn days_before(day_start: Timestamp, count: u16, zone: &TimeZone) -> Timestamp {
+pub(crate) fn days_before(day_start: Timestamp, count: u16, zone: &TimeZone) -> Timestamp {
     day_start
         .to_zoned(zone.clone())
         .checked_sub(Span::new().days(i64::from(count)))

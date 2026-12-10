@@ -427,13 +427,13 @@ pub enum NeighborState {
 
 impl NeighborState {
     /// The entry has a usable hardware address.
-    pub const fn is_usable(self) -> bool {
+    pub(crate) const fn is_usable(self) -> bool {
         !matches!(self, Self::Unreachable | Self::Incomplete)
     }
 
     /// The device answered recently, so it is online now. An entry made by hand says nothing:
     /// it stays whether or not the device is there.
-    pub const fn is_confirmed(self) -> bool {
+    pub(crate) const fn is_confirmed(self) -> bool {
         matches!(self, Self::Probe | Self::Delay | Self::Reachable)
     }
 }
@@ -473,13 +473,13 @@ pub enum TcpState {
 }
 
 /// How the Windows kernel's process is named in the UI.
-pub const SYSTEM_PROGRAM: &str = "Windows system";
+pub(crate) const SYSTEM_PROGRAM: &str = "Windows system";
 
 /// How a program whose name Windows keeps private is named in the UI.
-pub const PROTECTED_PROGRAM: &str = "Protected program (needs admin)";
+pub(crate) const PROTECTED_PROGRAM: &str = "Protected program (needs admin)";
 
 /// How a program that ended before it could be looked up is named in the UI.
-pub const UNKNOWN_PROGRAM: &str = "Unknown program";
+pub(crate) const UNKNOWN_PROGRAM: &str = "Unknown program";
 
 /// What we know about the program that owns a connection.
 #[derive(Debug, Clone, PartialEq, Eq)]

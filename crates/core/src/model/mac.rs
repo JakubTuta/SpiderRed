@@ -36,7 +36,7 @@ impl MacAddress {
 
     /// Locally administered ("private" or randomized) address: second-lowest bit of the first
     /// byte is set. Phones use these on purpose so they cannot be tracked.
-    pub const fn is_locally_administered(self) -> bool {
+    pub(crate) const fn is_locally_administered(self) -> bool {
         self.0[0] & 0x02 != 0
     }
 }

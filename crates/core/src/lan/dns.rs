@@ -48,7 +48,8 @@ pub struct Name {
 
 impl Name {
     /// Builds a name from its labels.
-    pub fn from_labels<I, S>(labels: I) -> Self
+    #[cfg(test)]
+    pub(crate) fn from_labels<I, S>(labels: I) -> Self
     where
         I: IntoIterator<Item = S>,
         S: Into<String>,
@@ -64,7 +65,7 @@ impl Name {
     }
 
     /// The first label, for example the instance name of `Living room._googlecast._tcp.local`.
-    pub fn first_label(&self) -> Option<&str> {
+    pub(crate) fn first_label(&self) -> Option<&str> {
         self.labels.first().map(String::as_str)
     }
 

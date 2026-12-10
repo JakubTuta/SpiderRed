@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 
 /** One kind of device and what to tap on it, in plain steps. */
-export interface HandGuide {
+interface HandGuide {
   id: string
   label: string
   steps: (address: string, backup: string) => ReactNode[]
@@ -16,7 +16,7 @@ function Address({ children }: { children: string }) {
 }
 
 /** The devices the guide knows how to set up by hand. */
-export const HAND_GUIDES: HandGuide[] = [
+const HAND_GUIDES: HandGuide[] = [
   {
     id: 'windows',
     label: 'Windows PC',

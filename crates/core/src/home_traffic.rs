@@ -8,7 +8,7 @@ use std::time::Duration;
 use jiff::Timestamp;
 
 /// Readings further apart than this say nothing about the speed now.
-pub const MAX_GAP: Duration = Duration::from_mins(5);
+pub(crate) const MAX_GAP: Duration = Duration::from_mins(5);
 
 /// Counters are 32 bits wide on most routers and wrap around at this value.
 const COUNTER_WRAP: u64 = 1 << 32;

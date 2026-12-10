@@ -90,17 +90,17 @@ pub fn website(host: &str) -> Option<&'static Service> {
 }
 
 /// The words for a program, from the directory.
-pub fn about_program(name: &str) -> Option<About> {
+pub(crate) fn about_program(name: &str) -> Option<About> {
     program(name).map(Service::about)
 }
 
 /// The words for a website, from the directory.
-pub fn about_website(host: &str) -> Option<About> {
+pub(crate) fn about_website(host: &str) -> Option<About> {
     website(host).map(Service::about)
 }
 
 /// How many website names a group lists in [`NamedUsage::includes`].
-pub const MAX_INCLUDED_WEBSITES: usize = 20;
+pub(crate) const MAX_INCLUDED_WEBSITES: usize = 20;
 
 /// The words for every program and website in `connections`, each name once. A program the
 /// directory does not know gets what its file says about itself, when that is known. A name that

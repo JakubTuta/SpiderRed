@@ -22,13 +22,13 @@ use crate::model::{IpScope, MacAddress, ip_scope};
 pub const PORT: u16 = 48_626;
 
 /// The user name of the REST API in the maker's documents.
-pub const USER: &str = "apiuser";
+pub(crate) const USER: &str = "apiuser";
 
 /// The page that lists the devices of the home network.
-pub const PATH: &str = "/api/v2/lan_hosts_info";
+pub(crate) const PATH: &str = "/api/v2/lan_hosts_info";
 
 /// The request for the list of devices. `GET` only.
-pub fn hosts_request(gateway: Ipv4Addr, user: &str, password: &str) -> Vec<u8> {
+pub(crate) fn hosts_request(gateway: Ipv4Addr, user: &str, password: &str) -> Vec<u8> {
     let url = HttpUrl {
         host: gateway,
         port: PORT,
@@ -40,7 +40,7 @@ pub fn hosts_request(gateway: Ipv4Addr, user: &str, password: &str) -> Vec<u8> {
 /// The password the maker's documents give for the REST API: the last four characters of the
 /// router's hardware address, in capitals, then `APIpass`. The documents do not say whether the
 /// capitals matter, so this is a suggestion to fill in, and a person can change it.
-pub fn default_password(router: MacAddress) -> String {
+pub(crate) fn default_password(router: MacAddress) -> String {
     let [.., b4, b5] = router.octets();
     format!("{b4:02X}{b5:02X}APIpass")
 }
@@ -52,7 +52,7 @@ pub fn default_password(router: MacAddress) -> String {
 /// An answer in which no entry has a `mac_address` is not this list: it is another page, an
 /// error message or an empty object. A router that is read always lists at least this PC, so
 /// such an answer is [`Answer::Unreadable`] and the password is not kept.
-pub fn parse_hosts(body: &[u8]) -> Answer {
+pub(crate) fn parse_hosts(body: &[u8]) -> Answer {
     let Ok(root) = serde_json::from_slice::<Value>(body) else {
         return Answer::Unreadable;
     };

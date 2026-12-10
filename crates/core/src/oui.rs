@@ -46,7 +46,7 @@ pub fn vendor(mac: MacAddress) -> Option<&'static str> {
 }
 
 /// The maker's name in a form that fits a device card: `Apple`, `Samsung`, `Hon Hai Precision`.
-pub fn vendor_name(mac: MacAddress) -> Option<String> {
+pub(crate) fn vendor_name(mac: MacAddress) -> Option<String> {
     vendor(mac)
         .map(short_vendor)
         .filter(|name| !name.is_empty())
@@ -129,7 +129,7 @@ const COMPANY_WORDS: [&str; 22] = [
 
 /// Shortens a registered name for display: a known brand name, else the name without company
 /// words such as `Inc.` and `Co.,Ltd`, in normal capitals, at most 40 characters.
-pub fn short_vendor(registered: &str) -> String {
+pub(crate) fn short_vendor(registered: &str) -> String {
     let lower = registered.to_lowercase();
     if let Some((_, brand)) = BRANDS.iter().find(|(key, _)| mentions(&lower, key)) {
         return (*brand).to_owned();

@@ -15,7 +15,7 @@ use crate::net_source::ProgramFile;
 const MAX_TEXT_CHARS: usize = 64;
 
 /// How many programs are remembered. More are ignored.
-pub const MAX_PROGRAMS: usize = 2000;
+pub(crate) const MAX_PROGRAMS: usize = 2000;
 
 /// One row of the `program_files` table.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -17,10 +17,10 @@ use crate::net_source::{
 };
 
 /// Answers a UDP query the way the network would.
-pub type UdpResponder = Box<dyn Fn(&UdpQuery) -> Vec<UdpReply> + Send + Sync>;
+pub(crate) type UdpResponder = Box<dyn Fn(&UdpQuery) -> Vec<UdpReply> + Send + Sync>;
 
 /// Answers a TCP request the way the other device would. `None` means the connection fails.
-pub type TcpResponder = Box<dyn Fn(SocketAddrV4, &[u8]) -> Option<Vec<u8>> + Send + Sync>;
+pub(crate) type TcpResponder = Box<dyn Fn(SocketAddrV4, &[u8]) -> Option<Vec<u8>> + Send + Sync>;
 
 #[derive(Default)]
 struct State {

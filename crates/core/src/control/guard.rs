@@ -4,7 +4,7 @@
 use jiff::{SignedDuration, Timestamp};
 
 /// How far back an unclean start counts.
-pub const WINDOW: SignedDuration = SignedDuration::from_mins(10);
+pub(crate) const WINDOW: SignedDuration = SignedDuration::from_mins(10);
 
 /// How many unclean starts inside the window trip the guard.
 pub const LIMIT: usize = 2;

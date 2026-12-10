@@ -18,7 +18,7 @@ use crate::control::timing::is_active;
 use crate::model::{DeviceId, RuleId};
 
 /// The most names one [`NameSet`] holds. A block list is refused long before this (ADR-033).
-pub const MAX_SET_NAMES: usize = 1_000_000;
+pub(crate) const MAX_SET_NAMES: usize = 1_000_000;
 
 /// The longest name there is (RFC 1035) without the dot at the end.
 const MAX_NAME_CHARS: usize = 253;
@@ -164,7 +164,7 @@ impl NameSet {
 
     /// Builds a set of suffixes and exact names. An exact name covers itself only: that is what
     /// a line of a hosts file means.
-    pub fn with_exact<I, S, J, T>(suffixes: I, exact: J) -> Result<Self, NameSetTooBig>
+    pub(crate) fn with_exact<I, S, J, T>(suffixes: I, exact: J) -> Result<Self, NameSetTooBig>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
@@ -192,11 +192,6 @@ impl NameSet {
         }
     }
 
-    /// Whether the set covers every name.
-    pub fn is_everything(&self) -> bool {
-        self.everything
-    }
-
     /// How many names the set holds.
     pub fn len(&self) -> usize {
         self.suffixes.len() + self.exact.len()
@@ -208,7 +203,7 @@ impl NameSet {
     }
 
     /// About how many bytes of memory the set takes.
-    pub fn approx_bytes(&self) -> usize {
+    pub(crate) fn approx_bytes(&self) -> usize {
         self.suffixes.approx_bytes() + self.exact.approx_bytes()
     }
 
@@ -220,12 +215,12 @@ impl NameSet {
     }
 
     /// The names that cover the names below them too, sorted.
-    pub fn suffix_names(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn suffix_names(&self) -> impl Iterator<Item = &str> {
         self.suffixes.iter()
     }
 
     /// The names that cover themselves only, sorted.
-    pub fn exact_names(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn exact_names(&self) -> impl Iterator<Item = &str> {
         self.exact.iter()
     }
 
@@ -331,11 +326,6 @@ impl DnsFilter {
     /// The rules in the filter.
     pub fn rule_count(&self) -> usize {
         self.rules.len()
-    }
-
-    /// The lists in the filter.
-    pub fn list_count(&self) -> usize {
-        self.lists.len()
     }
 
     /// What to do with a lookup of `name` that `client` sent. In this order, the first line that
@@ -1074,7 +1064,6 @@ mod tests {
     #[test]
     fn a_set_for_everything_covers_every_name() {
         let everything = NameSet::everything();
-        assert!(everything.is_everything());
         assert!(!everything.is_empty());
         assert!(everything.covers("a.b.example"));
         assert!(!NameSet::default().covers("a.example"));

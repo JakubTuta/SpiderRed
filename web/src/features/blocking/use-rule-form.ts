@@ -6,10 +6,10 @@ import { DEFAULT_DRAFT, draftToTiming, type TimingDraft } from './timing-draft'
 import { useBlocking, useCreateRule } from './use-blocking'
 
 /** How a rule that was just made acts. */
-export type RuleOutcome = 'blocked' | 'watching' | 'allowed'
+type RuleOutcome = 'blocked' | 'watching' | 'allowed'
 
 /** The part of a rule that the form itself decides. The hook adds the mode and the timing. */
-export type RuleChoice = Pick<CreateRuleRequest, 'subject' | 'action'>
+type RuleChoice = Pick<CreateRuleRequest, 'subject' | 'action'>
 
 /**
  * What the three rule dialogs share: whether the person may change rules, the timing and

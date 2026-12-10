@@ -10,7 +10,7 @@ interface CategoryInfo {
 }
 
 /** Every kind the directory uses, in plain words. A new kind in Rust fails the build here. */
-export const CATEGORIES = {
+const CATEGORIES = {
   browser: { label: 'Web browser' },
   windows: { label: 'Part of Windows' },
   updates: { label: 'Updates', word: 'updates' },

@@ -106,7 +106,8 @@ impl Store {
 
     /// Whether any rule is about the device: a rule for the websites it asks for, or one that
     /// blocks all of its internet.
-    pub fn device_has_rules(&self, device: DeviceId) -> Result<bool, StoreError> {
+    #[cfg(test)]
+    pub(crate) fn device_has_rules(&self, device: DeviceId) -> Result<bool, StoreError> {
         has_rules(&self.read(), device)
     }
 

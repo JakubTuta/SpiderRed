@@ -17,10 +17,10 @@ use crate::filter::{NameSet, NameSetTooBig};
 pub const MAX_LIST_BYTES: usize = 16 * 1024 * 1024;
 
 /// The most lines a list may have.
-pub const MAX_LIST_LINES: usize = 1_000_000;
+pub(crate) const MAX_LIST_LINES: usize = 1_000_000;
 
 /// The most names one list may block.
-pub const MAX_LIST_NAMES: usize = 400_000;
+pub(crate) const MAX_LIST_NAMES: usize = 400_000;
 
 /// A block list that SpiderRed knows. Nothing else can be downloaded (ADR-033).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,7 +78,7 @@ pub fn source(id: &str) -> Option<&'static ListSource> {
 }
 
 /// A copy older than this many days is called old. It is still used.
-pub const OLD_AFTER_DAYS: i64 = 30;
+pub(crate) const OLD_AFTER_DAYS: i64 = 30;
 
 /// A copy that arrived at `updated` is old at `now`.
 pub fn is_old(updated: Timestamp, now: Timestamp) -> bool {
@@ -88,7 +88,7 @@ pub fn is_old(updated: Timestamp, now: Timestamp) -> bool {
 }
 
 /// A copy of a list that is switched on is replaced when it is this many days old.
-pub const REFRESH_AFTER_DAYS: i64 = 7;
+pub(crate) const REFRESH_AFTER_DAYS: i64 = 7;
 
 /// A list that is switched on needs a new copy at `now`: it has none, or its copy is
 /// [`REFRESH_AFTER_DAYS`] old.

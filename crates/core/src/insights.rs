@@ -16,7 +16,7 @@ use crate::history::{Scope, UsageRow, bucket_start, days_before};
 use crate::plain;
 
 /// How many insights are shown at most.
-pub const MAX_INSIGHTS: usize = 5;
+pub(crate) const MAX_INSIGHTS: usize = 5;
 
 /// How many programs, websites and device names the week report lists.
 const TOP_SHOWN: usize = 3;
@@ -68,7 +68,7 @@ pub fn week_window(now: Timestamp, zone: &TimeZone) -> WeekWindow {
 }
 
 /// Adds up the day rows that start from `from` (included) to `to` (not included).
-pub fn week_totals(rows: &[UsageRow], from: Timestamp, to: Timestamp) -> WeekTotals {
+pub(crate) fn week_totals(rows: &[UsageRow], from: Timestamp, to: Timestamp) -> WeekTotals {
     let (from_ms, to_ms) = (from.as_millisecond(), to.as_millisecond());
     let mut week = WeekTotals::default();
     for row in rows {

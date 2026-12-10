@@ -66,7 +66,7 @@ pub fn parse_http_url(url: &str) -> Option<HttpUrl> {
 
 /// An address given as it appears in a UPnP description: absolute (`http://…`), starting with
 /// `/`, or relative to `base`.
-pub fn resolve(base: &HttpUrl, reference: &str) -> Option<HttpUrl> {
+pub(crate) fn resolve(base: &HttpUrl, reference: &str) -> Option<HttpUrl> {
     let reference = reference.trim();
     if reference
         .get(..7)
@@ -119,7 +119,7 @@ pub fn get_request(url: &HttpUrl) -> Vec<u8> {
 /// A `GET` request with `Authorization: Basic …`, for the read-only API of a router (ADR-035).
 /// Control characters are dropped from the user name and the password, so neither can add a
 /// header, and a `:` in the user name is dropped because it would end the user name early.
-pub fn basic_get_request(url: &HttpUrl, user: &str, password: &str) -> Vec<u8> {
+pub(crate) fn basic_get_request(url: &HttpUrl, user: &str, password: &str) -> Vec<u8> {
     let user: String = user
         .chars()
         .filter(|c| !c.is_control() && *c != ':')
@@ -161,7 +161,7 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// A `POST` request with a SOAP body, as UPnP control calls use.
-pub fn soap_request(url: &HttpUrl, soap_action: &str, body: &str) -> Vec<u8> {
+pub(crate) fn soap_request(url: &HttpUrl, soap_action: &str, body: &str) -> Vec<u8> {
     format!(
         "POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUser-Agent: SpiderRed\r\n\
          Content-Type: text/xml; charset=\"utf-8\"\r\nSOAPAction: \"{soap_action}\"\r\n\
@@ -199,7 +199,7 @@ pub fn parse_response(bytes: &[u8]) -> Option<Response> {
 }
 
 /// Like [`parse_response`], with a body of at most `max_body` bytes.
-pub fn parse_response_limited(bytes: &[u8], max_body: usize) -> Option<Response> {
+pub(crate) fn parse_response_limited(bytes: &[u8], max_body: usize) -> Option<Response> {
     let head_end = find(bytes, b"\r\n\r\n")?;
     let head = String::from_utf8_lossy(bytes.get(..head_end)?);
     let body = bytes.get(head_end + 4..)?;

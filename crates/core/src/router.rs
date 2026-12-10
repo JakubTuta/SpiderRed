@@ -18,7 +18,7 @@ use crate::model::MacAddress;
 use crate::oui;
 
 /// The most devices read from one answer. The rest is dropped.
-pub const MAX_HOSTS: usize = 512;
+pub(crate) const MAX_HOSTS: usize = 512;
 
 /// One device in the router's list.
 #[derive(Debug, Clone, PartialEq, Eq)]

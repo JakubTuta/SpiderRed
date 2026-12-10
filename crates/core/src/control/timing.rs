@@ -7,10 +7,10 @@ use jiff::{SignedDuration, Timestamp};
 use crate::api::RuleTiming;
 
 /// Minutes in a day. A weekly rule may end at this minute, which is midnight.
-pub const MINUTES_PER_DAY: u16 = 1440;
+pub(crate) const MINUTES_PER_DAY: u16 = 1440;
 
 /// All seven days as bits (Monday is 1, Sunday is 64).
-pub const ALL_DAYS: u8 = 0b0111_1111;
+pub(crate) const ALL_DAYS: u8 = 0b0111_1111;
 
 /// How a rule's timing can be wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -92,25 +92,6 @@ pub fn validate(timing: &RuleTiming, now: Timestamp) -> Result<(), TimingError> 
             }
         }
     }
-}
-
-/// The next midnight on the wall clock of `zone`: the end of "until tomorrow". A change of the
-/// clock can make today longer or shorter, and this still lands on midnight.
-pub fn next_midnight(now: Timestamp, zone: &TimeZone) -> Timestamp {
-    let local = now.to_zoned(zone.clone());
-    local
-        .date()
-        .tomorrow()
-        .ok()
-        .and_then(|day| day.to_zoned(zone.clone()).ok())
-        .map_or_else(
-            // Only reached at the very end of the calendar.
-            || {
-                now.checked_add(SignedDuration::from_hours(24))
-                    .unwrap_or(now)
-            },
-            |midnight| midnight.timestamp(),
-        )
 }
 
 /// `now` plus a number of minutes.
@@ -244,26 +225,6 @@ mod tests {
         assert!(is_active(&timing, at("2026-03-28T21:10:00Z"), &zone));
         assert!(!is_active(&timing, at("2026-03-29T21:10:00Z"), &zone));
         assert!(is_active(&timing, at("2026-03-29T20:10:00Z"), &zone));
-    }
-
-    #[test]
-    fn finds_the_next_midnight_also_on_a_day_of_a_clock_change() {
-        let zone = warsaw();
-        // Winter: midnight local is 23:00 UTC the evening before.
-        assert_eq!(
-            next_midnight(at("2026-12-03T10:00:00Z"), &zone),
-            at("2026-12-03T23:00:00Z")
-        );
-        // The day summer time starts has only 23 hours: the next midnight is 22:00 UTC.
-        assert_eq!(
-            next_midnight(at("2026-03-29T10:00:00Z"), &zone),
-            at("2026-03-29T22:00:00Z")
-        );
-        // The day it ends has 25 hours: the next midnight is 23:00 UTC.
-        assert_eq!(
-            next_midnight(at("2026-10-25T10:00:00Z"), &zone),
-            at("2026-10-25T23:00:00Z")
-        );
     }
 
     #[test]

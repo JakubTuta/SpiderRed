@@ -10,11 +10,11 @@ use super::kernel_network::{Direction, FlowBytes};
 
 /// The most finished lookups kept between two readings. A reading comes every few seconds, so
 /// this is far more than a PC makes in that time.
-pub const MAX_PENDING_LOOKUPS: usize = 4_000;
+pub(crate) const MAX_PENDING_LOOKUPS: usize = 4_000;
 
 /// The most (process, remote address) pairs kept between two readings (ADR-023). Bytes beyond it
 /// are counted for the process under the unspecified address, so totals stay right.
-pub const MAX_FLOWS: usize = 8_192;
+pub(crate) const MAX_FLOWS: usize = 8_192;
 
 /// What a process moved to or from one address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

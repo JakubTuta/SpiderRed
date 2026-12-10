@@ -1,5 +1,5 @@
 /** One word or idea that SpiderRed explains in plain language. */
-export interface GlossaryEntry {
+interface GlossaryEntry {
   /** The word as people see it, for example "Router". */
   term: string
   /** The question that names the "?" button for screen readers, for example "What is a router?". */

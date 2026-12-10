@@ -153,7 +153,7 @@ pub fn parse_counter(response: &super::http::Response, counter: Counter) -> Opti
 }
 
 /// `MediaRenderer` for `urn:schemas-upnp-org:device:MediaRenderer:1`.
-pub fn short_device_type(urn: &str) -> Option<String> {
+pub(crate) fn short_device_type(urn: &str) -> Option<String> {
     let mut parts = urn.split(':');
     let (_urn, _domain, kind, name) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
     (kind == "device" && !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric()))

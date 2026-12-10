@@ -39,7 +39,7 @@ static RULES: LazyLock<Rules> = LazyLock::new(|| {
 
 /// Whether `name` is a public suffix. `name` is lower case, as [`crate::control::rules::website_name`]
 /// leaves it, without a dot at either end.
-pub fn is_public_suffix(name: &str) -> bool {
+pub(crate) fn is_public_suffix(name: &str) -> bool {
     let rules = &*RULES;
     if rules.exceptions.contains(name) {
         return false;

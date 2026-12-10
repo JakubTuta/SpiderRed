@@ -1,7 +1,7 @@
 use std::fmt;
 
 /// Longest allowed device name, in characters.
-pub const MAX_DEVICE_NAME_CHARS: usize = 64;
+pub(crate) const MAX_DEVICE_NAME_CHARS: usize = 64;
 
 /// A name the user gave a device: trimmed, 1 to 64 characters, no control characters.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -13,7 +13,7 @@ use crate::devices::Sighting;
 use crate::model::{DeviceId, MacAddress};
 
 /// How long a device stays online after it was last confirmed.
-pub const PRESENCE_WINDOW: SignedDuration = SignedDuration::from_mins(10);
+pub(crate) const PRESENCE_WINDOW: SignedDuration = SignedDuration::from_mins(10);
 
 /// Remembers when each device was last confirmed on the network. Kept in memory only: after a
 /// restart every device is offline until it is seen again.
@@ -44,7 +44,7 @@ impl Presence {
     }
 
     /// The device was confirmed within the last [`PRESENCE_WINDOW`].
-    pub fn is_online(&self, mac: MacAddress, now: Timestamp) -> bool {
+    pub(crate) fn is_online(&self, mac: MacAddress, now: Timestamp) -> bool {
         self.last_confirmed
             .get(&mac)
             .is_some_and(|at| now.duration_since(*at) <= PRESENCE_WINDOW)

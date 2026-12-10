@@ -4,7 +4,7 @@ import type { ConnectionAbout } from '@/api/generated/ConnectionAbout'
 import type { RemoteKind } from '@/api/generated/RemoteKind'
 
 /** One group of connections of a program to the same kind of other side. */
-export interface Peer {
+interface Peer {
   kind: RemoteKind
   name: string
   count: number

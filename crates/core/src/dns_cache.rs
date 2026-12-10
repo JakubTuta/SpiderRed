@@ -18,10 +18,10 @@ use jiff::Timestamp;
 use crate::etw::dns_client::DnsAnswer;
 
 /// A name is forgotten this long after it was last seen.
-pub const MAX_AGE: Duration = Duration::from_hours(1);
+pub(crate) const MAX_AGE: Duration = Duration::from_hours(1);
 
 /// The most addresses remembered. When there are more, the oldest go first.
-pub const MAX_ENTRIES: usize = 10_000;
+pub(crate) const MAX_ENTRIES: usize = 10_000;
 
 struct Entry {
     name: String,

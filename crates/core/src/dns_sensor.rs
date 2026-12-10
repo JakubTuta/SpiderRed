@@ -24,13 +24,13 @@ pub const SELF_TEST_NAME: &str = "spiderred-check.invalid";
 const MAX_UPSTREAMS: usize = 4;
 
 /// Most lookups that wait for an answer at the same time.
-pub const MAX_IN_FLIGHT: usize = 256;
+pub(crate) const MAX_IN_FLIGHT: usize = 256;
 
 /// Most lookups of one device that wait for an answer at the same time.
-pub const MAX_PER_CLIENT: usize = 32;
+pub(crate) const MAX_PER_CLIENT: usize = 32;
 
 /// Most pairs of device and name kept per minute. Further pairs only count in the total.
-pub const MAX_PAIRS_PER_MINUTE: usize = 500;
+pub(crate) const MAX_PAIRS_PER_MINUTE: usize = 500;
 
 /// Most devices remembered as "asked lately".
 const MAX_RECENT_CLIENTS: usize = 256;
@@ -128,7 +128,7 @@ pub fn may_ask(source: IpAddr, net: &RawNetwork, upstreams: &[Ipv4Addr]) -> bool
 /// `None` for a name that is only counted in the total: one without a dot (a lookup on the
 /// home network itself), a reverse lookup (`*.arpa`), the self-test, and anything with
 /// characters a website name does not have.
-pub fn countable_name(raw: &str) -> Option<String> {
+pub(crate) fn countable_name(raw: &str) -> Option<String> {
     let name = raw.trim_end_matches('.').to_ascii_lowercase();
     let valid = !name.is_empty()
         && name.len() <= MAX_NAME_CHARS

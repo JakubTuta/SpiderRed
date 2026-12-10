@@ -17,7 +17,7 @@ use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use crate::ffi::{service_config, service_main};
 
 /// The name Windows knows the service by (`sc query SpiderRed`).
-pub const SERVICE_NAME: &str = "SpiderRed";
+pub(crate) const SERVICE_NAME: &str = "SpiderRed";
 
 /// The name shown in the Services list.
 const DISPLAY_NAME: &str = "SpiderRed";
@@ -39,7 +39,7 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// What the program of a service is: it runs until the stop signal comes, then returns. An
 /// `Err` is reported to Windows as a failure, which makes it restart the service.
-pub type ServiceMain = Box<dyn FnOnce(StopSignal) -> Result<(), String> + Send + 'static>;
+pub(crate) type ServiceMain = Box<dyn FnOnce(StopSignal) -> Result<(), String> + Send + 'static>;
 
 /// Why a service call failed.
 #[derive(Debug, thiserror::Error)]
@@ -91,8 +91,8 @@ impl StopSignal {
     }
 
     /// Whether Windows has asked the service to stop.
-    #[must_use]
-    pub fn is_stopped(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_stopped(&self) -> bool {
         *self.state.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

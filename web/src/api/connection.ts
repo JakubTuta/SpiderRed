@@ -3,7 +3,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import type { DesktopConnection } from './generated/DesktopConnection'
 
 /** Where the backend lives and the token it expects (ADR-019). */
-export interface ApiConnection {
+interface ApiConnection {
   /** Address of the API. Empty means "the same address as this page". */
   baseUrl: string
   /** The bearer token, or `null` when something in between adds it. */

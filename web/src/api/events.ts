@@ -24,7 +24,7 @@ const EVENT_KEYS = {
 } as const
 
 /** When the stream is asked for again, and when it is given up on. */
-export interface StreamTiming {
+interface StreamTiming {
   /** The first pause before asking again. It doubles up to `longestMs`. */
   shortestMs: number
   longestMs: number

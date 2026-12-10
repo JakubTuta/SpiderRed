@@ -227,7 +227,7 @@ impl Store {
     }
 
     /// One list, or `None` when the catalog has no such list.
-    pub fn block_list(&self, id: &str) -> Result<Option<BlockListRow>, StoreError> {
+    pub(crate) fn block_list(&self, id: &str) -> Result<Option<BlockListRow>, StoreError> {
         Ok(self.block_lists()?.into_iter().find(|row| row.id == id))
     }
 

@@ -254,7 +254,7 @@ pub fn discovered_name(details: &[StoredDetail]) -> Option<&str> {
 }
 
 /// The best model the device reported.
-pub fn discovered_model(details: &[StoredDetail]) -> Option<&str> {
+pub(crate) fn discovered_model(details: &[StoredDetail]) -> Option<&str> {
     SOURCE_RANK.iter().find_map(|source| {
         details
             .iter()

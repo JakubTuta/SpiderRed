@@ -52,7 +52,7 @@ interface Clock {
 }
 
 /** A moment as people write it: "5 Dec, 14:30". */
-export function momentText(iso: string, { locale, timeZone }: Clock = {}): string {
+function momentText(iso: string, { locale, timeZone }: Clock = {}): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return 'an unknown time'
   return new Intl.DateTimeFormat(locale, {

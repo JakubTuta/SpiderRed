@@ -135,17 +135,20 @@ impl HomeTrafficPoller {
                 let passed = self
                     .previous
                     .and_then(|before| moved(&before, &counters, self.last_rate.as_ref()));
-                self.last_rate = passed.map(|passed| passed.rate());
-                let report = match (passed, self.last_rate) {
-                    (Some(passed), Some(speed)) => TrafficReport::Rate(
+                let report = if let Some(passed) = passed {
+                    let speed = passed.rate();
+                    self.last_rate = Some(speed);
+                    TrafficReport::Rate(
                         HomeTraffic {
                             download_bytes_per_sec: speed.download_bytes_per_sec,
                             upload_bytes_per_sec: speed.upload_bytes_per_sec,
                             measured_at: counters.at,
                         },
                         passed,
-                    ),
-                    _ => TrafficReport::Working,
+                    )
+                } else {
+                    self.last_rate = None;
+                    TrafficReport::Working
                 };
                 self.previous = Some(counters);
                 self.reported = true;
