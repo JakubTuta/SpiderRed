@@ -10,6 +10,8 @@ import { plural } from '@/lib/format'
 import { GLOSSARY, searchGlossary } from '@/lib/glossary'
 import { rememberWelcomeSeen } from '@/lib/welcome'
 
+import { QUESTIONS } from './questions'
+
 /** The id of the heading for one word. Links to `/help#word-router` jump to it. */
 export function wordAnchor(id: string): string {
   return `word-${id}`
@@ -38,7 +40,7 @@ export function HelpPage({ focus }: { focus?: string }) {
           Help
         </h2>
         <p className="text-sm text-muted-foreground">
-          Short answers about the words you see in SpiderRed.
+          Short answers about SpiderRed and the words you see in it.
         </p>
       </div>
 
@@ -64,6 +66,24 @@ export function HelpPage({ focus }: { focus?: string }) {
             if (!next) rememberWelcomeSeen()
           }}
         />
+      </section>
+
+      <section aria-labelledby="questions-heading" className="space-y-3">
+        <h3 id="questions-heading" className="text-lg font-semibold">
+          Questions people ask
+        </h3>
+        <div className="space-y-2">
+          {QUESTIONS.map((item) => (
+            <details key={item.id} className="rounded-lg border px-4 py-3">
+              <summary className="cursor-pointer text-sm font-medium">{item.question}</summary>
+              <div className="mt-2 space-y-2 text-sm text-muted-foreground">
+                {item.answer.map((paragraph) => (
+                  <p key={paragraph}>{paragraph}</p>
+                ))}
+              </div>
+            </details>
+          ))}
+        </div>
       </section>
 
       <section aria-labelledby="words-heading" className="space-y-3">

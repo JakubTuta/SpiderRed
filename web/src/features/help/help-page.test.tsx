@@ -6,6 +6,7 @@ import { GLOSSARY, GLOSSARY_IDS } from '@/lib/glossary'
 import { renderWithProviders } from '@/test/render'
 
 import { HelpPage } from './help-page'
+import { QUESTIONS } from './questions'
 
 describe('the Help page', () => {
   it('explains every word, each under its own heading', () => {
@@ -16,6 +17,24 @@ describe('the Help page', () => {
       expect(within(words).getByRole('heading', { name: entry.term })).toBeInTheDocument()
       expect(within(words).getByText(entry.short)).toBeInTheDocument()
     }
+  })
+
+  it('answers the questions people ask, each in a section that opens', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<HelpPage />)
+    const questions = screen.getByRole('region', { name: 'Questions people ask' })
+
+    for (const item of QUESTIONS) {
+      expect(within(questions).getByText(item.question)).toBeInTheDocument()
+    }
+    const first = QUESTIONS[0]
+    if (!first) throw new Error('no questions')
+    const answer = within(questions).getByText(first.answer[0] ?? '')
+    expect(answer).not.toBeVisible()
+
+    await user.click(within(questions).getByText(first.question))
+
+    expect(answer).toBeVisible()
   })
 
   it('narrows the list as the person types', async () => {

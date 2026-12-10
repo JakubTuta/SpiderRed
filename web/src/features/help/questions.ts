@@ -1,0 +1,125 @@
+/** A question people ask about SpiderRed, with a short answer in plain words. */
+export interface Question {
+  id: string
+  question: string
+  /** One paragraph each. */
+  answer: readonly string[]
+}
+
+export const QUESTIONS: readonly Question[] = [
+  {
+    id: 'slow',
+    question: 'Will it slow down my internet?',
+    answer: [
+      'No. SpiderRed does not sit in the path of your traffic. While "Search my network" is on, it sends a few hundred tiny messages every 5 minutes.',
+      'The home name server is the one exception. When it is on, the small "where is this website?" questions of your devices go through this PC. Pages and videos do not.',
+    ],
+  },
+  {
+    id: 'internet',
+    question: 'Does SpiderRed connect to the internet?',
+    answer: [
+      'For two things only, both from fixed web addresses. Once a day the app asks GitHub whether a new version exists. You can switch this off in Settings. And if you switch on a block list, the background helper downloads that list from its maker, now and then.',
+      'Neither request says who you are or anything about your network or devices. Everything else SpiderRed shows is read on your own PC and stays there.',
+    ],
+  },
+  {
+    id: 'helper',
+    question: 'What is the background helper?',
+    answer: [
+      'It starts with Windows and keeps watching your network when the SpiderRed window is closed. Some details, like how much data each program uses, are only visible to a helper with extra rights. Installing it needs administrator permission, once.',
+      'The helper only answers the SpiderRed window on this PC, and every request must carry a secret code that changes each time the helper starts. If it cannot start, SpiderRed still opens, but cannot show those details. Run the installer again to set it up.',
+    ],
+  },
+  {
+    id: 'tray',
+    question: 'I closed the window and cannot find SpiderRed.',
+    answer: [
+      'It is still running in the system tray, next to the clock. Click the ^ arrow if you do not see its icon, then click the icon. You can also use the desktop icon or the Start menu.',
+    ],
+  },
+  {
+    id: 'search',
+    question: 'What does "Search my network" do?',
+    answer: [
+      'It asks each address on your home network whether a device is there. A device that is awake answers with its hardware address. A search takes a minute or two and repeats every 5 minutes. Then it asks the devices it found what they are called.',
+      'The messages are tiny and stay inside your home. It is on when you first install SpiderRed, and you can turn it off in Settings. If it is off, SpiderRed lists only devices this PC has talked to lately.',
+    ],
+  },
+  {
+    id: 'names',
+    question: 'Where do the device names come from?',
+    answer: [
+      'The devices tell SpiderRed themselves when it asks, the same way they introduce themselves to a phone app or a printer list. If a device does not answer, it stays "Unnamed device" until you name it. A name you type always wins.',
+    ],
+  },
+  {
+    id: 'twice',
+    question: 'One of my phones shows up twice. What can I do?',
+    answer: [
+      'Some phones use a different hardware address for each network, or change it from time to time, to protect your privacy. SpiderRed then sees two devices.',
+      'Press "Same device as…" on one of them and pick the other. Both addresses are remembered. You cannot undo this yet, so check the two entries first. Entries marked "Private address" are the likely ones.',
+    ],
+  },
+  {
+    id: 'new-device',
+    question: 'When does SpiderRed tell me about a new device?',
+    answer: [
+      'When it sees a device it has never seen before. It stays quiet the first time it looks at your network, because everything it finds then was already there. Phones that change their hardware address on purpose can look new each time. You can turn the messages off in Settings.',
+    ],
+  },
+  {
+    id: 'whole-home',
+    question: 'What is "Whole home internet use"?',
+    answer: [
+      'Your router counts all the data that goes in and out of your home. If it shares that count, SpiderRed shows how fast the whole household uses the internet, not just this PC. It only asks your own router, and only while "Search my network" is on. Many routers do not share this. Then the Overview says so, and that is normal.',
+    ],
+  },
+  {
+    id: 'website-names',
+    question: 'How does SpiderRed know the website names?',
+    answer: [
+      'When a program wants to open a website, it first asks "where is this name?". SpiderRed sees those questions and remembers which address belongs to which name. When the program connects to that address, SpiderRed shows the name.',
+      'It is a good guess, not a promise. Several websites can share one address, and some programs ask in a way SpiderRed cannot see. Then it says "Internet". The name is kept for an hour in memory. History saves the name and how much data it used, never the address.',
+    ],
+  },
+  {
+    id: 'history',
+    question: 'How long does SpiderRed keep history? How do I delete it?',
+    answer: [
+      'One month, unless you choose one week, three months or one year under "Keep history for" in Settings. Choosing a shorter time deletes the older history right away. "Delete history" in Settings removes all of it. Your devices and their names stay.',
+      'For each minute, hour and day it saves how much was downloaded and uploaded, the names of the programs and websites that used it, and how long each device was online. It never saves what was sent or received.',
+    ],
+  },
+  {
+    id: 'name-server',
+    question: 'What is the home name server?',
+    answer: [
+      'An advanced choice in Settings, off until you set it up. Before a device opens a website, it asks a "name server" where that website lives. Normally that is your router. When you set up the home name server, your devices ask this PC instead. SpiderRed passes each question on to the name server this PC already uses and sends the answer back unchanged. It counts how often each device asked for each name. It never sees what a device does on the website.',
+      'You need the installed SpiderRed with its background helper, a home network that Windows calls "private", and either a router that lets you change the name server it hands out, or a few minutes to set it by hand on each device you want to see. This PC has to stay on. If it sleeps, devices use their backup name server, which should be your router.',
+      'Some phones and browsers send their questions straight to a company and skip this PC. The page shows which devices asked and which did not.',
+    ],
+  },
+  {
+    id: 'undo-name-server',
+    question: 'How do I undo the home name server?',
+    answer: [
+      'Turn it off in Settings. SpiderRed closes the way in on this PC and removes the two Windows firewall rules it added. Then change your router back, so it hands out its own name server again. Until you do, your devices use their backup name server, so they keep working. Uninstalling SpiderRed removes the firewall rules too.',
+    ],
+  },
+  {
+    id: 'router',
+    question: 'Can SpiderRed read my router?',
+    answer: [
+      'Only if your router lets a program ask it. Most home routers do not, and many that come from an internet provider are locked. Today SpiderRed knows one make, Halny (also sold as Fibrain), and that part has not been tried on a real Halny yet.',
+      'To find out, open Settings, find "Read my router" and press Connect…. You need the user name and password the router wants. If the router says no, nothing is saved and nothing changes. SpiderRed only reads and never changes your router. The password is kept locked, so only the background helper can open it, and you can forget it at any time. The router is asked over your home network without a lock, so another device at home could read the login while it travels.',
+    ],
+  },
+  {
+    id: 'online',
+    question: 'What does "Online" mean? Can it see what is on my phone?',
+    answer: [
+      'Online means SpiderRed saw the device on your network in the last 10 minutes. It can see that a phone exists and that it is online. It cannot see inside it.',
+    ],
+  },
+]
