@@ -135,7 +135,7 @@ web/                               React app.
 
 ## 9. Plain-language copy
 
-All text that a user reads, in the app and in `README.md`, follows these rules. Code comments, ADRs, `DEVELOPMENT.md` and `SECURITY.md` are for developers: write them in normal technical terms ("DNS server", "TC bit"), short and exact. Plain-language rewrites make them longer and vaguer.
+All text that a user reads, in the app and in `README.md`, follows these rules. Code comments, ADRs and `DEVELOPMENT.md` are for developers: write them in normal technical terms ("DNS server", "TC bit"), short and exact. Plain-language rewrites make them longer and vaguer.
 
 The rules for user text:
 
