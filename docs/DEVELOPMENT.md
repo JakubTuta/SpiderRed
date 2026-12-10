@@ -117,7 +117,7 @@ Without administrator rights the same tests check that Windows refuses and the s
 
 **Home name server** (ADR-027; `crates/server/src/dns_sensor.rs`, pure rules in `crates/core/src/dns_sensor.rs`). Service only: in-process answers `422 needs-service`.
 
-1. Install the service from an elevated shell and start the app. In Settings press **Set up…** and turn it on.
+1. Install the service from an elevated shell and start the app. On Protection press **Set up…** and turn it on.
 2. `Get-NetFirewallRule -DisplayName "SpiderRed*"` shows two rules. `netstat -ano -p udp | findstr :53` shows the PC's address.
 3. `nslookup example.com <the PC's address>` answers and is counted for **This PC**. Set a phone's DNS to that address by hand: a minute later it shows under **Lookups**.
 4. Turn it off. The rules are gone and nothing listens on port 53.

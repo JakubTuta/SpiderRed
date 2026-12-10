@@ -160,11 +160,11 @@ export function hitsText(rule: Rule): string {
   if (rule.mode === 'watchOnly') {
     return rule.wouldBlockLookups === 0
       ? 'Nothing it would block has been asked for yet.'
-      : `It would have blocked ${plural(rule.wouldBlockLookups, 'lookup')} so far.`
+      : `It would have blocked a website ${plural(rule.wouldBlockLookups, 'time')} so far.`
   }
   return rule.blockedLookups === 0
     ? 'It has not blocked anything yet.'
-    : `It has blocked ${plural(rule.blockedLookups, 'lookup')} so far.`
+    : `A website was blocked ${plural(rule.blockedLookups, 'time')} so far.`
 }
 
 /**

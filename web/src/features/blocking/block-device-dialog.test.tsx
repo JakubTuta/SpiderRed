@@ -112,6 +112,17 @@ describe('BlockDeviceDialog', () => {
     })
   })
 
+  it('says this PC has to stay on, and offers to stop at midnight', async () => {
+    const { user, dialog } = await open()
+
+    expect(within(dialog).getByText(/This PC has to stay on for the block to work/)).toBeVisible()
+    await user.click(within(dialog).getByRole('radio', { name: 'Until midnight' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Block Maja’s tablet' }))
+
+    await within(dialog).findByText(/cannot open websites through this PC/)
+    expect(fake.rules.rules[0]?.timing.kind).toBe('until')
+  })
+
   it('warns when the device does not ask this PC for names', async () => {
     fake.lookups.status = {
       ...runningLookupSensor(),

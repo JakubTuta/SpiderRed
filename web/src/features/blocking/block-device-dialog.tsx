@@ -123,6 +123,11 @@ function DeviceForm({ device, onClose }: { device: Device; onClose: () => void }
         </p>
       )}
 
+      <p role="note" className="text-sm text-muted-foreground">
+        This PC has to stay on for the block to work, also at night. While it is off, {device.name}{' '}
+        asks its router for names and is not blocked.
+      </p>
+
       <RuleFormMessages
         status={form.status.data}
         canChange={form.canChange}

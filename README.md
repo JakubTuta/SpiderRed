@@ -17,13 +17,11 @@ SpiderRed is a Windows app that answers simple questions, in everyday language:
 
 ## What you will see
 
-- **Overview**: how this PC is connected, your router, your week in numbers, and a few things worth a look.
-- **Devices**: everything SpiderRed finds at home, with names you can change. A message tells you when a new device joins.
-- **Activity**: which programs on this PC talk to the internet right now, how fast, and to which websites. A **What is this?** button explains a program or website in plain words.
-- **History**: how much data this PC and your whole home used over an hour, a day, a week, a month or a year, and when each device was online.
-- **Blocking**: stop a program on this PC, a device at home, or a website. Switch on well-known lists that block ads and trackers. Every rule can be watched first, paused and undone. Only a Windows administrator can block.
-- **Name lookups**: an advanced setup, the **Home name server**. Your devices ask this PC where a website lives. It makes website blocking and block lists work for them.
-- **Settings** and **Help**: your choices, and an explanation of every word SpiderRed uses, with answers to common questions.
+- **Home**: how this PC is connected, how fast your home uses the internet, your week in numbers, and a few things worth a look.
+- **Devices**: everything SpiderRed finds at home, with names you can change. You can search the list. A message tells you when a new device joins.
+- **Usage**: which programs on this PC talk to the internet right now, busiest first, and to which websites. A **What is this?** button explains a program or website in plain words. **Past** shows how much data this PC and your whole home used over an hour, a day, a week, a month or a year, and when each device was online.
+- **Protection**: stop a program on this PC, a device at home, or a website. Switch on well-known lists that block ads and trackers. Every rule can be watched first, paused and undone. Only a Windows administrator can block. Here you also find the advanced **Home name server**: your devices ask this PC where a website lives, which makes website blocking and block lists work for them.
+- **Settings** and **Help**: alerts, updates and your router, and an explanation of every word SpiderRed uses, with how-to guides and answers to common questions.
 
 ## What it never does
 
@@ -34,11 +32,11 @@ SpiderRed is a Windows app that answers simple questions, in everyday language:
 
 ## Privacy promise
 
-SpiderRed keeps a list of devices and a history: how much data was used, by which programs and websites, and when each device was online. It keeps this for one month unless you choose another time in **Settings**, then deletes it for good. If you set up the Home name server, it also counts how often each device asked for each website name. It never keeps the content of anything.
+SpiderRed keeps a list of devices and a history: how much data was used, by which programs and websites, and when each device was online. It keeps this for one month unless you choose another time under **Usage**, **Past**, then deletes it for good. If you set up the Home name server, it also counts how often each device asked for each website name. It never keeps the content of anything.
 
 SpiderRed asks the internet for two things only, and both are fixed web addresses. Once a day the app asks GitHub whether a new version exists. You can switch this off. If you switch on a block list, the background helper downloads that list from its maker, now and then. Neither request says anything about you, your network or your devices.
 
-Everything SpiderRed saves lives in a folder called `data` inside the folder you installed it in. You can delete all history at any time in **Settings**.
+Everything SpiderRed saves lives in a folder called `data` inside the folder you installed it in. You can delete all history at any time under **Usage**, **Past**.
 
 ## Use it only on your own network
 

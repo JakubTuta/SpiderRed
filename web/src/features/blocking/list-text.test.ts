@@ -81,9 +81,9 @@ describe('listHitsText', () => {
 
   it('counts what a list that blocks did', () => {
     expect(listHitsText(list())).toBe('It has not blocked anything yet.')
-    expect(listHitsText(list({ blockedLookups: 1 }))).toBe('It has blocked 1 lookup so far.')
+    expect(listHitsText(list({ blockedLookups: 1 }))).toBe('A website was blocked 1 time so far.')
     expect(listHitsText(list({ blockedLookups: 12_345 }))).toBe(
-      'It has blocked 12,345 lookups so far.',
+      'A website was blocked 12,345 times so far.',
     )
   })
 
@@ -91,10 +91,10 @@ describe('listHitsText', () => {
     const watching = list({ watchOnly: true })
     expect(listHitsText(watching)).toBe('Nothing it would block has been asked for yet.')
     expect(listHitsText({ ...watching, wouldBlockLookups: 1 })).toBe(
-      'It would have blocked 1 lookup so far.',
+      'It would have blocked a website 1 time so far.',
     )
     expect(listHitsText({ ...watching, wouldBlockLookups: 3 })).toBe(
-      'It would have blocked 3 lookups so far.',
+      'It would have blocked a website 3 times so far.',
     )
   })
 

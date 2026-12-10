@@ -11,7 +11,7 @@ import type { TimingDraft, TimingKind } from './timing-draft'
 const CHOICES: { value: TimingKind; label: string }[] = [
   { value: 'always', label: 'Until I remove the rule' },
   { value: 'hour', label: 'For the next hour' },
-  { value: 'tomorrow', label: 'Until tomorrow' },
+  { value: 'tomorrow', label: 'Until midnight' },
   { value: 'schedule', label: 'On a schedule' },
 ]
 

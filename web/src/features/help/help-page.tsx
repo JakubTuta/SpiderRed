@@ -10,7 +10,7 @@ import { plural } from '@/lib/format'
 import { GLOSSARY, searchGlossary } from '@/lib/glossary'
 import { rememberWelcomeSeen } from '@/lib/welcome'
 
-import { QUESTIONS } from './questions'
+import { HOW_TOS, QUESTIONS } from './questions'
 
 /** The id of the heading for one word. Links to `/help#word-router` jump to it. */
 export function wordAnchor(id: string): string {
@@ -66,6 +66,27 @@ export function HelpPage({ focus }: { focus?: string }) {
             if (!next) rememberWelcomeSeen()
           }}
         />
+      </section>
+
+      <section aria-labelledby="how-to-heading" className="space-y-3">
+        <h3 id="how-to-heading" className="text-lg font-semibold">
+          How do I…?
+        </h3>
+        <div className="space-y-2">
+          {HOW_TOS.map((item) => (
+            <details key={item.id} className="rounded-lg border px-4 py-3">
+              <summary className="cursor-pointer text-sm font-medium">{item.title}</summary>
+              <ol
+                aria-label={`Steps: ${item.title}`}
+                className="mt-2 list-decimal space-y-1 pl-5 text-sm text-muted-foreground"
+              >
+                {item.steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            </details>
+          ))}
+        </div>
       </section>
 
       <section aria-labelledby="questions-heading" className="space-y-3">

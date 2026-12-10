@@ -6,6 +6,66 @@ export interface Question {
   answer: readonly string[]
 }
 
+/** Steps for something people want to do. Each step is one short sentence or two. */
+export interface HowTo {
+  id: string
+  title: string
+  steps: readonly string[]
+}
+
+export const HOW_TOS: readonly HowTo[] = [
+  {
+    id: 'find-devices',
+    title: 'How do I find every device on my network?',
+    steps: [
+      'Open Devices.',
+      'Check that "Search my network" is on. SpiderRed then asks every address at home who is there. A search takes a minute or two.',
+      'Press Rename next to a device to give it a name. Phones, TVs and speakers are easier to tell apart that way.',
+      'A device that is switched off or asleep may not answer. Come back later, or choose "Not online" to see the ones that went quiet.',
+    ],
+  },
+  {
+    id: 'block-ads',
+    title: 'How do I block ads for the whole home?',
+    steps: [
+      'Open Protection.',
+      'Under "Home name server" press Set up… and follow the steps. It needs a Windows administrator, and a change in your router or on each device.',
+      'Under "Block lists" switch on "Ads and trackers".',
+      'Keep this PC on. A device that does not ask this PC for names is not covered. The page shows which devices asked.',
+    ],
+  },
+  {
+    id: 'block-at-night',
+    title: 'How do I stop a device at night?',
+    steps: [
+      'Set up the home name server first. See "How do I block ads for the whole home?".',
+      'Open Devices and press "Block internet…" next to the device.',
+      'Choose "On a schedule", pick the days and type two times, like 22:00 and 06:00.',
+      'To try it first, keep "Add the rule without blocking anything" switched on. Switch the rule to blocking later on the Protection page.',
+      'Keep this PC on. While it is off, the device asks the router and is not blocked.',
+    ],
+  },
+  {
+    id: 'what-is-program',
+    title: 'What is this program that uses the internet?',
+    steps: [
+      'Open Usage. The programs that move the most data are at the top. Type in the search box to find one.',
+      'Press the question mark next to a name to read what it is and who made it. SpiderRed says how sure it is.',
+      'If you still do not know it, look up its file name on the internet before you block it.',
+    ],
+  },
+  {
+    id: 'internet-slow',
+    title: 'Why is my internet slow?',
+    steps: [
+      'Open Home. If your router shares it, you see how fast the whole home uses the internet right now.',
+      'Open Usage. A program near the top that is downloading a lot can slow everything else down.',
+      'Open Devices and look for a device that is online and busy, such as a TV that is streaming.',
+      'Restart your router if nothing stands out. Wait a minute and look again.',
+    ],
+  },
+]
+
 export const QUESTIONS: readonly Question[] = [
   {
     id: 'slow',

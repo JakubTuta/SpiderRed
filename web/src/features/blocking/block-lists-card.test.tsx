@@ -107,7 +107,7 @@ describe('BlockListsCard', () => {
 
     const lists = await theLists()
     expect(await lists.findByText('80,000 websites. Updated 3 days ago.')).toBeInTheDocument()
-    expect(lists.getByText('It has blocked 1,234 lookups so far.')).toBeInTheDocument()
+    expect(lists.getByText('A website was blocked 1,234 times so far.')).toBeInTheDocument()
   })
 
   it('counts what a list that only watches would have blocked', async () => {
@@ -121,7 +121,9 @@ describe('BlockListsCard', () => {
     })
     renderWithProviders(<ProtectionPage />)
 
-    expect(await screen.findByText('It would have blocked 1 lookup so far.')).toBeInTheDocument()
+    expect(
+      await screen.findByText('It would have blocked a website 1 time so far.'),
+    ).toBeInTheDocument()
   })
 
   it('says an old copy is old and is still used', async () => {

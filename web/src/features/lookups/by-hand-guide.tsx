@@ -1,12 +1,15 @@
 import { useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { useNetwork } from '@/features/network/use-network'
+
+import { type StaticValues, staticValues } from './static-address'
 
 /** One kind of device and what to tap on it, in plain steps. */
 interface HandGuide {
   id: string
   label: string
-  steps: (address: string, backup: string) => ReactNode[]
+  steps: (address: string, backup: string, fixed: StaticValues) => ReactNode[]
   /** Something to know that is not a step. */
   note?: string
 }
@@ -34,16 +37,28 @@ const HAND_GUIDES: HandGuide[] = [
   {
     id: 'android',
     label: 'Android phone or tablet',
-    steps: (address, backup) => [
+    steps: (address, backup, fixed) => [
       'Open Settings, then Network & internet, then Wi-Fi.',
       'Press the gear next to your home network, then the pencil to edit it.',
-      'Open the advanced options and set "IP settings" to Static. Leave the address, router and prefix length as the phone shows them.',
+      'Open the advanced options and set "IP settings" to Static.',
+      <>
+        Android has no setting for the name server alone, so give the phone a fixed address too. IP
+        address:{' '}
+        {fixed.suggested ? (
+          <Address>{fixed.suggested}</Address>
+        ) : (
+          'one that no other device uses, near the end of the range'
+        )}
+        . Router: {fixed.router ? <Address>{fixed.router}</Address> : "your router's address"}.
+        Network prefix length:{' '}
+        {fixed.prefix === null ? 'the same as this PC' : <Address>{String(fixed.prefix)}</Address>}.
+      </>,
       <>
         Type <Address>{address}</Address> as DNS 1 and <Address>{backup}</Address> as DNS 2. Save.
       </>,
       'Go back to Network & internet and set Private DNS to Off. While it is on, the phone asks its own name server and not this PC.',
     ],
-    note: 'Some Android versions call these steps by other names. If you cannot find "IP settings", look for "Advanced" under your Wi-Fi network.',
+    note: 'Pick an address that your router does not hand out. If two devices share an address, one of them loses its connection. Routers usually start with the low numbers, so a high one is safer. Some Android versions call these steps by other names. If you cannot find "IP settings", look for "Advanced" under your Wi-Fi network.',
   },
   {
     id: 'iphone',
@@ -91,6 +106,8 @@ const HAND_GUIDES: HandGuide[] = [
  * same setting, set on the device instead of the router (ADR-034).
  */
 export function ByHandGuide({ address, backup }: { address: string; backup: string }) {
+  const network = useNetwork()
+  const fixed = staticValues(network.data?.gatewayIp ?? null, network.data?.subnet ?? null)
   const [picked, setPicked] = useState<string>(HAND_GUIDES[0]?.id ?? '')
   const guide = HAND_GUIDES.find((item) => item.id === picked) ?? HAND_GUIDES[0]
   if (!guide) return null
@@ -118,7 +135,7 @@ export function ByHandGuide({ address, backup }: { address: string; backup: stri
         ))}
       </div>
       <ol aria-label={`Steps for ${guide.label}`} className="list-decimal space-y-2 pl-5">
-        {guide.steps(address, backup).map((step, index) => (
+        {guide.steps(address, backup, fixed).map((step, index) => (
           // The steps never change order, so the position is a stable key.
           <li key={index}>{step}</li>
         ))}

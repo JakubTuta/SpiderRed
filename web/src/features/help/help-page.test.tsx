@@ -6,7 +6,7 @@ import { GLOSSARY, GLOSSARY_IDS } from '@/lib/glossary'
 import { renderWithProviders } from '@/test/render'
 
 import { HelpPage } from './help-page'
-import { QUESTIONS } from './questions'
+import { HOW_TOS, QUESTIONS } from './questions'
 
 describe('the Help page', () => {
   it('explains every word, each under its own heading', () => {
@@ -35,6 +35,26 @@ describe('the Help page', () => {
     await user.click(within(questions).getByText(first.question))
 
     expect(answer).toBeVisible()
+  })
+
+  it('walks through the things people want to do, step by step', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<HelpPage />)
+    const howTo = screen.getByRole('region', { name: 'How do I…?' })
+
+    expect(HOW_TOS).toHaveLength(5)
+    for (const item of HOW_TOS) {
+      expect(within(howTo).getByText(item.title)).toBeInTheDocument()
+    }
+    const first = HOW_TOS[0]
+    if (!first) throw new Error('no how-to')
+    const steps = within(howTo).getByRole('list', { name: `Steps: ${first.title}`, hidden: true })
+    expect(steps).not.toBeVisible()
+
+    await user.click(within(howTo).getByText(first.title))
+
+    expect(steps).toBeVisible()
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(first.steps.length)
   })
 
   it('narrows the list as the person types', async () => {

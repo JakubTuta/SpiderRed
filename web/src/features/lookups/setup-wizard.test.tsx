@@ -174,6 +174,14 @@ describe('the setup steps', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Android phone or tablet' }))
     const android = within(dialog).getByRole('list', { name: 'Steps for Android phone or tablet' })
     expect(within(android).getByText(/set Private DNS to Off/)).toBeVisible()
+    // Android needs a fixed address, so the steps carry the values to type.
+    expect(within(android).getByText(/set "IP settings" to Static/)).toBeVisible()
+    expect(within(android).getByText('192.168.18.250')).toBeVisible()
+    expect(within(android).getByText('24')).toBeVisible()
+    expect(within(android).getAllByText('192.168.18.1')).toHaveLength(2)
+    expect(
+      within(dialog).getByText(/Pick an address that your router does not hand out/),
+    ).toBeVisible()
     expect(within(dialog).getByRole('button', { name: 'Android phone or tablet' })).toHaveAttribute(
       'aria-pressed',
       'true',

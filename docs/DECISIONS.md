@@ -167,7 +167,7 @@ It stops web pages, other accounts (by file permission) and remote sessions. It 
 
 - **Rules, not scores:** pure functions in `spiderred-core::insights`, at most five items, named thresholds, no learning. Tone is `news` or `tip`, never a warning. An item links to one fixed page. Wording is built in Rust (`plain`), so the card and the notification agree.
 - **The week:** the 7 whole local days before today, compared with the 7 before **per measured hour**. A comparison needs at least 2 watched days in both weeks and this PC measured; otherwise the report says why (`notKept`, `tooLittleMeasured`). No invented percentages.
-- `GET /api/v1/insights` answers `{ week, items }`. It shows as "Your week" and "Worth a look" on the Overview.
+- `GET /api/v1/insights` answers `{ week, items }`. It shows as "Your week" and "Worth a look" on Home.
 - **Weekly notification:** a Settings switch, off by default. At most once per week (Monday 00:00 local start), between 09:00 and 21:00, only while the desktop app polls alerts. The week is marked sent before the notification is queued (a lost one beats a repeated one). Switching on marks the current week. A week watched less than a day is skipped. No new listener or call.
 
 ## ADR-027: The DNS sensor

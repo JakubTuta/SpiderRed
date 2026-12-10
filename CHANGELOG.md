@@ -7,20 +7,20 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 ### Added
 
 - Desktop app with tray icon, close-to-tray and a single running copy; Windows installer; local-only API.
-- Overview, Devices and Activity pages; screens refresh by themselves.
+- Home, Devices and Usage pages in a menu on the left; screens refresh by themselves.
 - Background helper (Windows service) that starts with Windows and keeps watching when the window is closed.
 - **Search my network**: asks every address at home whether a device is there. On for a new install.
 - Device names, makers ("Made by Samsung") and kinds ("Looks like a phone"), read from the devices themselves. A name you choose wins.
 - Windows notification when a new device joins (**Tell me about new devices**).
 - **Same device as…**: combine two entries that are one device.
-- **Whole home internet use** on the Overview, read from the router's counters when the router shares them.
-- Activity shows speed per program and the website names programs talk to.
-- **History** page: data used by this PC and the whole home, top programs and websites, and when each device was online. **Keep history for** and **Delete history** in Settings.
+- **Whole home internet use** on Home, read from the router's counters when the router shares them.
+- **Usage › Now** shows the busiest programs first with their speed, a total for this PC, a search box and the website names programs talk to.
+- **Usage › Past**: data used by this PC and the whole home, top programs and websites, and when each device was online. **Keep history for** and **Delete history** are at the bottom.
 - **What is this?** buttons explain common programs and websites in plain words.
-- **Help** page with the words SpiderRed uses and answers to common questions.
-- **Your week** and **Worth a look** on the Overview; optional **weekly summary** notification; a **welcome** on first start.
-- **Home name server** (advanced, off by default): devices ask this PC for website names. Adds the **Name lookups** page. Setup steps for Windows, Android, iPhone, Mac and TVs when the router cannot be changed.
-- **Blocking** page: block a program on this PC, a device at home, or websites. Watch first, timers, schedules, pause and undo. Needs the helper and a Windows administrator.
+- **Help** page with five how-to guides, the words SpiderRed uses and answers to common questions.
+- **Your week** and **Worth a look** on Home; optional **weekly summary** notification; a **welcome** on first start.
+- **Home name server** (advanced, off by default): devices ask this PC for website names. Sits on the Protection page with which devices ask this PC and what they looked up. Setup steps for Windows, Android, iPhone, Mac and TVs when the router cannot be changed.
+- **Protection** page: block a program on this PC, a device at home, or websites. Watch first, timers, schedules, pause and undo. Needs the helper and a Windows administrator.
 - **Block lists** (StevenBlack, HaGeZi Light, AdGuard DNS): off until switched on; the helper downloads them and keeps them fresh.
 - **Read my router** (advanced): reads connected devices, cable or Wi-Fi and signal strength from Halny routers. Not yet tried on a real Halny.
 - **Check for new versions** in Settings: once a day, and installs only when you press **Install**.
@@ -28,6 +28,13 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ### Changed
 
+- A menu on the left with six pages: Home, Devices, Usage, Protection, Settings and Help. Old addresses still open the right page.
+- **Search my network** is on Devices, the home name server is on Protection, and history choices are on Usage › Past. Settings keeps alerts, updates and the router.
+- Home leads with how this PC is connected. Addresses are under **Network details**, and the reminder to use SpiderRed on your own network is in the welcome only.
+- Devices can be searched, filtered by online and sorted by name. A device with a rule has **Edit rule** instead of no button.
+- The tray menu says how blocking is doing and offers only the action that applies.
+- Rule timing says "Until midnight". Counts say "A website was blocked 5 times". A device rule says this PC has to stay on.
+- Android setup steps give the fixed address, router and prefix to type.
 - **Search my network** is on for a new install.
 - The helper downloads block lists itself, so they update when the app is closed or a standard user is signed in.
 - All data is kept in a `data` folder inside the install folder, not in `C:\ProgramData`. An update keeps it and an older install moves in once.

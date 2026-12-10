@@ -33,11 +33,11 @@ export function listHitsText(list: BlockList): string {
   if (list.watchOnly) {
     return list.wouldBlockLookups === 0
       ? 'Nothing it would block has been asked for yet.'
-      : `It would have blocked ${list.wouldBlockLookups.toLocaleString('en-US')} lookup${list.wouldBlockLookups === 1 ? '' : 's'} so far.`
+      : `It would have blocked a website ${list.wouldBlockLookups.toLocaleString('en-US')} time${list.wouldBlockLookups === 1 ? '' : 's'} so far.`
   }
   return list.blockedLookups === 0
     ? 'It has not blocked anything yet.'
-    : `It has blocked ${list.blockedLookups.toLocaleString('en-US')} lookup${list.blockedLookups === 1 ? '' : 's'} so far.`
+    : `A website was blocked ${list.blockedLookups.toLocaleString('en-US')} time${list.blockedLookups === 1 ? '' : 's'} so far.`
 }
 
 /** The license of a list, with what to know about it. */

@@ -128,8 +128,10 @@ describe('hitsText', () => {
 
   it('says what a blocking rule did so far', () => {
     expect(hitsText(websites({}))).toBe('It has not blocked anything yet.')
-    expect(hitsText(websites({ blockedLookups: 1 }))).toBe('It has blocked 1 lookup so far.')
-    expect(hitsText(websites({ blockedLookups: 12 }))).toBe('It has blocked 12 lookups so far.')
+    expect(hitsText(websites({ blockedLookups: 1 }))).toBe('A website was blocked 1 time so far.')
+    expect(hitsText(websites({ blockedLookups: 12 }))).toBe(
+      'A website was blocked 12 times so far.',
+    )
   })
 
   it('says what a rule that only watches would have done', () => {
@@ -137,7 +139,7 @@ describe('hitsText', () => {
       'Nothing it would block has been asked for yet.',
     )
     expect(hitsText(websites({ mode: 'watchOnly', wouldBlockLookups: 3 }))).toBe(
-      'It would have blocked 3 lookups so far.',
+      'It would have blocked a website 3 times so far.',
     )
   })
 

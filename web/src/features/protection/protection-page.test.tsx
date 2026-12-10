@@ -307,8 +307,10 @@ describe('ProtectionPage', () => {
 
     const list = await screen.findByRole('list', { name: 'Websites that have a rule' })
     expect(within(list).getByText('ads.example.com, for every device at home')).toBeInTheDocument()
-    expect(within(list).getByText('It has blocked 1234 lookups so far.')).toBeInTheDocument()
-    expect(within(list).getByText('It would have blocked 1 lookup so far.')).toBeInTheDocument()
+    expect(within(list).getByText('A website was blocked 1234 times so far.')).toBeInTheDocument()
+    expect(
+      within(list).getByText('It would have blocked a website 1 time so far.'),
+    ).toBeInTheDocument()
     expect(within(list).getByText('Only watching')).toBeInTheDocument()
     expect(within(list).getByText('Letting it through')).toBeInTheDocument()
     // Watching makes no sense for a rule that lets names through.
