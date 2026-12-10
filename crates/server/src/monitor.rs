@@ -299,6 +299,7 @@ impl Monitor {
                     device: *by_address.get(&pair.client)?,
                     name: &pair.name,
                     count: pair.count,
+                    blocked: pair.blocked,
                 })
             })
             .collect();
@@ -306,6 +307,7 @@ impl Monitor {
             self.config.clock.now(),
             Duration::from_millis(batch.measured_ms),
             batch.total,
+            batch.blocked,
             &named,
         );
     }

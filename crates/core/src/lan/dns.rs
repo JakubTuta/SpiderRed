@@ -318,12 +318,24 @@ pub fn set_id(bytes: &mut [u8], id: u16) -> bool {
 ///
 /// `None` when `query` is not a query with exactly one plain question.
 pub fn servfail_for(query: &[u8]) -> Option<Vec<u8>> {
+    answer_without_records(query, RCODE_SERVFAIL)
+}
+
+/// The answer "this name does not exist" (RCODE 3) to a query. Same shape as [`servfail_for`].
+pub fn nxdomain_for(query: &[u8]) -> Option<Vec<u8>> {
+    answer_without_records(query, RCODE_NXDOMAIN)
+}
+
+const RCODE_SERVFAIL: u8 = 2;
+const RCODE_NXDOMAIN: u8 = 3;
+
+fn answer_without_records(query: &[u8], rcode: u8) -> Option<Vec<u8>> {
     let header = parse_header(query)?;
     if header.is_response || header.question_count != 1 {
         return None;
     }
     let question = first_question(query)?;
-    let mut flags = 0x8000 | (u16::from(header.opcode) << 11) | 0x0080 | 2;
+    let mut flags = 0x8000 | (u16::from(header.opcode) << 11) | 0x0080 | u16::from(rcode);
     if header.recursion_desired {
         flags |= 0x0100;
     }
@@ -430,6 +442,48 @@ pub fn blocked_answer(query: &[u8]) -> Option<Vec<u8>> {
         answer.extend_from_slice(&OUR_OPT);
     }
     Some(answer)
+}
+
+/// The names that the CNAME records in the answer section of `reply` point to, in the order of
+/// the answer. A name that cannot be read ends the walk; the ones before it are kept.
+pub fn cname_targets(reply: &[u8]) -> Vec<String> {
+    const TYPE_CNAME: u16 = 5;
+    let (Some(questions), Some(answers)) = (u16_at(reply, 4), u16_at(reply, 6)) else {
+        return Vec::new();
+    };
+    let mut position = HEADER_LEN;
+    for _ in 0..usize::from(questions).min(MAX_RECORDS) {
+        let Some((_, next)) = read_name(reply, position) else {
+            return Vec::new();
+        };
+        let Some(after) = next.checked_add(4) else {
+            return Vec::new();
+        };
+        position = after;
+    }
+    let mut targets = Vec::new();
+    for _ in 0..usize::from(answers).min(MAX_RECORDS) {
+        let Some((_, next)) = read_name(reply, position) else {
+            break;
+        };
+        let (Some(kind), Some(length)) = (u16_at(reply, next), u16_at(reply, next + 8)) else {
+            break;
+        };
+        let start = next + 10;
+        let Some(end) = start
+            .checked_add(usize::from(length))
+            .filter(|end| *end <= reply.len())
+        else {
+            break;
+        };
+        if kind == TYPE_CNAME
+            && let Some((target, _)) = read_name(reply, start)
+        {
+            targets.push(target.text());
+        }
+        position = end;
+    }
+    targets
 }
 
 fn read_record(bytes: &[u8], position: usize) -> Option<(Record, usize)> {
@@ -710,12 +764,17 @@ mod tests {
     fn read_every_way(bytes: &[u8]) {
         let _ = parse_message(bytes);
         let _ = first_question(bytes);
+        let _ = cname_targets(bytes);
         let mut copy = bytes.to_vec();
         let _ = set_id(&mut copy, 0xBEEF);
         let header = parse_header(bytes);
-        for answer in [servfail_for(bytes), blocked_answer(bytes)]
-            .into_iter()
-            .flatten()
+        for answer in [
+            servfail_for(bytes),
+            nxdomain_for(bytes),
+            blocked_answer(bytes),
+        ]
+        .into_iter()
+        .flatten()
         {
             let reply = parse_header(&answer).expect("an answer has a header");
             let asked = header.expect("an answer is only made for a packet with a header");
@@ -741,6 +800,13 @@ mod tests {
             query(7, "www.example.com"),
             build_query(7, "www.example.com", QueryType::A, true).unwrap(),
             query(7, &"a".repeat(60)),
+            reply_with(
+                "a.example",
+                &[
+                    ("a.example", 5, wire_name("b.example")),
+                    ("b.example", 1, vec![10, 0, 0, 1]),
+                ],
+            ),
         ];
         for packet in valid {
             read_every_way(&packet);
@@ -828,6 +894,67 @@ mod tests {
         assert_eq!(first_question(&answer), first_question(&packet));
         let message = parse_message(&answer).unwrap();
         assert!(message.records.is_empty());
+    }
+
+    #[test]
+    fn answers_a_query_with_no_such_name_and_keeps_the_opt_record() {
+        let packet = with_opt(query(0x4242, "use-application-dns.net"));
+        let answer = nxdomain_for(&packet).unwrap();
+        let header = parse_header(&answer).unwrap();
+        assert_eq!((header.id, header.rcode), (0x4242, 3));
+        assert!(header.is_response && header.recursion_desired);
+        assert_eq!(first_question(&answer), first_question(&packet));
+        assert_eq!(answer[6..10], [0; 4], "no answer and no authority records");
+        assert!(answer.ends_with(&EXPECTED_OPT));
+        assert!(nxdomain_for(&answer).is_none(), "an answer is not answered");
+    }
+
+    /// An answer to a query for `asked` with the given records (name, type, data).
+    fn reply_with(asked: &str, records: &[(&str, u16, Vec<u8>)]) -> Vec<u8> {
+        let mut packet = query(7, asked);
+        packet[2] |= 0x80; // response
+        packet[6..8].copy_from_slice(&u16::try_from(records.len()).unwrap().to_be_bytes());
+        for (name, kind, data) in records {
+            packet.extend_from_slice(&wire_name(name));
+            packet.extend_from_slice(&kind.to_be_bytes());
+            packet.extend_from_slice(&1u16.to_be_bytes());
+            packet.extend_from_slice(&60u32.to_be_bytes());
+            packet.extend_from_slice(&u16::try_from(data.len()).unwrap().to_be_bytes());
+            packet.extend_from_slice(data);
+        }
+        packet
+    }
+
+    #[test]
+    fn lists_the_names_a_chain_of_aliases_points_to() {
+        let reply = reply_with(
+            "www.shop.example",
+            &[
+                ("www.shop.example", 5, wire_name("edge.cdn.example")),
+                ("edge.cdn.example", 5, wire_name("tracker.ads.example")),
+                ("tracker.ads.example", 1, vec![10, 0, 0, 1]),
+            ],
+        );
+        assert_eq!(
+            cname_targets(&reply),
+            vec!["edge.cdn.example", "tracker.ads.example"]
+        );
+    }
+
+    #[test]
+    fn finds_no_aliases_in_an_answer_without_them_or_one_that_is_cut_off() {
+        let plain = reply_with("a.example", &[("a.example", 1, vec![10, 0, 0, 1])]);
+        assert!(cname_targets(&plain).is_empty());
+        let reply = reply_with(
+            "a.example",
+            &[
+                ("a.example", 5, wire_name("b.example")),
+                ("b.example", 5, wire_name("c.example")),
+            ],
+        );
+        assert_eq!(cname_targets(&reply[..reply.len() - 3]), vec!["b.example"]);
+        assert!(cname_targets(&[0; 5]).is_empty());
+        assert!(cname_targets(&[0xFF; 40]).is_empty());
     }
 
     /// `packet` with the EDNS0 record that most resolvers send (RFC 6891): an OPT record in the

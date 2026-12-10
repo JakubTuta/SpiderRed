@@ -44,6 +44,15 @@ pub enum UndoAction {
         /// What it was.
         rule: RuleSnapshot,
     },
+    /// A block list was switched or changed: put its old choices back.
+    RestoreList {
+        /// The list's id.
+        id: String,
+        /// Whether it was switched on.
+        enabled: bool,
+        /// Whether it only watched.
+        watch_only: bool,
+    },
     /// The rule was edited: put the old values back.
     RestoreFields {
         /// Its id.
@@ -319,6 +328,11 @@ mod tests {
                 mode: RuleMode::Enforce,
                 timing: RuleTiming::Always,
             },
+            UndoAction::RestoreList {
+                id: "stevenblack".to_owned(),
+                enabled: false,
+                watch_only: true,
+            },
         ];
         for action in actions {
             let text = serde_json::to_string(&action).unwrap();
@@ -331,5 +345,14 @@ mod tests {
     fn writes_the_undo_with_a_name_for_the_kind() {
         let text = serde_json::to_string(&UndoAction::RemoveRule { id: 7 }).unwrap();
         assert_eq!(text, r#"{"undo":"removeRule","id":7}"#);
+        let list = UndoAction::RestoreList {
+            id: "a".to_owned(),
+            enabled: true,
+            watch_only: false,
+        };
+        assert_eq!(
+            serde_json::to_string(&list).unwrap(),
+            r#"{"undo":"restoreList","id":"a","enabled":true,"watchOnly":false}"#
+        );
     }
 }

@@ -36,6 +36,7 @@ export const historyKeys = {
   lookupDevices: (range: HistoryRange) => [...queryKeys.history, 'lookup-devices', range] as const,
   deviceLookups: (deviceId: number, range: HistoryRange) =>
     [...queryKeys.history, 'lookups', deviceId, range] as const,
+  blocked: (range: HistoryRange) => [...queryKeys.history, 'blocked', range] as const,
 }
 
 /** The blocking queries. All start with `queryKeys.blocking`, so one event makes them all stale. */
@@ -44,6 +45,7 @@ export const blockingKeys = {
   rules: [...queryKeys.blocking, 'rules'] as const,
   changes: [...queryKeys.blocking, 'changes'] as const,
   lists: [...queryKeys.blocking, 'lists'] as const,
+  check: (name: string) => [...queryKeys.blocking, 'check', name] as const,
   preview: (program: string) => [...queryKeys.blocking, 'preview', program] as const,
   devicePreview: (deviceId: number) => [...queryKeys.blocking, 'preview-device', deviceId] as const,
   websitesPreview: (names: string[], deviceId: number | null) =>

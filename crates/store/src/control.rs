@@ -613,6 +613,17 @@ fn apply_undo(
             )?;
             Ok(true)
         }
+        UndoAction::RestoreList {
+            id,
+            enabled,
+            watch_only,
+        } => {
+            let changed = transaction.execute(
+                "UPDATE block_lists SET enabled = ?2, watch_only = ?3 WHERE id = ?1",
+                params![id, enabled, watch_only],
+            )?;
+            Ok(changed > 0)
+        }
         UndoAction::RestoreFields {
             id,
             enabled,

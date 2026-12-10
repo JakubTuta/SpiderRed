@@ -33,6 +33,17 @@ pub struct LookupActivity {
     pub days: u32,
 }
 
+/// A name that was asked for, and how often, over a stretch of time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskedName {
+    /// The name as it was asked for.
+    pub name: String,
+    /// How often it was asked for.
+    pub lookups: u64,
+    /// How often of that a rule or a block list answered with "no".
+    pub blocked: u64,
+}
+
 /// A day in milliseconds. Trimming deletes this much of the oldest history at a time.
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
@@ -195,7 +206,7 @@ impl Store {
     ) -> Result<Vec<SensorRow>, StoreError> {
         let connection = self.read();
         let mut statement = connection.prepare_cached(
-            "SELECT bucket_ms, measured_ms, lookups FROM sensor_history \
+            "SELECT bucket_ms, measured_ms, lookups, blocked FROM sensor_history \
              WHERE resolution = ?1 AND bucket_ms BETWEEN ?2 AND ?3 ORDER BY bucket_ms",
         )?;
         let rows = statement.query_map(params![resolution.as_str(), from_ms, to_ms], |row| {
@@ -204,6 +215,7 @@ impl Store {
                 bucket_ms: row.get(0)?,
                 measured_ms: to_u64(row.get(1)?),
                 lookups: to_u64(row.get(2)?),
+                blocked: to_u64(row.get(3)?),
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -237,10 +249,10 @@ impl Store {
         from_ms: i64,
         to_ms: i64,
         limit: usize,
-    ) -> Result<Vec<(String, u64)>, StoreError> {
+    ) -> Result<Vec<AskedName>, StoreError> {
         let connection = self.read();
         let mut statement = connection.prepare_cached(
-            "SELECT n.name, SUM(h.lookups) \
+            "SELECT n.name, SUM(h.lookups), SUM(h.blocked) \
              FROM lookup_history h JOIN history_names n ON n.id = h.name_id \
              WHERE h.device_id = ?1 AND h.resolution = ?2 AND h.bucket_ms BETWEEN ?3 AND ?4 \
              GROUP BY h.name_id ORDER BY SUM(h.lookups) DESC, n.name LIMIT ?5",
@@ -253,7 +265,48 @@ impl Store {
                 to_ms,
                 i64::try_from(limit).unwrap_or(i64::MAX)
             ],
-            |row| Ok((row.get::<_, String>(0)?, to_u64(row.get(1)?))),
+            |row| {
+                Ok(AskedName {
+                    name: row.get(0)?,
+                    lookups: to_u64(row.get(1)?),
+                    blocked: to_u64(row.get(2)?),
+                })
+            },
+        )?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The names that were blocked most from `from_ms` to `to_ms`, most blocked first, with how
+    /// often they were asked for and how often of that blocked. At most `limit` names. No
+    /// device is part of the answer.
+    pub fn blocked_names(
+        &self,
+        resolution: HistoryResolution,
+        from_ms: i64,
+        to_ms: i64,
+        limit: usize,
+    ) -> Result<Vec<AskedName>, StoreError> {
+        let connection = self.read();
+        let mut statement = connection.prepare_cached(
+            "SELECT n.name, SUM(h.lookups), SUM(h.blocked) \
+             FROM lookup_history h JOIN history_names n ON n.id = h.name_id \
+             WHERE h.resolution = ?1 AND h.bucket_ms BETWEEN ?2 AND ?3 AND h.blocked > 0 \
+             GROUP BY h.name_id ORDER BY SUM(h.blocked) DESC, n.name LIMIT ?4",
+        )?;
+        let rows = statement.query_map(
+            params![
+                resolution.as_str(),
+                from_ms,
+                to_ms,
+                i64::try_from(limit).unwrap_or(i64::MAX)
+            ],
+            |row| {
+                Ok(AskedName {
+                    name: row.get(0)?,
+                    lookups: to_u64(row.get(1)?),
+                    blocked: to_u64(row.get(2)?),
+                })
+            },
         )?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
@@ -740,10 +793,10 @@ fn save_lookups<'a>(
         connection
             .prepare_cached(
                 "INSERT INTO lookup_history \
-                 (resolution, bucket_ms, device_id, name_id, lookups) \
-                 VALUES (?1, ?2, ?3, ?4, ?5) \
+                 (resolution, bucket_ms, device_id, name_id, lookups, blocked) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
                  ON CONFLICT (resolution, bucket_ms, device_id, name_id) DO UPDATE SET \
-                 lookups = lookups + excluded.lookups",
+                 lookups = lookups + excluded.lookups, blocked = blocked + excluded.blocked",
             )?
             .execute(params![
                 row.resolution.as_str(),
@@ -751,6 +804,7 @@ fn save_lookups<'a>(
                 device,
                 name_id,
                 to_i64(row.lookups),
+                to_i64(row.blocked),
             ])?;
     }
 
@@ -760,11 +814,11 @@ fn save_lookups<'a>(
 /// Adds how long the DNS sensor listened and how many lookups it saw.
 fn save_sensor(connection: &Connection, rows: &[SensorRow]) -> Result<(), rusqlite::Error> {
     let upsert_sensor = format!(
-        "INSERT INTO sensor_history (resolution, bucket_ms, measured_ms, lookups) \
-         VALUES (?1, ?2, ?3, ?4) \
+        "INSERT INTO sensor_history (resolution, bucket_ms, measured_ms, lookups, blocked) \
+         VALUES (?1, ?2, ?3, ?4, ?5) \
          ON CONFLICT (resolution, bucket_ms) DO UPDATE SET \
          measured_ms = MIN(measured_ms + excluded.measured_ms, {CAP_ONLINE_MS}), \
-         lookups = lookups + excluded.lookups"
+         lookups = lookups + excluded.lookups, blocked = blocked + excluded.blocked"
     );
     for row in rows {
         connection.prepare_cached(&upsert_sensor)?.execute(params![
@@ -772,6 +826,7 @@ fn save_sensor(connection: &Connection, rows: &[SensorRow]) -> Result<(), rusqli
             row.bucket_ms,
             to_i64(row.measured_ms),
             to_i64(row.lookups),
+            to_i64(row.blocked),
         ])?;
     }
     Ok(())
@@ -785,11 +840,11 @@ pub(crate) fn move_lookups(
     other: DeviceId,
 ) -> Result<(), rusqlite::Error> {
     connection.execute(
-        "INSERT INTO lookup_history (resolution, bucket_ms, device_id, name_id, lookups) \
-         SELECT resolution, bucket_ms, ?1, name_id, lookups FROM lookup_history \
+        "INSERT INTO lookup_history (resolution, bucket_ms, device_id, name_id, lookups, blocked) \
+         SELECT resolution, bucket_ms, ?1, name_id, lookups, blocked FROM lookup_history \
          WHERE device_id = ?2 \
          ON CONFLICT (resolution, bucket_ms, device_id, name_id) DO UPDATE SET \
-         lookups = lookups + excluded.lookups",
+         lookups = lookups + excluded.lookups, blocked = blocked + excluded.blocked",
         params![keep.0, other.0],
     )?;
     connection.execute("DELETE FROM lookup_history WHERE device_id = ?1", [other.0])?;
@@ -1699,21 +1754,111 @@ mod tests {
     }
 
     fn lookups_batch(minute: &str, total: u64, named: &[(DeviceId, &str, u32)]) -> HistoryBatch {
+        let named: Vec<_> = named
+            .iter()
+            .map(|(device, name, count)| (*device, *name, *count, 0))
+            .collect();
+        blocked_batch(minute, (total, 0), &named)
+    }
+
+    /// Lookups where some were blocked: `(device, name, asked, blocked)` per pair.
+    fn blocked_batch(
+        minute: &str,
+        (total, blocked): (u64, u64),
+        named: &[(DeviceId, &str, u32, u32)],
+    ) -> HistoryBatch {
         let mut buffer = HistoryBuffer::new();
         let named: Vec<_> = named
             .iter()
-            .map(|(device, name, count)| DeviceLookup {
+            .map(|(device, name, count, blocked)| DeviceLookup {
                 device: *device,
                 name,
                 count: *count,
+                blocked: *blocked,
             })
             .collect();
-        buffer.add_lookups(at(minute), Duration::from_secs(60), total, &named);
+        buffer.add_lookups(at(minute), Duration::from_secs(60), total, blocked, &named);
         buffer.drain(&TimeZone::UTC)
     }
 
     fn hour_start() -> i64 {
         at("2026-12-02T10:00:00Z").as_millisecond()
+    }
+
+    #[test]
+    fn keeps_how_many_lookups_were_blocked_and_lists_the_names_blocked_most() {
+        let store = store_with_two_phones();
+        let (phone, tv) = (DeviceId(1), DeviceId(2));
+        store
+            .record_history(&blocked_batch(
+                "2026-12-02T10:05:10Z",
+                (20, 9),
+                &[
+                    (phone, "ads.example", 5, 4),
+                    (tv, "ads.example", 3, 3),
+                    (phone, "news.example", 6, 0),
+                    (tv, "track.example", 2, 2),
+                ],
+            ))
+            .unwrap();
+        store
+            .record_history(&blocked_batch(
+                "2026-12-02T10:40:10Z",
+                (4, 1),
+                &[(phone, "track.example", 1, 1)],
+            ))
+            .unwrap();
+
+        let blocked = store
+            .blocked_names(HistoryResolution::Day, day_start(), day_start(), 10)
+            .unwrap();
+        let asked = |name: &str, lookups, blocked| AskedName {
+            name: name.to_owned(),
+            lookups,
+            blocked,
+        };
+        assert_eq!(
+            blocked,
+            vec![asked("ads.example", 8, 7), asked("track.example", 3, 3)],
+            "news.example was never blocked; the devices are added together"
+        );
+        assert_eq!(
+            store
+                .blocked_names(HistoryResolution::Hour, hour_start(), hour_start(), 1)
+                .unwrap()
+                .len(),
+            1,
+            "the list is cut at the limit"
+        );
+        let of_phone = store
+            .lookups_of_device(phone, HistoryResolution::Day, day_start(), day_start(), 10)
+            .unwrap();
+        assert_eq!(of_phone[0], asked("news.example", 6, 0));
+        assert_eq!(of_phone[1], asked("ads.example", 5, 4));
+
+        let sensor = store
+            .sensor_rows(HistoryResolution::Day, day_start(), day_start())
+            .unwrap();
+        assert_eq!((sensor[0].lookups, sensor[0].blocked), (24, 10));
+    }
+
+    #[test]
+    fn moves_the_blocked_counts_with_the_lookups_when_devices_are_merged() {
+        let store = store_with_two_phones();
+        let (phone, tv) = (DeviceId(1), DeviceId(2));
+        store
+            .record_history(&blocked_batch(
+                "2026-12-02T10:05:10Z",
+                (10, 5),
+                &[(phone, "ads.example", 2, 2), (tv, "ads.example", 3, 3)],
+            ))
+            .unwrap();
+        store.merge_devices(phone, tv, true).unwrap();
+        let blocked = store
+            .blocked_names(HistoryResolution::Day, day_start(), day_start(), 10)
+            .unwrap();
+        assert_eq!(blocked.len(), 1);
+        assert_eq!((blocked[0].lookups, blocked[0].blocked), (5, 5));
     }
 
     #[test]
@@ -1757,12 +1902,14 @@ mod tests {
                 10,
             )
             .unwrap();
+        let asked = |name: &str, lookups| AskedName {
+            name: name.to_owned(),
+            lookups,
+            blocked: 0,
+        };
         assert_eq!(
             names,
-            vec![
-                ("example.com".to_owned(), 7),
-                ("other.example".to_owned(), 1)
-            ]
+            vec![asked("example.com", 7), asked("other.example", 1)]
         );
         let one = store
             .lookups_of_device(

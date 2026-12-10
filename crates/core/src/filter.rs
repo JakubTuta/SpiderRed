@@ -328,26 +328,40 @@ impl DnsFilter {
         self.rules.len()
     }
 
-    /// What to do with a lookup of `name` that `client` sent. In this order, the first line that
-    /// matches decides: a name that is never blocked goes on; an allow rule for the device or
-    /// the whole home lets it go on; a block rule for the device, then one for the whole home,
-    /// blocks it; a block list blocks it unless the list lets it through; anything else goes on.
+    /// What to do with a lookup of `name` that `client` sent. See [`DnsFilter::decide`] for the
+    /// order the rules are read in.
     pub fn judge(&self, client: IpAddr, name: &str) -> Verdict {
         if self.is_empty() {
             return Verdict::default();
         }
+        self.decide(self.device_of(client), name).verdict
+    }
+
+    /// The device that an address belongs to, if the filter knows it.
+    pub fn device_of(&self, client: IpAddr) -> Option<DeviceId> {
+        self.clients.get(&client.to_canonical()).copied()
+    }
+
+    /// What to do with a lookup of `name` from `device`, and why. In this order, the first line
+    /// that matches decides: an allow rule for the device or the whole home lets it go on; a
+    /// block rule for the device, then one for the whole home, blocks it; a block list blocks it
+    /// unless the list lets it through; anything else goes on. A name that is never blocked goes
+    /// on whatever the lines before said.
+    pub fn decide(&self, device: Option<DeviceId>, name: &str) -> Decision {
         let name = clean(name);
-        let device = self.clients.get(&client.to_canonical()).copied();
         let applies = |rule: &NameRule| rule.device.is_none() || rule.device == device;
         let matches = |rule: &&NameRule| applies(rule) && rule.names.covers_clean(&name);
 
-        if self
+        if let Some(rule) = self
             .rules
             .iter()
             .filter(|rule| rule.allow)
-            .any(|rule| matches(&rule))
+            .find(|rule| matches(rule))
         {
-            return Verdict::default();
+            return Decision {
+                allowed_by: Some(rule.id),
+                ..Decision::default()
+            };
         }
 
         let mut verdict = Verdict::default();
@@ -379,11 +393,94 @@ impl DnsFilter {
         if verdict.block.is_some() {
             verdict.would_block.clear();
         }
-        if (verdict.block.is_some() || !verdict.would_block.is_empty()) && is_never_blocked(&name) {
+        let hit = verdict
+            .block
+            .clone()
+            .or_else(|| verdict.would_block.first().cloned());
+        match hit {
+            Some(hit) if is_never_blocked(&name) => Decision {
+                spared: Some(hit),
+                ..Decision::default()
+            },
+            _ => Decision {
+                verdict,
+                ..Decision::default()
+            },
+        }
+    }
+
+    /// What to do with an answer for `name` whose alias records (CNAME) lead to `targets`. A
+    /// site can hide an ad server behind a name of its own, so a target that is blocked blocks
+    /// the answer. An allow rule for `name` itself ends the check: the person said it is fine.
+    pub fn judge_aliases(&self, client: IpAddr, name: &str, targets: &[String]) -> Verdict {
+        if self.is_empty() || targets.is_empty() {
             return Verdict::default();
         }
-        verdict
+        let device = self.device_of(client);
+        if self.decide(device, name).allowed_by.is_some() {
+            return Verdict::default();
+        }
+        let mut watched: Vec<Hit> = Vec::new();
+        for target in targets {
+            let verdict = self.decide(device, target).verdict;
+            if verdict.is_blocked() {
+                return verdict;
+            }
+            for hit in verdict.would_block {
+                if !watched.contains(&hit) {
+                    watched.push(hit);
+                }
+            }
+        }
+        Verdict {
+            block: None,
+            would_block: watched,
+        }
     }
+
+    /// Whether the filter should answer the canary name `name` for `client` (see
+    /// [`is_canary_name`]): something that acts, not only watches, applies to the device. Then
+    /// a program that offers encrypted lookups is told to keep them off on this network.
+    pub fn answers_canary(&self, client: IpAddr, name: &str) -> bool {
+        if self.is_empty() || !is_canary_name(name) {
+            return false;
+        }
+        let device = self.device_of(client);
+        self.lists.iter().any(|list| !list.watch_only)
+            || self.rules.iter().any(|rule| {
+                !rule.allow && !rule.watch_only && (rule.device.is_none() || rule.device == device)
+            })
+    }
+}
+
+/// What the filter decided about one lookup, and what else mattered.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Decision {
+    /// What to do with the lookup.
+    pub verdict: Verdict,
+    /// The allow rule that let the name through. The verdict is empty then.
+    pub allowed_by: Option<RuleId>,
+    /// What would have stopped the lookup, if SpiderRed did not keep the name working (see
+    /// [`is_never_blocked`]). The verdict is empty then.
+    pub spared: Option<Hit>,
+}
+
+/// Names that programs ask for to learn whether a network wants them to keep their lookups
+/// private (RFC 8484 section 8.2 and the browsers' own pages): Firefox turns its encrypted
+/// lookups off when `use-application-dns.net` does not exist, and Apple's Private Relay does the
+/// same for `mask.icloud.com` and `mask-h2.icloud.com`.
+const CANARY_NAMES: [&str; 3] = [
+    "use-application-dns.net",
+    "mask.icloud.com",
+    "mask-h2.icloud.com",
+];
+
+/// Whether `name` is one of the [`CANARY_NAMES`], ignoring case and a dot at the end.
+pub fn is_canary_name(name: &str) -> bool {
+    let name = name.trim_end_matches('.');
+    CANARY_NAMES
+        .iter()
+        .any(|canary| name.eq_ignore_ascii_case(canary))
 }
 
 /// The rules about websites and about whole devices that apply at `now`, ready to be asked. A
@@ -1059,6 +1156,156 @@ mod tests {
             filter.judge(client(20), "game.example").block,
             Some(Hit::Rule(RuleId(1)))
         );
+    }
+
+    #[test]
+    fn says_which_rule_or_list_stopped_a_name_and_which_rule_freed_it() {
+        let filter = DnsFilter::new(
+            clients(),
+            vec![
+                rule(1, &["shop.example"], None, false, false),
+                rule(2, &["shop.example"], Some(11), true, false),
+                rule(3, &["video.example"], None, false, true),
+            ],
+            vec![list("ads", &["tracker.example"], &[], false)],
+        );
+        let phone = Some(DeviceId(10));
+        let tv = Some(DeviceId(11));
+        assert_eq!(
+            filter.decide(phone, "shop.example").verdict.block,
+            Some(Hit::Rule(RuleId(1)))
+        );
+        let freed = filter.decide(tv, "shop.example");
+        assert_eq!(freed.allowed_by, Some(RuleId(2)));
+        assert_eq!(freed.verdict, Verdict::default());
+        assert_eq!(
+            filter.decide(None, "tracker.example").verdict.block,
+            Some(Hit::List(Arc::from("ads")))
+        );
+        let watched = filter.decide(None, "video.example");
+        assert_eq!(watched.verdict.would_block, vec![Hit::Rule(RuleId(3))]);
+        assert_eq!(filter.decide(None, "plain.example"), Decision::default());
+    }
+
+    #[test]
+    fn says_what_a_never_blocked_name_would_have_met() {
+        let filter = DnsFilter::new(
+            clients(),
+            vec![],
+            vec![list("ads", &["github.com", "tracker.example"], &[], false)],
+        );
+        let spared = filter.decide(None, "api.github.com");
+        assert_eq!(spared.verdict, Verdict::default());
+        assert_eq!(spared.spared, Some(Hit::List(Arc::from("ads"))));
+        assert_eq!(filter.decide(None, "plain.example").spared, None);
+    }
+
+    #[test]
+    fn blocks_an_answer_whose_alias_leads_to_a_blocked_name() {
+        let filter = DnsFilter::new(
+            clients(),
+            vec![rule(2, &["ok.example"], None, true, false)],
+            vec![list("ads", &["tracker.example"], &[], false)],
+        );
+        let leads_to = |name: &str, targets: &[&str]| {
+            let targets: Vec<String> = targets.iter().map(|t| (*t).to_owned()).collect();
+            filter.judge_aliases(ip(PHONE), name, &targets)
+        };
+        let blocked = leads_to(
+            "www.shop.example",
+            &["edge.cdn.example", "x.tracker.example"],
+        );
+        assert_eq!(blocked.block, Some(Hit::List(Arc::from("ads"))));
+        assert_eq!(
+            leads_to("www.shop.example", &["edge.cdn.example"]),
+            Verdict::default()
+        );
+        assert_eq!(leads_to("www.shop.example", &[]), Verdict::default());
+        assert_eq!(
+            leads_to("ok.example", &["x.tracker.example"]),
+            Verdict::default(),
+            "a name the person allowed is not checked further"
+        );
+        assert_eq!(
+            DnsFilter::default().judge_aliases(ip(PHONE), "a.example", &["b.example".to_owned()]),
+            Verdict::default()
+        );
+    }
+
+    #[test]
+    fn counts_what_a_watched_list_would_have_blocked_behind_an_alias() {
+        let filter = DnsFilter::new(
+            clients(),
+            vec![],
+            vec![list("ads", &["tracker.example"], &[], true)],
+        );
+        let targets = vec![
+            "a.tracker.example".to_owned(),
+            "b.tracker.example".to_owned(),
+        ];
+        let verdict = filter.judge_aliases(ip(PHONE), "www.shop.example", &targets);
+        assert!(!verdict.is_blocked());
+        assert_eq!(verdict.would_block, vec![Hit::List(Arc::from("ads"))]);
+    }
+
+    #[test]
+    fn knows_the_names_that_programs_use_to_ask_whether_to_keep_lookups_private() {
+        for name in [
+            "use-application-dns.net",
+            "USE-APPLICATION-DNS.NET.",
+            "mask.icloud.com",
+            "mask-h2.icloud.com",
+        ] {
+            assert!(is_canary_name(name), "{name}");
+        }
+        for name in [
+            "www.icloud.com",
+            "x.mask.icloud.com",
+            "application-dns.net",
+            "",
+        ] {
+            assert!(!is_canary_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn answers_a_canary_only_for_a_device_that_something_blocks_for() {
+        let canary = "use-application-dns.net";
+        let nothing = DnsFilter::default();
+        assert!(!nothing.answers_canary(ip(PHONE), canary));
+
+        let whole_home = DnsFilter::new(
+            clients(),
+            vec![],
+            vec![list("ads", &["a.example"], &[], false)],
+        );
+        assert!(whole_home.answers_canary(ip(PHONE), canary));
+        assert!(!whole_home.answers_canary(ip(PHONE), "www.example.com"));
+
+        let watching = DnsFilter::new(
+            clients(),
+            vec![rule(1, &["a.example"], None, false, true)],
+            vec![list("ads", &["a.example"], &[], true)],
+        );
+        assert!(
+            !watching.answers_canary(ip(PHONE), canary),
+            "watching changes nothing"
+        );
+
+        let one_device = DnsFilter::new(
+            clients(),
+            vec![rule(1, &["a.example"], Some(11), false, false)],
+            vec![],
+        );
+        assert!(one_device.answers_canary(ip(TV), canary));
+        assert!(!one_device.answers_canary(ip(PHONE), canary));
+
+        let allow_only = DnsFilter::new(
+            clients(),
+            vec![rule(1, &["a.example"], None, true, false)],
+            vec![],
+        );
+        assert!(!allow_only.answers_canary(ip(PHONE), canary));
     }
 
     #[test]

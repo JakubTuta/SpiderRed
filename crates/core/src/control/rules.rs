@@ -213,6 +213,17 @@ pub(crate) fn website_name(raw: &str) -> Option<String> {
     clean_name(raw).filter(|name| !is_public_suffix(name))
 }
 
+/// The name to check, from what a person typed or pasted: a name, or an address of a page such
+/// as `https://ads.example.com:8080/path?x=1`. `None` when no website name is in it.
+pub fn name_to_check(raw: &str) -> Option<String> {
+    let text = raw.trim();
+    let text = text.split_once("://").map_or(text, |(_, rest)| rest);
+    let text = text.split(['/', '?', '#']).next().unwrap_or_default();
+    let text = text.rsplit_once('@').map_or(text, |(_, host)| host);
+    let text = text.split_once(':').map_or(text, |(host, _)| host);
+    clean_name(text)
+}
+
 /// [`website_name`] without the public suffix check.
 fn clean_name(raw: &str) -> Option<String> {
     let name = raw.trim().to_ascii_lowercase();
@@ -341,6 +352,33 @@ mod tests {
                 device_id: None,
             }
         );
+    }
+
+    #[test]
+    fn finds_the_website_in_what_a_person_pasted() {
+        for raw in [
+            "Ads.Example.com",
+            " https://ads.example.com/path/page?x=1#top ",
+            "http://user:secret@ads.example.com:8080/",
+            "ads.example.com.",
+            "*.ads.example.com",
+        ] {
+            assert_eq!(
+                name_to_check(raw).as_deref(),
+                Some("ads.example.com"),
+                "{raw}"
+            );
+        }
+        for raw in [
+            "",
+            "   ",
+            "https://",
+            "localhost",
+            "not a name",
+            "http://:80/",
+        ] {
+            assert_eq!(name_to_check(raw), None, "{raw}");
+        }
     }
 
     #[test]

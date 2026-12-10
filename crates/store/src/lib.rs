@@ -14,7 +14,7 @@ mod store;
 
 pub use control::{CreateOutcome, PauseState, UndoOutcome, UpdatedRule};
 pub use error::StoreError;
-pub use history::{LookupActivity, ProgramActivity};
+pub use history::{AskedName, LookupActivity, ProgramActivity};
 pub use lists::{BlockListRow, CopyCounts};
 pub use router::RouterConnection;
 pub use store::{MergeOutcome, Store};

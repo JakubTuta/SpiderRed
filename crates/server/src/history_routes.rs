@@ -8,9 +8,9 @@ use axum::routing::{delete, get};
 use axum::{Json, Router};
 use jiff::Timestamp;
 use spiderred_core::api::{
-    DeviceLookupList, DeviceLookups, DevicePresence, DevicePresenceList, DnsCoverage, HistoryRange,
-    HistoryResolution, NamedLookup, NamedLookupList, NamedUsage, NamedUsageList, NewSpeedTest,
-    QualityHistory, SpeedTestList, SpeedTestResult, UsageHistory,
+    BlockedStats, DeviceLookupList, DeviceLookups, DevicePresence, DevicePresenceList, DnsCoverage,
+    HistoryRange, HistoryResolution, NamedLookup, NamedLookupList, NamedUsage, NamedUsageList,
+    NewSpeedTest, QualityHistory, SpeedTestList, SpeedTestResult, UsageHistory,
 };
 use spiderred_core::directory::group_websites;
 use spiderred_core::dns_sensor::{coverage, is_encrypted_dns_name};
@@ -20,6 +20,8 @@ use spiderred_core::model::DeviceId;
 use spiderred_core::program_files::ProgramFiles;
 use spiderred_core::quality;
 use spiderred_core::speed_test;
+
+use spiderred_store::AskedName;
 
 use crate::blocking::with_store;
 use crate::error::{ApiError, ApiJson};
@@ -52,6 +54,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/history/devices", get(devices))
         .route("/api/v1/history/lookup-devices", get(lookup_devices))
         .route("/api/v1/history/lookups", get(lookups))
+        .route("/api/v1/history/blocked", get(blocked))
 }
 
 /// What a query string asks for: a range, and for one view also a device.
@@ -417,26 +420,7 @@ async fn lookups(
     })
     .await?;
 
-    // Grouping works on bytes. A count goes in as "received" and comes out as a count.
-    let counted = names
-        .into_iter()
-        .map(|(name, lookups)| NamedUsage {
-            name,
-            received_bytes: lookups,
-            sent_bytes: 0,
-            about: None,
-            includes: Vec::new(),
-        })
-        .collect();
-    let items: Vec<NamedLookup> = group_websites(counted, TOP_NAMES)
-        .into_iter()
-        .map(|group| NamedLookup {
-            name: group.name,
-            lookups: group.received_bytes,
-            about: group.about,
-            includes: group.includes,
-        })
-        .collect();
+    let items = named_lookups(names, TOP_NAMES);
     let listed = items
         .iter()
         .fold(0_u64, |sum, item| sum.saturating_add(item.lookups));
@@ -445,6 +429,68 @@ async fn lookups(
         device_id,
         items,
         other_lookups: total.saturating_sub(listed),
+    }))
+}
+
+/// Names with how often they were asked for and blocked, put together by service (ADR-025), the
+/// `limit` that were asked for most.
+fn named_lookups(names: Vec<AskedName>, limit: usize) -> Vec<NamedLookup> {
+    // Grouping works on bytes. Lookups go in as "received" and blocked ones as "sent", and both
+    // come out as counts.
+    let counted = names
+        .into_iter()
+        .map(|asked| NamedUsage {
+            name: asked.name,
+            received_bytes: asked.lookups,
+            sent_bytes: asked.blocked,
+            about: None,
+            includes: Vec::new(),
+        })
+        .collect();
+    group_websites(counted, limit)
+        .into_iter()
+        .map(|group| NamedLookup {
+            name: group.name,
+            lookups: group.received_bytes,
+            blocked: group.sent_bytes,
+            about: group.about,
+            includes: group.includes,
+        })
+        .collect()
+}
+
+/// How many lookups were answered with "no" over a range, and the names that were blocked most
+/// (ADR-045). No device is part of the answer.
+async fn blocked(
+    State(state): State<AppState>,
+    RawQuery(query): RawQuery,
+) -> Result<Json<BlockedStats>, ApiError> {
+    let asked = parse_query(query.as_deref(), false)?;
+    let window = lookup_window(&state, &asked)?;
+    let resolution = window.range.resolution();
+    let (from, to) = (window.from_ms, window.to_ms);
+    let (names, sensor) = with_store(&state.store, move |store| {
+        Ok((
+            store.blocked_names(resolution, from, to, WEBSITE_CANDIDATES)?,
+            store.sensor_rows(resolution, from, to)?,
+        ))
+    })
+    .await?;
+    // Services are put together first and then ordered by what was blocked, not by what was asked.
+    let mut items = named_lookups(names, WEBSITE_CANDIDATES);
+    items.sort_by(|a, b| b.blocked.cmp(&a.blocked).then_with(|| a.name.cmp(&b.name)));
+    items.truncate(TOP_NAMES);
+    let sum = |value: fn(&spiderred_core::history::SensorRow) -> u64| {
+        sensor
+            .iter()
+            .fold(0_u64, |sum, row| sum.saturating_add(value(row)))
+    };
+    Ok(Json(BlockedStats {
+        range: window.range,
+        blocked_lookups: sum(|row| row.blocked),
+        total_lookups: sum(|row| row.lookups),
+        measured_seconds: measured_seconds(&sensor),
+        items,
     }))
 }
 

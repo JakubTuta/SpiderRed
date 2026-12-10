@@ -140,7 +140,7 @@ describe('DeviceDetailPage', () => {
   it('shows the websites the device asked for, and can block one for this device', async () => {
     fake.lookups.names = {
       3: {
-        items: [{ name: 'www.example.com', lookups: 90, about: null, includes: [] }],
+        items: [{ name: 'www.example.com', lookups: 90, blocked: 0, about: null, includes: [] }],
         otherLookups: 0,
       },
     }

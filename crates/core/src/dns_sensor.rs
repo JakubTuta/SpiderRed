@@ -160,6 +160,8 @@ pub struct LookupCount {
     pub name: String,
     /// How many lookups.
     pub count: u32,
+    /// How many of them a rule or a block list answered with "no".
+    pub blocked: u32,
 }
 
 /// What a tally holds when it is emptied.
@@ -167,6 +169,8 @@ pub struct LookupCount {
 pub struct LookupBatch {
     /// Every lookup that was answered or tried, also the ones that are not listed by name.
     pub total: u64,
+    /// How many of `total` a rule or a block list answered with "no".
+    pub blocked: u64,
     /// The pairs of device and name, sorted by device and name.
     pub counts: Vec<LookupCount>,
     /// How long the sensor was listening, in milliseconds. A minute with no lookups still says
@@ -188,8 +192,10 @@ impl LookupBatch {
 #[derive(Debug, Default)]
 pub struct LookupTally {
     total: u64,
+    blocked: u64,
     measured_ms: u64,
-    counts: HashMap<(IpAddr, String), u32>,
+    /// How often, and how often of that blocked.
+    counts: HashMap<(IpAddr, String), (u32, u32)>,
     recent: HashMap<IpAddr, Timestamp>,
 }
 
@@ -201,6 +207,15 @@ impl LookupTally {
 
     /// Counts one lookup of `raw_name` from `client`. The self-test is ignored.
     pub fn record(&mut self, client: IpAddr, raw_name: &str, now: Timestamp) {
+        self.count(client, raw_name, now, false);
+    }
+
+    /// Counts one lookup that a rule or a block list answered with "no".
+    pub fn record_blocked(&mut self, client: IpAddr, raw_name: &str, now: Timestamp) {
+        self.count(client, raw_name, now, true);
+    }
+
+    fn count(&mut self, client: IpAddr, raw_name: &str, now: Timestamp, blocked: bool) {
         if raw_name
             .trim_end_matches('.')
             .eq_ignore_ascii_case(SELF_TEST_NAME)
@@ -209,15 +224,18 @@ impl LookupTally {
         }
         let client = client.to_canonical();
         self.total = self.total.saturating_add(1);
+        self.blocked = self.blocked.saturating_add(u64::from(blocked));
         self.remember(client, now);
         let Some(name) = countable_name(raw_name) else {
             return;
         };
         let key = (client, name);
+        let more = (1, u32::from(blocked));
         if let Some(count) = self.counts.get_mut(&key) {
-            *count = count.saturating_add(1);
+            count.0 = count.0.saturating_add(more.0);
+            count.1 = count.1.saturating_add(more.1);
         } else if self.counts.len() < MAX_PAIRS_PER_MINUTE {
-            self.counts.insert(key, 1);
+            self.counts.insert(key, more);
         }
     }
 
@@ -232,15 +250,17 @@ impl LookupTally {
         let mut counts: Vec<LookupCount> = self
             .counts
             .drain()
-            .map(|((client, name), count)| LookupCount {
+            .map(|((client, name), (count, blocked))| LookupCount {
                 client,
                 name,
                 count,
+                blocked,
             })
             .collect();
         counts.sort_by(|a, b| (a.client, &a.name).cmp(&(b.client, &b.name)));
         LookupBatch {
             total: std::mem::take(&mut self.total),
+            blocked: std::mem::take(&mut self.blocked),
             counts,
             measured_ms: std::mem::take(&mut self.measured_ms),
         }
@@ -686,6 +706,30 @@ mod tests {
     }
 
     #[test]
+    fn counts_how_many_of_the_lookups_were_blocked() {
+        let mut tally = LookupTally::new();
+        let phone = ip("192.168.1.23");
+        tally.record(phone, "ads.example.com", at(1));
+        tally.record_blocked(phone, "ADS.example.com.", at(2));
+        tally.record_blocked(phone, "ads.example.com", at(3));
+        tally.record_blocked(phone, "printer", at(4));
+        tally.record(phone, "Spiderred-Check.invalid.", at(5));
+        let batch = tally.drain();
+        assert_eq!((batch.total, batch.blocked), (4, 3));
+        assert_eq!(
+            batch.counts,
+            vec![LookupCount {
+                client: phone,
+                name: "ads.example.com".to_owned(),
+                count: 3,
+                blocked: 2,
+            }],
+            "a name that cannot be listed is still in the totals"
+        );
+        assert_eq!(tally.drain().blocked, 0, "drained once");
+    }
+
+    #[test]
     fn counts_each_pair_of_device_and_name() {
         let mut tally = LookupTally::new();
         let phone = ip("192.168.1.23");
@@ -702,12 +746,14 @@ mod tests {
                 LookupCount {
                     client: phone,
                     name: "example.com".to_owned(),
-                    count: 2
+                    count: 2,
+                    blocked: 0,
                 },
                 LookupCount {
                     client: tv,
                     name: "example.com".to_owned(),
-                    count: 1
+                    count: 1,
+                    blocked: 0,
                 },
             ]
         );

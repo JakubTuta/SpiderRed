@@ -125,10 +125,39 @@ impl Upstream {
     }
 }
 
-/// The answer a name server gives: one address, 93.184.216.34.
+/// A name that the fake name server answers with an alias (CNAME) to [`CLOAKED_TARGET`].
+pub const CLOAKED: &str = "metrics.shop.example";
+/// Where [`CLOAKED`] leads: a name that a person may well block.
+pub const CLOAKED_TARGET: &str = "t.adnet.example";
+
+/// A name as it is written in a message, without compression.
+fn wire_name(name: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    for label in name.split('.') {
+        out.push(u8::try_from(label.len()).unwrap());
+        out.extend_from_slice(label.as_bytes());
+    }
+    out.push(0);
+    out
+}
+
+/// The answer a name server gives: one address, 93.184.216.34. For [`CLOAKED`] the address
+/// comes after an alias.
 fn answer_for(query: &[u8]) -> Vec<u8> {
     let question = first_question(query).unwrap();
+    let asked = parse_message(query).unwrap().questions[0].name.text();
     let mut reply = query[..2].to_vec();
+    if asked == CLOAKED {
+        reply.extend_from_slice(&[0x81, 0x80, 0, 1, 0, 2, 0, 0, 0, 0]);
+        reply.extend_from_slice(question);
+        let target = wire_name(CLOAKED_TARGET);
+        reply.extend_from_slice(&[0xC0, 0x0C, 0, 5, 0, 1, 0, 0, 0, 60]);
+        reply.extend_from_slice(&u16::try_from(target.len()).unwrap().to_be_bytes());
+        reply.extend_from_slice(&target);
+        reply.extend_from_slice(&target);
+        reply.extend_from_slice(&[0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 93, 184, 216, 34]);
+        return reply;
+    }
     reply.extend_from_slice(&[0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]);
     reply.extend_from_slice(question);
     reply.extend_from_slice(&[0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 93, 184, 216, 34]);

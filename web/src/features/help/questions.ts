@@ -28,10 +28,11 @@ export const HOW_TOS: readonly HowTo[] = [
     id: 'block-ads',
     title: 'How do I block ads for the whole home?',
     steps: [
-      'Open Protection.',
-      'Under "Home name server" press Set up… and follow the steps. It needs a Windows administrator, and a change in your router or on each device.',
-      'Under "Block lists" switch on "Ads and trackers".',
-      'Keep this PC on. A device that does not ask this PC for names is not covered. The page shows which devices asked.',
+      'Open Protection and switch on "Block ads for the whole home". It needs a Windows administrator.',
+      'Under "Home name server" press Set up… and follow the steps, so your devices ask this PC for names. It needs a change in your router or on each device.',
+      'The card shows how many lookups were blocked and how many online devices ask this PC. A device that does not ask this PC is not covered.',
+      'If a website stops working, type it under "Why is a website blocked?". SpiderRed says what blocks it, and you can always allow it.',
+      'Keep this PC on while devices use it.',
     ],
   },
   {

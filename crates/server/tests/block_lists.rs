@@ -523,7 +523,7 @@ async fn refuses_a_field_it_does_not_know() {
 }
 
 #[tokio::test]
-async fn writes_a_change_that_cannot_be_undone_for_each_switch() {
+async fn writes_a_change_for_each_switch_and_offers_to_undo_the_newest() {
     let h = harness().await;
     patch_list(&h, STEVENBLACK, &json!({ "enabled": true })).await;
     patch_list(&h, STEVENBLACK, &json!({ "watchOnly": true })).await;
@@ -540,7 +540,8 @@ async fn writes_a_change_that_cannot_be_undone_for_each_switch() {
             .unwrap()
             .starts_with("Switched on the list")
     );
-    assert!(items.iter().all(|change| change["canUndo"] == false));
+    assert_eq!(items[0]["canUndo"], true);
+    assert_eq!(items[1]["canUndo"], false, "only the newest one is offered");
 }
 
 #[tokio::test]

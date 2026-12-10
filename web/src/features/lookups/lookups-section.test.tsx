@@ -30,8 +30,8 @@ function withDevices(): void {
   fake.lookups.names = {
     5: {
       items: [
-        { name: 'www.example.com', lookups: 90, about: null, includes: [] },
-        { name: 'cdn.example.net', lookups: 20, about: null, includes: [] },
+        { name: 'www.example.com', lookups: 90, blocked: 0, about: null, includes: [] },
+        { name: 'cdn.example.net', lookups: 20, blocked: 12, about: null, includes: [] },
       ],
       otherLookups: 10,
     },
@@ -80,6 +80,7 @@ describe('LookupsSection', () => {
     expect(await within(card).findByText('www.example.com')).toBeInTheDocument()
     expect(within(card).getByText('90 lookups')).toBeInTheDocument()
     expect(within(card).getByText('cdn.example.net')).toBeInTheDocument()
+    expect(within(card).getByText('20 lookups, 12 blocked')).toBeInTheDocument()
     expect(
       within(card).getByText(/10 more lookups for names that are asked for less/),
     ).toBeVisible()

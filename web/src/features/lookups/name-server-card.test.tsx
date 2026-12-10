@@ -32,8 +32,8 @@ function withDevices(): void {
   fake.lookups.names = {
     5: {
       items: [
-        { name: 'www.example.com', lookups: 90, about: null, includes: [] },
-        { name: 'cdn.example.net', lookups: 20, about: null, includes: [] },
+        { name: 'www.example.com', lookups: 90, blocked: 0, about: null, includes: [] },
+        { name: 'cdn.example.net', lookups: 20, blocked: 0, about: null, includes: [] },
       ],
       otherLookups: 10,
     },

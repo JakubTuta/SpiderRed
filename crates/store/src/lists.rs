@@ -9,6 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use jiff::Timestamp;
 use rusqlite::{Connection, Row, params};
 use spiderred_core::blocklists::{SOURCES, source};
+use spiderred_core::control::changes::UndoAction;
 
 use crate::control::add_change;
 use crate::error::StoreError;
@@ -258,7 +259,12 @@ impl Store {
             "UPDATE block_lists SET enabled = ?2, watch_only = ?3 WHERE id = ?1",
             params![id, after.enabled, after.watch_only],
         )?;
-        add_change(&transaction, now, &text(&before, &after), None)?;
+        let undo = UndoAction::RestoreList {
+            id: id.to_owned(),
+            enabled: before.enabled,
+            watch_only: before.watch_only,
+        };
+        add_change(&transaction, now, &text(&before, &after), Some(&undo))?;
         transaction.commit()?;
         Ok(Some((before, after)))
     }
@@ -333,6 +339,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::control::UndoOutcome;
 
     fn ts(ms: i64) -> Timestamp {
         Timestamp::from_millisecond(ms).unwrap()
@@ -390,7 +397,33 @@ mod tests {
         let changes = store.list_changes().unwrap();
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].text, format!("List {id} on"));
-        assert!(!changes[0].can_undo);
+        assert!(
+            changes[0].can_undo,
+            "the newest change to a list can be undone"
+        );
+    }
+
+    #[test]
+    fn undoes_a_list_that_was_switched_on_by_putting_the_old_choices_back() {
+        let store = Store::open_in_memory().unwrap();
+        let id = SOURCES[0].id;
+        store
+            .update_block_list(id, Some(true), Some(true), ts(5), |_, _| "on".to_owned())
+            .unwrap();
+        store
+            .update_block_list(id, None, Some(false), ts(6), |_, _| "acts".to_owned())
+            .unwrap();
+        let newest = store.newest_undoable_change().unwrap().unwrap();
+        assert!(matches!(
+            store.undo_change(newest, ts(7), &[]).unwrap(),
+            UndoOutcome::Undone { .. }
+        ));
+        let row = store.block_list(id).unwrap().unwrap();
+        assert!(row.enabled && row.watch_only, "back to watching");
+        let older = store.newest_undoable_change().unwrap().unwrap();
+        store.undo_change(older, ts(8), &[]).unwrap();
+        let row = store.block_list(id).unwrap().unwrap();
+        assert!(!row.enabled && !row.watch_only, "back to off");
     }
 
     #[test]

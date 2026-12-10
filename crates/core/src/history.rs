@@ -186,6 +186,8 @@ pub struct LookupRow {
     pub name: String,
     /// How many times.
     pub lookups: u64,
+    /// How many of them a rule or a block list answered with "no".
+    pub blocked: u64,
 }
 
 /// One row of `sensor_history`: how long the DNS sensor listened in one bucket, and how many
@@ -200,6 +202,8 @@ pub struct SensorRow {
     pub measured_ms: u64,
     /// How many lookups it saw.
     pub lookups: u64,
+    /// How many of them a rule or a block list answered with "no".
+    pub blocked: u64,
 }
 
 /// Everything one flush writes. The rows are to be added to what the database holds.
@@ -256,6 +260,8 @@ pub struct DeviceLookup<'a> {
     pub name: &'a str,
     /// How many times.
     pub count: u32,
+    /// How many of them a rule or a block list answered with "no".
+    pub blocked: u32,
 }
 
 #[derive(Default)]
@@ -264,9 +270,11 @@ struct Minute {
     programs: HashMap<String, (u64, u64)>,
     websites: HashMap<String, (u64, u64)>,
     online_ms: HashMap<DeviceId, u64>,
-    lookups: HashMap<(DeviceId, String), u64>,
+    /// How often a device asked for a name, and how often of that it was blocked.
+    lookups: HashMap<(DeviceId, String), (u64, u64)>,
     sensor_ms: u64,
     sensor_lookups: u64,
+    sensor_blocked: u64,
 }
 
 /// What was measured since the last flush, kept per minute. Memory only.
@@ -357,13 +365,15 @@ impl HistoryBuffer {
         self.trim();
     }
 
-    /// The DNS sensor listened for `listened` up to `at` and saw `total` lookups, `named` of
-    /// them by device and name. Nothing is added when it did neither.
+    /// The DNS sensor listened for `listened` up to `at` and saw `total` lookups, `blocked` of
+    /// them answered with "no", and `named` of them by device and name. Nothing is added when it
+    /// did neither.
     pub fn add_lookups(
         &mut self,
         at: Timestamp,
         listened: Duration,
         total: u64,
+        blocked: u64,
         named: &[DeviceLookup<'_>],
     ) {
         let ms = millis(listened);
@@ -373,12 +383,15 @@ impl HistoryBuffer {
         let minute = self.minute(at);
         minute.sensor_ms = minute.sensor_ms.saturating_add(ms);
         minute.sensor_lookups = minute.sensor_lookups.saturating_add(total);
+        minute.sensor_blocked = minute.sensor_blocked.saturating_add(blocked);
         for lookup in named {
             let key = (lookup.device, lookup.name.to_owned());
+            let more = (u64::from(lookup.count), u64::from(lookup.blocked));
             if let Some(count) = minute.lookups.get_mut(&key) {
-                *count = count.saturating_add(u64::from(lookup.count));
+                count.0 = count.0.saturating_add(more.0);
+                count.1 = count.1.saturating_add(more.1);
             } else if minute.lookups.len() < MAX_LOOKUP_PAIRS_PER_MINUTE {
-                minute.lookups.insert(key, u64::from(lookup.count));
+                minute.lookups.insert(key, more);
             }
         }
         self.trim();
@@ -438,8 +451,8 @@ struct Sums {
     usage: HashMap<(usize, i64, Scope), Totals>,
     names: HashMap<(usize, i64, NameKind, String), (u64, u64)>,
     presence: HashMap<(usize, i64, DeviceId), u64>,
-    lookups: HashMap<(usize, i64, DeviceId, String), u64>,
-    sensor: HashMap<(usize, i64), (u64, u64)>,
+    lookups: HashMap<(usize, i64, DeviceId, String), (u64, u64)>,
+    sensor: HashMap<(usize, i64), (u64, u64, u64)>,
 }
 
 impl Sums {
@@ -475,15 +488,17 @@ impl Sums {
             let entry = self.sensor.entry((rank, bucket)).or_default();
             entry.0 = entry.0.saturating_add(minute.sensor_ms);
             entry.1 = entry.1.saturating_add(minute.sensor_lookups);
+            entry.2 = entry.2.saturating_add(minute.sensor_blocked);
         }
         // Names per device are kept by the hour and the day only.
         if RESOLUTIONS.get(rank) != Some(&HistoryResolution::Minute) {
-            for ((device, name), count) in &minute.lookups {
+            for ((device, name), (count, blocked)) in &minute.lookups {
                 let entry = self
                     .lookups
                     .entry((rank, bucket, *device, name.clone()))
                     .or_default();
-                *entry = entry.saturating_add(*count);
+                entry.0 = entry.0.saturating_add(*count);
+                entry.1 = entry.1.saturating_add(*blocked);
             }
         }
     }
@@ -534,23 +549,29 @@ impl Sums {
             lookups: self
                 .lookups
                 .into_iter()
-                .map(|((rank, bucket_ms, device_id, name), count)| LookupRow {
-                    resolution: resolution(rank),
-                    bucket_ms,
-                    device_id,
-                    name,
-                    lookups: count,
-                })
+                .map(
+                    |((rank, bucket_ms, device_id, name), (lookups, blocked))| LookupRow {
+                        resolution: resolution(rank),
+                        bucket_ms,
+                        device_id,
+                        name,
+                        lookups,
+                        blocked,
+                    },
+                )
                 .collect(),
             sensor: self
                 .sensor
                 .into_iter()
-                .map(|((rank, bucket_ms), (measured_ms, lookups))| SensorRow {
-                    resolution: resolution(rank),
-                    bucket_ms,
-                    measured_ms,
-                    lookups,
-                })
+                .map(
+                    |((rank, bucket_ms), (measured_ms, lookups, blocked))| SensorRow {
+                        resolution: resolution(rank),
+                        bucket_ms,
+                        measured_ms,
+                        lookups,
+                        blocked,
+                    },
+                )
                 .collect(),
             program_files: Vec::new(),
         };
@@ -1042,17 +1063,20 @@ mod tests {
             device,
             name,
             count,
+            blocked: 0,
         };
         buffer.add_lookups(
             at("2026-12-02T10:05:30Z"),
             Duration::from_mins(1),
             5,
+            0,
             &[named(phone, "example.com", 3), named(tv, "example.com", 1)],
         );
         buffer.add_lookups(
             at("2026-12-02T10:06:30Z"),
             Duration::from_mins(1),
             2,
+            0,
             &[named(phone, "example.com", 2)],
         );
         let batch = buffer.drain(&utc());
@@ -1098,9 +1122,64 @@ mod tests {
     }
 
     #[test]
+    fn adds_up_what_was_blocked_per_device_and_name_and_in_all() {
+        let mut buffer = HistoryBuffer::new();
+        let phone = DeviceId(2);
+        let named = |name, count, blocked| DeviceLookup {
+            device: phone,
+            name,
+            count,
+            blocked,
+        };
+        buffer.add_lookups(
+            at("2026-12-02T10:05:30Z"),
+            Duration::from_mins(1),
+            10,
+            4,
+            &[
+                named("ads.example.com", 4, 3),
+                named("news.example.com", 5, 0),
+            ],
+        );
+        buffer.add_lookups(
+            at("2026-12-02T10:06:30Z"),
+            Duration::from_mins(1),
+            3,
+            2,
+            &[named("ads.example.com", 2, 2)],
+        );
+        let batch = buffer.drain(&utc());
+        let day = |name: &str| {
+            batch
+                .lookups
+                .iter()
+                .find(|row| row.resolution == HistoryResolution::Day && row.name == name)
+                .map(|row| (row.lookups, row.blocked))
+        };
+        assert_eq!(day("ads.example.com"), Some((6, 5)));
+        assert_eq!(day("news.example.com"), Some((5, 0)));
+        let all = batch
+            .sensor
+            .iter()
+            .find(|row| row.resolution == HistoryResolution::Day)
+            .unwrap();
+        assert_eq!(
+            (all.lookups, all.blocked),
+            (13, 6),
+            "also what no name tells"
+        );
+    }
+
+    #[test]
     fn records_listening_time_when_nobody_asked() {
         let mut buffer = HistoryBuffer::new();
-        buffer.add_lookups(at("2026-12-02T10:05:30Z"), Duration::from_mins(1), 0, &[]);
+        buffer.add_lookups(
+            at("2026-12-02T10:05:30Z"),
+            Duration::from_mins(1),
+            0,
+            0,
+            &[],
+        );
         let batch = buffer.drain(&utc());
         assert!(batch.lookups.is_empty());
         assert_eq!(batch.sensor.len(), 3, "a row per resolution");
@@ -1115,7 +1194,7 @@ mod tests {
     #[test]
     fn adds_nothing_when_the_sensor_neither_listened_nor_saw_a_lookup() {
         let mut buffer = HistoryBuffer::new();
-        buffer.add_lookups(at("2026-12-02T10:05:30Z"), Duration::ZERO, 0, &[]);
+        buffer.add_lookups(at("2026-12-02T10:05:30Z"), Duration::ZERO, 0, 0, &[]);
         assert!(buffer.is_empty());
         assert!(buffer.drain(&utc()).is_empty());
     }
@@ -1132,9 +1211,16 @@ mod tests {
                 device: DeviceId(2),
                 name,
                 count: 1,
+                blocked: 0,
             })
             .collect();
-        buffer.add_lookups(at("2026-12-02T10:05:30Z"), Duration::ZERO, 1_000, &lookups);
+        buffer.add_lookups(
+            at("2026-12-02T10:05:30Z"),
+            Duration::ZERO,
+            1_000,
+            0,
+            &lookups,
+        );
         let batch = buffer.drain(&utc());
         let hour_names = batch
             .lookups

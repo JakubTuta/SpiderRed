@@ -1,4 +1,5 @@
 import type { BlockingStatus } from './generated/BlockingStatus'
+import type { BlockedStats } from './generated/BlockedStats'
 import type { BlockList } from './generated/BlockList'
 import type { BlockListList } from './generated/BlockListList'
 import type { ChangeList } from './generated/ChangeList'
@@ -19,6 +20,7 @@ import type { Quality } from './generated/Quality'
 import type { QualityHistory } from './generated/QualityHistory'
 import type { SpeedTestList } from './generated/SpeedTestList'
 import type { MergeDeviceRequest } from './generated/MergeDeviceRequest'
+import type { NameCheck } from './generated/NameCheck'
 import type { NamedLookupList } from './generated/NamedLookupList'
 import type { NamedUsageList } from './generated/NamedUsageList'
 import type { NetworkSummary } from './generated/NetworkSummary'
@@ -217,6 +219,19 @@ export function getLookupDevices(range: HistoryRange): Promise<DeviceLookupList>
 /** The names one device asked for most often. The range must not be `hour`. */
 export function getDeviceLookups(deviceId: number, range: HistoryRange): Promise<NamedLookupList> {
   return request(`/api/v1/history/lookups?range=${range}&device=${deviceId}`)
+}
+
+/** How many lookups were blocked, and which names were blocked most (ADR-045). Not for `hour`. */
+export function getBlockedStats(range: HistoryRange): Promise<BlockedStats> {
+  return request(`/api/v1/history/blocked?range=${range}`)
+}
+
+/**
+ * What the rules and block lists do with a website name right now, and which one decides
+ * (ADR-045). The name may be a pasted address.
+ */
+export function checkName(name: string): Promise<NameCheck> {
+  return request(`/api/v1/rules/check?name=${encodeURIComponent(name)}`)
 }
 
 /** Deletes all history. Devices and settings stay. */

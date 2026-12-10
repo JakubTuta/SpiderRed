@@ -412,16 +412,19 @@ async fn previews_how_often_a_device_asked_last_week() {
         at,
         Duration::from_secs(60),
         7,
+        0,
         &[
             DeviceLookup {
                 device: DeviceId(phone),
                 name: "ads.example.com",
                 count: 3,
+                blocked: 0,
             },
             DeviceLookup {
                 device: DeviceId(phone),
                 name: "example.org",
                 count: 4,
+                blocked: 0,
             },
         ],
     );

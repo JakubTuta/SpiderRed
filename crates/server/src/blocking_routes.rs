@@ -7,12 +7,13 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use jiff::Timestamp;
 use spiderred_core::api::{
-    BlockingState, BlockingStatus, ChangeList, CreateRuleRequest, DnsSensorState, PauseChoice,
-    PauseReason, Rule, RuleAction, RuleList, RuleMode, RulePreview, RulePreviewQuery, RuleSubject,
-    UpdateBlockingRequest, UpdateRuleRequest,
+    BlockingState, BlockingStatus, ChangeList, CreateRuleRequest, DnsSensorState, NameCheck,
+    NameCheckQuery, NameOutcome, PauseChoice, PauseReason, Rule, RuleAction, RuleList, RuleMode,
+    RulePreview, RulePreviewQuery, RuleSubject, UpdateBlockingRequest, UpdateRuleRequest,
 };
 use spiderred_core::control::rules::{self, RuleError};
 use spiderred_core::control::{changes, timing};
+use spiderred_core::filter::Hit;
 use spiderred_core::live::Resource;
 use spiderred_core::model::DeviceId;
 use spiderred_store::{CreateOutcome, PauseState, UndoOutcome};
@@ -30,6 +31,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/blocking", get(status).patch(update))
         .route("/api/v1/rules", get(list_rules).post(create_rule))
         .route("/api/v1/rules/preview", get(preview))
+        .route("/api/v1/rules/check", get(check))
         .route("/api/v1/rules/{id}", patch(update_rule).delete(delete_rule))
         .route("/api/v1/changes", get(list_changes))
         .route("/api/v1/changes/{id}/undo", post(undo_change))
@@ -337,6 +339,54 @@ async fn delete_rule(
     }
     announce(&state);
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// What the rules and block lists do with a name right now, and which one decides (ADR-045).
+async fn check(
+    State(state): State<AppState>,
+    query: Result<Query<NameCheckQuery>, QueryRejection>,
+) -> Result<Json<NameCheck>, ApiError> {
+    let Query(query) =
+        query.map_err(|_| ApiError::bad_request("Say which website to check with \"name\"."))?;
+    let name = rules::name_to_check(&query.name)
+        .ok_or_else(|| RuleError::InvalidName(query.name.clone()))?;
+    if let Some(id) = query.device_id
+        && !state
+            .live
+            .borrow()
+            .devices
+            .iter()
+            .any(|device| device.id == id)
+    {
+        return Err(ApiError::not_found("There is no device with that id."));
+    }
+    let decision = state
+        .blocking
+        .filter
+        .current()
+        .decide(query.device_id.map(DeviceId), &name);
+    let (outcome, hit) = if let Some(rule) = decision.allowed_by {
+        (NameOutcome::Allowed, Some(Hit::Rule(rule)))
+    } else if let Some(hit) = decision.verdict.block {
+        (NameOutcome::Blocked, Some(hit))
+    } else if let Some(hit) = decision.verdict.would_block.into_iter().next() {
+        (NameOutcome::Watched, Some(hit))
+    } else if let Some(hit) = decision.spared {
+        (NameOutcome::Spared, Some(hit))
+    } else {
+        (NameOutcome::Open, None)
+    };
+    let (rule_id, list_id) = match hit {
+        Some(Hit::Rule(rule)) => (Some(rule.0), None),
+        Some(Hit::List(list)) => (None, Some(list.to_string())),
+        None => (None, None),
+    };
+    Ok(Json(NameCheck {
+        name,
+        outcome,
+        rule_id,
+        list_id,
+    }))
 }
 
 /// What a rule would have touched in the last week. The program or the names are checked like

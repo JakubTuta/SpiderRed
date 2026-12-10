@@ -204,6 +204,7 @@ export function DeviceNames({
                       <span className="flex shrink-0 items-center gap-2">
                         <span className="text-sm tabular-nums">
                           {plural(item.lookups, 'lookup')}
+                          {item.blocked > 0 ? `, ${item.blocked} blocked` : ''}
                         </span>
                         <BlockWebsitesDialog
                           names={[item.name]}

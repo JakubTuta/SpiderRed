@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw'
 
+import type { BlockedStats } from '@/api/generated/BlockedStats'
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { BlockList } from '@/api/generated/BlockList'
 import type { BlockListRefresh } from '@/api/generated/BlockListRefresh'
@@ -22,6 +23,7 @@ import type { Quality } from '@/api/generated/Quality'
 import type { QualityHistory } from '@/api/generated/QualityHistory'
 import type { SpeedTestList } from '@/api/generated/SpeedTestList'
 import type { MergeDeviceRequest } from '@/api/generated/MergeDeviceRequest'
+import type { NameCheck } from '@/api/generated/NameCheck'
 import type { NamedLookupList } from '@/api/generated/NamedLookupList'
 import type { NamedUsageList } from '@/api/generated/NamedUsageList'
 import type { NetworkSummary } from '@/api/generated/NetworkSummary'
@@ -407,6 +409,10 @@ function noQualityHistory(): QualityHistory {
   return { range: 'day', resolution: 'hour', items: [] }
 }
 
+function noBlockedStats(): Omit<BlockedStats, 'range'> {
+  return { blockedLookups: 0, totalLookups: 0, measuredSeconds: 0, items: [] }
+}
+
 function noSpeedTests(): SpeedTestList {
   return { items: [] }
 }
@@ -456,6 +462,12 @@ export const fake = {
   qualityHistory: noQualityHistory(),
   /** The speed tests that were run. Empty: none yet. */
   speedTests: noSpeedTests(),
+  /** What the ad blocker blocked. Nothing: no lookups were counted. */
+  blocked: noBlockedStats(),
+  /** What `GET /api/v1/rules/check` says, by name. A name that is not here is open. */
+  nameChecks: {} as Record<string, Omit<NameCheck, 'name'>>,
+  /** Every name that was checked, oldest first. */
+  checkedNames: [] as string[],
 }
 
 /** The fake server-sent event stream: lets a test push events and see what the app sent. */
@@ -506,6 +518,9 @@ export function resetFake(): void {
   fake.quality = noQuality()
   fake.qualityHistory = noQualityHistory()
   fake.speedTests = noSpeedTests()
+  fake.blocked = noBlockedStats()
+  fake.nameChecks = {}
+  fake.checkedNames = []
   endEventStreams()
   eventStream.authorizations = []
 }
@@ -666,6 +681,44 @@ export const handlers = [
       deviceId,
       ...names,
     } satisfies NamedLookupList)
+  }),
+  http.get(api('/api/v1/history/blocked'), ({ request }) => {
+    const range = new URL(request.url).searchParams.get('range') ?? 'day'
+    fake.lookups.requestedRanges.push(range)
+    return HttpResponse.json({
+      range: range as HistoryRange,
+      ...fake.blocked,
+    } satisfies BlockedStats)
+  }),
+  http.get(api('/api/v1/rules/check'), ({ request }) => {
+    const raw = new URL(request.url).searchParams.get('name') ?? ''
+    // The server cleans a pasted address up; the fake only does what the tests need.
+    const name = raw
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/[/?#].*$/, '')
+    fake.checkedNames.push(name)
+    if (!name.includes('.')) {
+      return problem(422, 'That is not a website name.', 'urn:spiderred:problem:invalid-rule')
+    }
+    const allowing = fake.rules.rules.find(
+      (rule) =>
+        rule.action === 'allow' &&
+        rule.enabled &&
+        rule.subject.kind === 'websites' &&
+        rule.subject.names.some((other) => name === other || name.endsWith(`.${other}`)),
+    )
+    if (allowing) {
+      return HttpResponse.json({
+        name,
+        outcome: 'allowed',
+        ruleId: allowing.id,
+        listId: null,
+      } satisfies NameCheck)
+    }
+    const found = fake.nameChecks[name] ?? { outcome: 'open', ruleId: null, listId: null }
+    return HttpResponse.json({ name, ...found } satisfies NameCheck)
   }),
   http.delete(api('/api/v1/history'), () => {
     const deletions = fake.history.deletions + 1

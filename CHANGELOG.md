@@ -10,6 +10,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 - Home, Devices and Usage pages in a menu on the left; screens refresh by themselves.
 - Background helper (Windows service) that starts with Windows and keeps watching when the window is closed.
 - **Search my network**: asks every address at home whether a device is there. On for a new install. **Search now** looks again at once, once a minute at most.
+- **Block ads for the whole home**: one switch on Protection that turns on the home name server and a list of ads and trackers. It shows how many lookups it blocked and which websites most. **Why is a website blocked?** names the rule or list, and **Always allow** frees it. Blocked websites are marked in what a device looked up. A name that only leads to a blocked name is blocked too. While it is on, Firefox and iCloud Private Relay are told to keep their private lookups off on this network. Switching a list on or off can be undone.
 - **Details** page for one device: its names and where each came from, addresses, what it offers on the network, when it was online and which websites it asked for.
 - Device names, makers ("Made by Samsung") and kinds ("Looks like a phone"), read from the devices themselves. A name you choose wins.
 - Windows notification when a new device joins (**Tell me about new devices**).

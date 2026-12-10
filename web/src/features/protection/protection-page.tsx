@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
+import { AdBlockerCard } from '@/features/ad-blocker/ad-blocker-card'
 import { doesNotAskThisPc } from '@/features/blocking/block-device-dialog'
 import { BlockListsCard } from '@/features/blocking/block-lists-card'
 import { BlockWebsitesDialog } from '@/features/blocking/block-websites-dialog'
@@ -66,6 +67,7 @@ export function ProtectionPage() {
         {(current) => (
           <>
             <StatusCard status={current} rules={rules.data ?? []} lists={lists.data ?? []} />
+            <AdBlockerCard status={current} />
             <NameServerCard />
             <Query result={rules}>
               {(all) => (

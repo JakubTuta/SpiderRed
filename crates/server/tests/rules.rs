@@ -645,16 +645,19 @@ async fn previews_how_often_websites_were_asked_for() {
         day("2026-12-02T10:05:10Z"),
         Duration::from_secs(60),
         7,
+        0,
         &[
             DeviceLookup {
                 device,
                 name: "ads.example.com",
                 count: 3,
+                blocked: 0,
             },
             DeviceLookup {
                 device,
                 name: "example.org",
                 count: 4,
+                blocked: 0,
             },
         ],
     );

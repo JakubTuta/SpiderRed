@@ -14,6 +14,10 @@ name: string,
  */
 lookups: number, 
 /**
+ * How many of them a rule or a block list answered with "no" (ADR-045).
+ */
+blocked: number, 
+/**
  * Plain words for the name. For a group this is the service the names belong to.
  */
 about: About | null, 

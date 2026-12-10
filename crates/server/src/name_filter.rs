@@ -25,6 +25,30 @@ impl FilterLink {
         filter.judge(client, name)
     }
 
+    /// What to do with an answer for `name` whose aliases lead to `targets` (see
+    /// [`DnsFilter::judge_aliases`]).
+    pub(crate) fn judge_aliases(&self, client: IpAddr, name: &str, targets: &[String]) -> Verdict {
+        let filter = Arc::clone(&self.filter.borrow());
+        filter.judge_aliases(client, name, targets)
+    }
+
+    /// Whether `name` is a canary that the filter answers for `client` (see
+    /// [`DnsFilter::answers_canary`]).
+    pub(crate) fn answers_canary(&self, client: IpAddr, name: &str) -> bool {
+        let filter = Arc::clone(&self.filter.borrow());
+        filter.answers_canary(client, name)
+    }
+
+    /// Whether the filter has nothing to ask, so that no lookup is judged.
+    pub(crate) fn is_idle(&self) -> bool {
+        self.filter.borrow().is_empty()
+    }
+
+    /// The filter as it is now, for a question about it (what does it do with this name?).
+    pub(crate) fn current(&self) -> Arc<DnsFilter> {
+        Arc::clone(&self.filter.borrow())
+    }
+
     /// Counts what a verdict did, for the rule or list it names.
     pub(crate) fn count(&self, verdict: &Verdict) {
         if verdict.block.is_none() && verdict.would_block.is_empty() {

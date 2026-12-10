@@ -1094,6 +1094,8 @@ pub struct NamedLookup {
     pub name: String,
     /// How many lookups.
     pub lookups: u64,
+    /// How many of them a rule or a block list answered with "no" (ADR-045).
+    pub blocked: u64,
     /// Plain words for the name. For a group this is the service the names belong to.
     pub about: Option<About>,
     /// The names counted in a group, most asked first. Empty when `name` is not a group.
@@ -1113,6 +1115,26 @@ pub struct NamedLookupList {
     pub items: Vec<NamedLookup>,
     /// Lookups of everything that is not listed.
     pub other_lookups: u64,
+}
+
+/// Answer of `GET /api/v1/history/blocked`: how many lookups were answered with "no" over a
+/// range, and for which names (ADR-045). Names only: no device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BlockedStats {
+    /// The range that was asked for.
+    pub range: HistoryRange,
+    /// How many lookups a rule or a block list answered with "no".
+    pub blocked_lookups: u64,
+    /// How many lookups the name server saw, all together.
+    pub total_lookups: u64,
+    /// How many seconds of the range the name server was on. Less than the range means the
+    /// rest was not measured.
+    pub measured_seconds: u64,
+    /// The names that were blocked most, most first. `lookups` is how often the name was asked
+    /// for and `blocked` how often of that it was blocked.
+    pub items: Vec<NamedLookup>,
 }
 
 /// What kind of program or website something is. A guess from the directory, see
@@ -1664,6 +1686,17 @@ pub struct RulePreviewQuery {
     pub device_id: Option<i64>,
 }
 
+/// Query of `GET /api/v1/rules/check`: the name to check, and for which device.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NameCheckQuery {
+    /// A website name, or the address of a page that has one.
+    pub name: String,
+    /// The device that would ask. Without it the check is for a device that has no rule of its
+    /// own: only rules for the whole home and the block lists count.
+    pub device_id: Option<i64>,
+}
+
 /// Answer of `GET /api/v1/rules/preview`: what a rule would have touched in the last 7 days,
 /// from the history SpiderRed already has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1677,6 +1710,40 @@ pub struct RulePreview {
     pub lookups_last_week: Option<u64>,
     /// On how many of those days it moved data, or was asked for.
     pub days_seen: u32,
+}
+
+/// What happens to a lookup of a name right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum NameOutcome {
+    /// A rule or a block list answers it with "no".
+    Blocked,
+    /// A rule or a list that only watches would block it. Nothing is stopped.
+    Watched,
+    /// A rule says this name is always allowed.
+    Allowed,
+    /// A rule or a list has the name, but SpiderRed never blocks it, because Windows or
+    /// SpiderRed needs it.
+    Spared,
+    /// Nothing blocks it.
+    Open,
+}
+
+/// Answer of `GET /api/v1/rules/check`: what the rules and block lists do with a name, and which
+/// one decides (ADR-045).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NameCheck {
+    /// The name that was checked, cleaned up: lower case, without `https://` or a path.
+    pub name: String,
+    /// What happens to a lookup of it.
+    pub outcome: NameOutcome,
+    /// The rule that decides, if a rule does.
+    pub rule_id: Option<i64>,
+    /// The block list that decides, if a list does.
+    pub list_id: Option<String>,
 }
 
 /// What blocking is doing.

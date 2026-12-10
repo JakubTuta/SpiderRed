@@ -253,7 +253,12 @@ impl App {
     /// Counts a lookup as if the device at `client` had sent it to the DNS sensor. For tests: the
     /// real server counts what arrives on its ports, and a test only reaches them from this PC.
     pub fn count_lookup_now(&self, client: std::net::IpAddr, name: &str) {
-        self.dns.count_lookup(client, name);
+        self.dns.count_lookup(client, name, false);
+    }
+
+    /// Like [`App::count_lookup_now`], for a lookup that a rule or a block list answered with "no".
+    pub fn count_blocked_lookup_now(&self, client: std::net::IpAddr, name: &str) {
+        self.dns.count_lookup(client, name, true);
     }
 
     /// Looks at the rules and the pause once, and makes what is blocked match them. For tests:
@@ -363,7 +368,7 @@ async fn name_server_and_blocker(
         context.settings.subscribe(),
         context.events.clone(),
         context.alerts.clone(),
-        filter_link,
+        filter_link.clone(),
         Arc::clone(context.feed),
         context.config,
     );
@@ -379,6 +384,7 @@ async fn name_server_and_blocker(
         Links {
             live: live.clone(),
             filter: filter_publisher,
+            view: filter_link,
         },
         context.config,
     )

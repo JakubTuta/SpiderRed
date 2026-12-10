@@ -28,7 +28,7 @@ use tokio_util::sync::CancellationToken;
 use crate::alert_log::AlertLog;
 use crate::clock::Clock;
 use crate::config::ServerConfig;
-use crate::name_filter::FilterPublisher;
+use crate::name_filter::{FilterLink, FilterPublisher};
 use crate::task::blocking;
 use crate::zone::Zone;
 
@@ -55,6 +55,8 @@ pub(crate) struct BlockingHandle {
     pub health: watch::Receiver<Health>,
     /// Wakes the Blocker, after a rule or the pause changed.
     pub wake: Arc<Notify>,
+    /// The name filter as it acts now, to answer what it does with a name (ADR-045).
+    pub filter: FilterLink,
 }
 
 /// A block list that was read from its file and is ready to be asked (ADR-033).
@@ -79,6 +81,8 @@ pub(crate) struct Links {
     pub live: watch::Receiver<Arc<LiveState>>,
     /// Where the name filter is put.
     pub filter: FilterPublisher,
+    /// A way to read the name filter that is in place.
+    pub view: FilterLink,
 }
 
 /// Looks at the rules and the pause, and keeps what is blocked in step with them.
@@ -162,6 +166,7 @@ impl Blocker {
             BlockingHandle {
                 health: health_rx,
                 wake,
+                filter: links.view,
             },
         )
     }

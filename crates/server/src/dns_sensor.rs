@@ -21,8 +21,8 @@ use spiderred_core::dns_sensor::{
     checks, listen_address, may_ask, upstreams,
 };
 use spiderred_core::lan::dns::{
-    QueryType, blocked_answer, build_query, first_question, parse_header, parse_message,
-    servfail_for, set_id,
+    QueryType, blocked_answer, build_query, cname_targets, first_question, nxdomain_for,
+    parse_header, parse_message, servfail_for, set_id,
 };
 use spiderred_core::live::Resource;
 use spiderred_core::net_source::{DnsHost, DnsListener, HostFacts, NetReader, RawNetwork};
@@ -104,10 +104,13 @@ impl Shared {
         if counted {
             self.feed.device_lookup(client, name, blocked);
         }
-        self.tally
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .record(client, name, self.clock.now());
+        let mut tally = self.tally.lock().unwrap_or_else(PoisonError::into_inner);
+        if blocked {
+            tally.record_blocked(client, name, self.clock.now());
+        } else {
+            tally.record(client, name, self.clock.now());
+        }
+        drop(tally);
         if counted {
             self.lookups.fetch_add(1, Ordering::Relaxed);
         }
@@ -127,6 +130,36 @@ impl Shared {
         }
         self.filter.count(&verdict);
         reply
+    }
+
+    /// The answer for a lookup whose answer, `reply`, leads through an alias (CNAME) to a blocked
+    /// name: a site can hide an ad server behind a name of its own. `None` when nothing is
+    /// blocked, and then `reply` goes back as it is. Like [`Shared::blocked_reply`], a fault here
+    /// never costs a lookup.
+    fn cloaked_reply(
+        &self,
+        client: IpAddr,
+        query: &[u8],
+        name: &str,
+        reply: &[u8],
+    ) -> Option<Vec<u8>> {
+        if self.filter.is_idle() {
+            return None;
+        }
+        let targets = cname_targets(reply);
+        if targets.is_empty() {
+            return None;
+        }
+        let verdict = self.filter.judge_aliases(client, name, &targets);
+        let blocked = verdict
+            .is_blocked()
+            .then(|| blocked_answer(query))
+            .flatten();
+        if verdict.is_blocked() && blocked.is_none() {
+            return None;
+        }
+        self.filter.count(&verdict);
+        blocked
     }
 
     /// The name servers to ask, in order, each once.
@@ -215,8 +248,8 @@ struct Check {
 impl DnsSensor {
     /// Counts a lookup as if `client` had sent it. For tests: the real sensor counts what
     /// arrives on its ports.
-    pub(crate) fn count_lookup(&self, client: IpAddr, name: &str) {
-        self.shared.count_lookup(client, name, false);
+    pub(crate) fn count_lookup(&self, client: IpAddr, name: &str, blocked: bool) {
+        self.shared.count_lookup(client, name, blocked);
     }
 
     /// What the relay counted since the monitor took it last. The monitor saves it with the
@@ -826,6 +859,12 @@ async fn answer(shared: &Shared, client: IpAddr, query: &[u8], over_tcp: bool) -
 
     // A blocked name is answered here, takes no place in the queue and asks nobody. It is still
     // a lookup of this device, so the lookups page shows what was asked.
+    if shared.filter.answers_canary(client, &name)
+        && let Some(reply) = nxdomain_for(query)
+    {
+        shared.count_lookup(client, &name, false);
+        return Some(reply);
+    }
     if let Some(reply) = shared.blocked_reply(client, query, &name) {
         shared.count_lookup(client, &name, true);
         return Some(reply);
@@ -834,7 +873,6 @@ async fn answer(shared: &Shared, client: IpAddr, query: &[u8], over_tcp: bool) -
     let Some(_place) = Place::take(&shared.in_flight, client) else {
         return servfail_for(query);
     };
-    shared.count_lookup(client, &name, false);
 
     let destinations = shared.destinations(&Arc::clone(&shared.policy.borrow()).upstreams);
     let relayed = if over_tcp {
@@ -842,6 +880,13 @@ async fn answer(shared: &Shared, client: IpAddr, query: &[u8], over_tcp: bool) -
     } else {
         relay_udp(shared, query, &wanted, &destinations).await
     };
+    if let Some(reply) = &relayed
+        && let Some(blocked) = shared.cloaked_reply(client, query, &name, reply)
+    {
+        shared.count_lookup(client, &name, true);
+        return Some(blocked);
+    }
+    shared.count_lookup(client, &name, false);
     // Nothing answered: say so, so the device tries its backup now and not after a long wait.
     relayed.or_else(|| servfail_for(query))
 }
