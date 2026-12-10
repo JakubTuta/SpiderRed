@@ -15,6 +15,7 @@ import type { HistoryRange } from './generated/HistoryRange'
 import type { LiveSpeed } from './generated/LiveSpeed'
 import type { Quality } from './generated/Quality'
 import type { QualityHistory } from './generated/QualityHistory'
+import type { SpeedTestList } from './generated/SpeedTestList'
 import type { MergeDeviceRequest } from './generated/MergeDeviceRequest'
 import type { NamedLookupList } from './generated/NamedLookupList'
 import type { NamedUsageList } from './generated/NamedUsageList'
@@ -105,6 +106,11 @@ export function getNetwork(): Promise<NetworkSummary> {
 /** How good the way to the router and to the internet was over the last minutes. */
 export function getQuality(): Promise<Quality> {
   return request('/api/v1/quality')
+}
+
+/** The speed tests that were run, newest first. */
+export function getSpeedTests(): Promise<SpeedTestList> {
+  return request('/api/v1/speed-tests')
 }
 
 /** The last ten minutes of how fast this PC and the whole home moved data. */

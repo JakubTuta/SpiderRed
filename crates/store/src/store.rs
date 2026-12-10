@@ -42,6 +42,7 @@ const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0017_home_network.sql")),
     M::up(include_str!("../migrations/0018_search_on_by_default.sql")),
     M::up(include_str!("../migrations/0019_quality.sql")),
+    M::up(include_str!("../migrations/0020_speed_tests.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 

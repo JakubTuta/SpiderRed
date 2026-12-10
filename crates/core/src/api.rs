@@ -278,6 +278,95 @@ pub struct QualityHistory {
     pub items: Vec<QualityBucket>,
 }
 
+/// What the desktop app sends to `POST /api/v1/speed-tests` after a speed test (ADR-042).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NewSpeedTest {
+    /// How fast data came in, in megabits per second.
+    pub download_mbps: f64,
+    /// How fast data went out, in megabits per second.
+    pub upload_mbps: f64,
+    /// How long one round trip to the test server took, in milliseconds.
+    pub latency_ms: f64,
+    /// The place of the test server, for example `WAW` (Warsaw). `None` when it did not say.
+    pub server: Option<String>,
+}
+
+/// The outcome of one speed test.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SpeedTestResult {
+    /// When the test ended.
+    pub at: Timestamp,
+    /// How fast data came in, in megabits per second.
+    pub download_mbps: f64,
+    /// How fast data went out, in megabits per second.
+    pub upload_mbps: f64,
+    /// How long one round trip to the test server took, in milliseconds.
+    pub latency_ms: f64,
+    /// The place of the test server, for example `WAW`. `None` when it did not say.
+    pub server: Option<String>,
+    /// What the speed means for the person, in plain words.
+    pub summary: String,
+}
+
+/// Answer of `GET /api/v1/speed-tests`: the newest tests first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SpeedTestList {
+    /// The tests, newest first.
+    pub items: Vec<SpeedTestResult>,
+}
+
+/// Which part of a speed test is running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SpeedTestStep {
+    /// Measuring how quickly the test server answers.
+    Latency,
+    /// Measuring how fast data comes in.
+    Download,
+    /// Measuring how fast data goes out.
+    Upload,
+}
+
+/// Where the speed test stands.
+///
+/// The desktop app answers this to its own window through a Tauri command. The HTTP API never
+/// does, because the test makes a call to the internet and only the app makes those (ADR-042).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "state",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export)]
+pub enum SpeedTestStatus {
+    /// No test since the app started.
+    Idle,
+    /// A test is running.
+    Running {
+        /// The part that is running.
+        step: SpeedTestStep,
+        /// The speed of the latest measurement in megabits per second, once there is one.
+        mbps: Option<f64>,
+    },
+    /// The last test worked.
+    Done {
+        /// What it found.
+        result: SpeedTestResult,
+    },
+    /// The last test did not work.
+    Failed {
+        /// What the person sees, in plain words.
+        message: String,
+    },
+}
+
 /// Answer of `GET /api/v1/settings`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

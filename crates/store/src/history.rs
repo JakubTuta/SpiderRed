@@ -3,13 +3,14 @@
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, params};
-use spiderred_core::api::{HistoryResolution, NamedUsage};
+use spiderred_core::api::{HistoryResolution, NamedUsage, NewSpeedTest, SpeedTestResult};
 use spiderred_core::history::{
     Cutoffs, HistoryBatch, LookupRow, NameKind, PresenceRow, Scope, SensorRow, Totals, UsageRow,
 };
 use spiderred_core::model::DeviceId;
 use spiderred_core::program_files::ProgramFileRow;
 use spiderred_core::quality;
+use spiderred_core::speed_test;
 
 use crate::error::StoreError;
 use crate::store::Store;
@@ -350,6 +351,59 @@ impl Store {
         Ok(found)
     }
 
+    /// Saves the result of a speed test that ended at `at_ms`, and forgets the oldest ones beyond
+    /// [`speed_test::KEPT`].
+    pub fn record_speed_test(&self, at_ms: i64, test: &NewSpeedTest) -> Result<(), StoreError> {
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        transaction.execute(
+            "INSERT OR REPLACE INTO speed_tests \
+             (at_ms, download_mbps, upload_mbps, latency_ms, server) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                at_ms,
+                test.download_mbps,
+                test.upload_mbps,
+                test.latency_ms,
+                test.server
+            ],
+        )?;
+        transaction.execute(
+            "DELETE FROM speed_tests WHERE at_ms NOT IN \
+             (SELECT at_ms FROM speed_tests ORDER BY at_ms DESC LIMIT ?1)",
+            [speed_test::KEPT],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// The newest speed tests, newest first, at most `limit`.
+    pub fn speed_tests(&self, limit: u32) -> Result<Vec<SpeedTestResult>, StoreError> {
+        let connection = self.read();
+        let mut statement = connection.prepare_cached(
+            "SELECT at_ms, download_mbps, upload_mbps, latency_ms, server \
+             FROM speed_tests ORDER BY at_ms DESC LIMIT ?1",
+        )?;
+        let rows = statement.query_map([limit], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                NewSpeedTest {
+                    download_mbps: row.get(1)?,
+                    upload_mbps: row.get(2)?,
+                    latency_ms: row.get(3)?,
+                    server: row.get(4)?,
+                },
+            ))
+        })?;
+        let mut found = Vec::new();
+        for row in rows {
+            let (at_ms, test) = row?;
+            let at = jiff::Timestamp::from_millisecond(at_ms)
+                .map_err(|_| StoreError::Corrupt(format!("bad speed test time {at_ms}")))?;
+            found.push(speed_test::result(at, test));
+        }
+        Ok(found)
+    }
+
     /// The numbers per scope of every bucket from `from_ms` to `to_ms`, both included.
     pub fn usage_rows(
         &self,
@@ -569,6 +623,10 @@ impl Store {
                 )?;
             }
         }
+        deleted += transaction.execute(
+            "DELETE FROM speed_tests WHERE at_ms < ?1",
+            [cutoffs.day_before_ms],
+        )?;
         forget_unused_names(&transaction)?;
         transaction.commit()?;
         Ok(deleted)
@@ -613,6 +671,7 @@ impl Store {
              DELETE FROM lookup_history; \
              DELETE FROM sensor_history; \
              DELETE FROM quality_history; \
+             DELETE FROM speed_tests; \
              DELETE FROM history_names; \
              DELETE FROM program_files; \
              COMMIT;",
@@ -1358,6 +1417,73 @@ mod tests {
 
         store.delete_history().unwrap();
         assert!(store.quality_rows(minute, 0, i64::MAX).unwrap().is_empty());
+    }
+
+    fn speed_test(download: f64) -> NewSpeedTest {
+        NewSpeedTest {
+            download_mbps: download,
+            upload_mbps: 10.0,
+            latency_ms: 12.5,
+            server: Some("WAW".to_owned()),
+        }
+    }
+
+    #[test]
+    fn saves_speed_tests_and_reads_the_newest_first() {
+        let store = Store::open_in_memory().unwrap();
+        let first = at("2026-12-02T10:00:00Z").as_millisecond();
+        let second = at("2026-12-03T10:00:00Z").as_millisecond();
+        store.record_speed_test(first, &speed_test(50.0)).unwrap();
+        store.record_speed_test(second, &speed_test(90.0)).unwrap();
+
+        let found = store.speed_tests(10).unwrap();
+
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].at.as_millisecond(), second);
+        assert!((found[0].download_mbps - 90.0).abs() < 1e-9);
+        assert_eq!(found[0].server.as_deref(), Some("WAW"));
+        assert!(found[0].summary.starts_with("Good for video in 4K"));
+        assert_eq!(found[1].at.as_millisecond(), first);
+        assert_eq!(store.speed_tests(1).unwrap().len(), 1, "the limit applies");
+    }
+
+    #[test]
+    fn keeps_only_the_newest_speed_tests() {
+        let store = Store::open_in_memory().unwrap();
+        let kept = i64::from(speed_test::KEPT);
+        for at_ms in 1..=kept + 3 {
+            store.record_speed_test(at_ms, &speed_test(10.0)).unwrap();
+        }
+
+        let found = store.speed_tests(u32::MAX).unwrap();
+
+        assert_eq!(found.len(), usize::try_from(speed_test::KEPT).unwrap());
+        assert_eq!(found.last().unwrap().at.as_millisecond(), 4);
+    }
+
+    #[test]
+    fn prunes_and_deletes_speed_tests_with_the_history() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .record_speed_test(
+                at("2026-01-01T10:00:00Z").as_millisecond(),
+                &speed_test(10.0),
+            )
+            .unwrap();
+        store
+            .record_speed_test(
+                at("2026-12-02T10:00:00Z").as_millisecond(),
+                &speed_test(20.0),
+            )
+            .unwrap();
+
+        store
+            .prune_history(&cutoffs(at("2026-12-02T12:00:00Z"), 30, &TimeZone::UTC))
+            .unwrap();
+        assert_eq!(store.speed_tests(10).unwrap().len(), 1);
+
+        store.delete_history().unwrap();
+        assert!(store.speed_tests(10).unwrap().is_empty());
     }
 
     fn file_row(program: &str, description: &str) -> ProgramFileRow {

@@ -15,6 +15,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 - **Same device as…**: combine two entries that are one device.
 - **Internet speed right now** on Home: a chart of the last 10 minutes for this PC, and for the whole home when the router shares its counters.
 - **Connection quality** on Home: how fast and reliable the way to your router and to the internet is, and what it means. Past results are on **Usage › Past**. Can be switched off in **Settings**.
+- **Test my speed** on Home: measures download, upload and delay with a Cloudflare test server, only when you press it, and says in words what the speed is good for. Past tests are on **Usage › Past**.
 - **Usage › Now** shows the busiest programs first with their speed, a total for this PC, a search box and the website names programs talk to.
 - **Usage › Past**: data used by this PC and the whole home, top programs and websites, and when each device was online. **Keep history for** and **Delete history** are at the bottom.
 - **What is this?** buttons explain common programs and websites in plain words.

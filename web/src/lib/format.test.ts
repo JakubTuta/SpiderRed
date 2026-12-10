@@ -5,6 +5,7 @@ import {
   formatClock,
   formatBytes,
   formatChange,
+  formatDateTime,
   formatDayRange,
   formatDuration,
   formatRate,
@@ -141,5 +142,15 @@ describe('formatRate', () => {
     expect(formatRate(-1)).toBe('unknown')
     expect(formatRate(Number.NaN)).toBe('unknown')
     expect(formatRate(Number.POSITIVE_INFINITY)).toBe('unknown')
+  })
+})
+
+describe('formatDateTime', () => {
+  it('gives the day and the time of day', () => {
+    expect(formatDateTime('2026-12-03T14:05:09Z', 'UTC')).toBe('3 Dec, 14:05')
+  })
+
+  it('is honest about unreadable times', () => {
+    expect(formatDateTime('not a date')).toBe('unknown time')
   })
 })

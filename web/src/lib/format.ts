@@ -102,6 +102,15 @@ export function formatClock(isoTime: string, timeZone?: string): string {
   })
 }
 
+/** The day and time of day: "3 Dec, 14:05". `timeZone` is for tests. */
+export function formatDateTime(isoTime: string, timeZone?: string): string {
+  const date = new Date(isoTime)
+  if (Number.isNaN(date.getTime())) return 'unknown time'
+  const day = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone })
+  const time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone })
+  return `${day}, ${time}`
+}
+
 /**
  * The days of a week as a range: "25 Nov – 1 Dec". `from` is the start of the first day and `to`
  * the start of the day after the last one, as the server sends them. `timeZone` is for tests.

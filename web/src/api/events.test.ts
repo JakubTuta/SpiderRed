@@ -79,6 +79,17 @@ describe('connectEvents', () => {
     expect(isStale(queryKeys.history)).toBe(false)
   })
 
+  it('asks for the speed tests again, and for nothing else, when one is saved', async () => {
+    const { isStale } = await setup()
+
+    emitEvent('speed-tests.changed')
+    await waitFor(() => {
+      expect(isStale(queryKeys.speedTests)).toBe(true)
+    })
+    expect(isStale(queryKeys.quality)).toBe(false)
+    expect(isStale(queryKeys.history)).toBe(false)
+  })
+
   it('asks for rules, changes and the pause again when blocking changes', async () => {
     const { isStale } = await setup()
 

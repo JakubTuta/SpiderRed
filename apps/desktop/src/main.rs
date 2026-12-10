@@ -11,13 +11,15 @@ mod alerts;
 mod backend;
 mod blocking;
 mod connect;
+mod speed_test;
 mod tray;
 mod updates;
 
 use std::time::Duration;
 
 use backend::{Backend, HelperStopped};
-use spiderred_core::api::{DesktopConnection, HelperStatus, UpdateStatus};
+use speed_test::SpeedTests;
+use spiderred_core::api::{DesktopConnection, HelperStatus, SpeedTestStatus, UpdateStatus};
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
 use updates::Updates;
@@ -76,6 +78,26 @@ async fn install_update(app: AppHandle) -> UpdateStatus {
     updates::install_now(&app).await
 }
 
+/// Where the speed test stands (ADR-042).
+#[tauri::command]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri gives a command its `State` by value"
+)]
+fn speed_test_status(tests: tauri::State<'_, SpeedTests>) -> SpeedTestStatus {
+    tests.status()
+}
+
+/// Starts a speed test, because the person pressed **Test my speed**. It runs in the background.
+#[tauri::command]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri gives a command its `AppHandle` by value"
+)]
+fn start_speed_test(app: AppHandle) -> SpeedTestStatus {
+    speed_test::start(&app)
+}
+
 /// Brings the main window to the front, showing it if it was hidden in the tray.
 pub(crate) fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -107,12 +129,15 @@ fn main() -> anyhow::Result<()> {
             helper_status,
             update_status,
             check_for_update,
-            install_update
+            install_update,
+            speed_test_status,
+            start_speed_test
         ])
         .setup(|app| {
             let backend = tauri::async_runtime::block_on(Backend::start(app.handle()))?;
             alerts::watch(app.handle().clone(), backend.shutdown_token());
             app.manage(Updates::default());
+            app.manage(SpeedTests::default());
             updates::watch(app.handle().clone(), backend.shutdown_token());
             app.manage(backend);
             tray::create(app.handle())?;

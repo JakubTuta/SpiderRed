@@ -5,6 +5,8 @@ import { useSettings } from '@/features/settings/use-settings'
 
 import { QualitySection } from '@/features/quality/quality-chart'
 import { useQualityHistory } from '@/features/quality/use-quality'
+import { SpeedTestHistory } from '@/features/speed-test/speed-test-history'
+import { useSpeedTests } from '@/features/speed-test/use-speed-test'
 
 import { DevicePresenceCard } from './device-presence'
 import { DeleteHistorySetting, KeepHistorySetting } from './keep-history'
@@ -98,6 +100,7 @@ function HistoryContent({ range }: { range: HistoryRange }) {
   const websites = useWebsiteHistory(range)
   const devices = useDeviceHistory(range)
   const quality = useQualityHistory(range)
+  const speedTests = useSpeedTests()
 
   if (usage.isSuccess && usage.data.items.every((bucket) => bucket.watchedSeconds === 0)) {
     return (
@@ -111,6 +114,7 @@ function HistoryContent({ range }: { range: HistoryRange }) {
     <div className="space-y-4">
       <Query result={usage}>{(history) => <UsageSection history={history} />}</Query>
       <Query result={quality}>{(found) => <QualitySection history={found} />}</Query>
+      <Query result={speedTests}>{(list) => <SpeedTestHistory list={list} />}</Query>
       <Query result={programs}>
         {(list) => (
           <TopList

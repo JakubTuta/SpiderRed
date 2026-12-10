@@ -42,6 +42,9 @@ pub enum Resource {
     Router,
     /// `GET /api/v1/quality`. Not part of [`LiveState`]: sent after every round of echo requests.
     Quality,
+    /// `GET /api/v1/speed-tests`. Not part of [`LiveState`]: sent when a test is saved or the
+    /// history is deleted.
+    SpeedTests,
 }
 
 impl Resource {
@@ -57,6 +60,7 @@ impl Resource {
             Self::Blocking => "blocking.changed",
             Self::Router => "router.changed",
             Self::Quality => "quality.changed",
+            Self::SpeedTests => "speed-tests.changed",
         }
     }
 }

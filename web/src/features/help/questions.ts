@@ -60,6 +60,7 @@ export const HOW_TOS: readonly HowTo[] = [
     steps: [
       'Open Home. The speed chart shows how fast data moves right now. If your router shares it, you see the whole home, not just this PC.',
       'Look at Connection quality on Home. It says if the trouble is in your home (Wi-Fi or cable to the router) or beyond your router, with your internet provider.',
+      'In the SpiderRed app, press Test my speed on Home. It takes about 20 seconds and uses some of your data allowance. Compare the result with what your provider promises.',
       'Open Usage. A program near the top that is downloading a lot can slow everything else down.',
       'Open Devices and look for a device that is online and busy, such as a TV that is streaming.',
       'Restart your router if nothing stands out. Wait a minute and look again.',
@@ -80,8 +81,8 @@ export const QUESTIONS: readonly Question[] = [
     id: 'internet',
     question: 'Does SpiderRed connect to the internet?',
     answer: [
-      'For two things only, both from fixed web addresses. Once a day the app asks GitHub whether a new version exists. You can switch this off in Settings. And if you switch on a block list, the background helper downloads that list from its maker, now and then.',
-      'Neither request says who you are or anything about your network or devices. Everything else SpiderRed shows is read on your own PC and stays there.',
+      'For a few things only, each from a fixed web address. Once a day the app asks GitHub whether a new version exists. You can switch this off in Settings. If you switch on a block list, the background helper downloads that list from its maker, now and then. And when you press Test my speed on Home, the app moves some test data to and from a Cloudflare server. It never does that by itself.',
+      'None of these requests says who you are or anything about your network or devices. SpiderRed also sends a tiny ping to your router and to your name server to check the connection. You can switch that off in Settings. Everything else SpiderRed shows is read on your own PC and stays there.',
     ],
   },
   {

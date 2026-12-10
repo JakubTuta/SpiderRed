@@ -18,6 +18,7 @@ import type { InsightReport } from '@/api/generated/InsightReport'
 import type { LiveSpeed } from '@/api/generated/LiveSpeed'
 import type { Quality } from '@/api/generated/Quality'
 import type { QualityHistory } from '@/api/generated/QualityHistory'
+import type { SpeedTestList } from '@/api/generated/SpeedTestList'
 import type { MergeDeviceRequest } from '@/api/generated/MergeDeviceRequest'
 import type { NamedLookupList } from '@/api/generated/NamedLookupList'
 import type { NamedUsageList } from '@/api/generated/NamedUsageList'
@@ -404,6 +405,10 @@ function noQualityHistory(): QualityHistory {
   return { range: 'day', resolution: 'hour', items: [] }
 }
 
+function noSpeedTests(): SpeedTestList {
+  return { items: [] }
+}
+
 function noLiveSpeed(): LiveSpeed {
   return { intervalMs: 2000, points: [] }
 }
@@ -436,6 +441,8 @@ export const fake = {
   quality: noQuality(),
   /** The connection quality history. Empty items: nothing was measured. */
   qualityHistory: noQualityHistory(),
+  /** The speed tests that were run. Empty: none yet. */
+  speedTests: noSpeedTests(),
 }
 
 /** The fake server-sent event stream: lets a test push events and see what the app sent. */
@@ -482,6 +489,7 @@ export function resetFake(): void {
   fake.live = noLiveSpeed()
   fake.quality = noQuality()
   fake.qualityHistory = noQualityHistory()
+  fake.speedTests = noSpeedTests()
   endEventStreams()
   eventStream.authorizations = []
 }
@@ -568,6 +576,7 @@ export const handlers = [
   http.get(api('/api/v1/network'), () => HttpResponse.json(fake.network)),
   http.get(api('/api/v1/live'), () => HttpResponse.json(fake.live)),
   http.get(api('/api/v1/quality'), () => HttpResponse.json(fake.quality)),
+  http.get(api('/api/v1/speed-tests'), () => HttpResponse.json(fake.speedTests)),
   http.get(api('/api/v1/history/quality'), ({ request }) => {
     const range = new URL(request.url).searchParams.get('range') ?? 'day'
     return HttpResponse.json({ ...fake.qualityHistory, range })

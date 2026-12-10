@@ -23,7 +23,7 @@ SpiderRed is a Windows desktop app that shows ordinary people what happens on th
 3. **Own network only.** The app is for networks the user owns or administers.
 4. **Metadata, never payloads.** Store who talked to whom, when, how much. Never packet contents.
 5. **Local only.** No telemetry, no cloud, no accounts.
-6. **No new listener** beyond `127.0.0.1` and **no new outbound network call** without an ADR (ADR-011; the calls that exist are the version check of ADR-028, made by the app, the block list download of ADR-033, made by the service, and the echo requests of ADR-041).
+6. **No new listener** beyond `127.0.0.1` and **no new outbound network call** without an ADR (ADR-011; the calls that exist are the version check of ADR-028, made by the app, the block list download of ADR-033, made by the service, the echo requests of ADR-041, and the speed test of ADR-042, made by the app on a click).
 7. **OS APIs only.** No packet capture (pktmon, Npcap, WinDivert) without an ADR (ADR-003).
 8. **English only** in UI, docs, code and commits (ADR-004).
 

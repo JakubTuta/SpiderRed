@@ -9,8 +9,8 @@ use axum::{Json, Router};
 use jiff::Timestamp;
 use spiderred_core::api::{
     DeviceLookupList, DeviceLookups, DevicePresence, DevicePresenceList, DnsCoverage, HistoryRange,
-    HistoryResolution, NamedLookup, NamedLookupList, NamedUsage, NamedUsageList, QualityHistory,
-    UsageHistory,
+    HistoryResolution, NamedLookup, NamedLookupList, NamedUsage, NamedUsageList, NewSpeedTest,
+    QualityHistory, SpeedTestList, SpeedTestResult, UsageHistory,
 };
 use spiderred_core::directory::group_websites;
 use spiderred_core::dns_sensor::{coverage, is_encrypted_dns_name};
@@ -19,9 +19,10 @@ use spiderred_core::live::Resource;
 use spiderred_core::model::DeviceId;
 use spiderred_core::program_files::ProgramFiles;
 use spiderred_core::quality;
+use spiderred_core::speed_test;
 
 use crate::blocking::with_store;
-use crate::error::ApiError;
+use crate::error::{ApiError, ApiJson};
 use crate::state::AppState;
 
 /// How many programs or websites a top list names. The rest is "everything else".
@@ -42,6 +43,10 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/history", delete(delete_history))
         .route("/api/v1/history/usage", get(usage))
         .route("/api/v1/history/quality", get(quality))
+        .route(
+            "/api/v1/speed-tests",
+            get(speed_tests).post(save_speed_test),
+        )
         .route("/api/v1/history/programs", get(programs))
         .route("/api/v1/history/websites", get(websites))
         .route("/api/v1/history/devices", get(devices))
@@ -150,6 +155,31 @@ async fn quality(
         resolution,
         items: quality::buckets(&window.starts, &rows),
     }))
+}
+
+/// How many speed tests the list holds.
+const SPEED_TESTS_LISTED: u32 = 50;
+
+/// The newest speed tests (ADR-042).
+async fn speed_tests(State(state): State<AppState>) -> Result<Json<SpeedTestList>, ApiError> {
+    let items = with_store(&state.store, |store| store.speed_tests(SPEED_TESTS_LISTED)).await?;
+    Ok(Json(SpeedTestList { items }))
+}
+
+/// Saves a speed test that the desktop app ran (ADR-042). The time is the server's.
+async fn save_speed_test(
+    State(state): State<AppState>,
+    ApiJson(test): ApiJson<NewSpeedTest>,
+) -> Result<(StatusCode, Json<SpeedTestResult>), ApiError> {
+    speed_test::validate(&test).map_err(ApiError::bad_request)?;
+    let at = state.clock.now();
+    let saved = test.clone();
+    with_store(&state.store, move |store| {
+        store.record_speed_test(at.as_millisecond(), &saved)
+    })
+    .await?;
+    let _ = state.events.send(Resource::SpeedTests);
+    Ok((StatusCode::CREATED, Json(speed_test::result(at, test))))
 }
 
 /// The programs that used the most data.
@@ -467,5 +497,6 @@ async fn delete_history(State(state): State<AppState>) -> Result<StatusCode, Api
     }
     // Nobody watching is normal.
     let _ = state.events.send(Resource::History);
+    let _ = state.events.send(Resource::SpeedTests);
     Ok(StatusCode::NO_CONTENT)
 }

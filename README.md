@@ -34,9 +34,7 @@ SpiderRed is a Windows app that answers simple questions, in everyday language:
 
 SpiderRed keeps a list of devices and a history: how much data was used, by which programs and websites, and when each device was online. It keeps this for one month unless you choose another time under **Usage**, **Past**, then deletes it for good. If you set up the Home name server, it also counts how often each device asked for each website name. It never keeps the content of anything.
 
-SpiderRed asks the internet for two things only, and both are fixed web addresses. Once a day the app asks GitHub whether a new version exists. You can switch this off. If you switch on a block list, the background helper downloads that list from its maker, now and then. Neither request says anything about you, your network or your devices.
-
-SpiderRed also tests your connection. Every few seconds it sends one tiny "are you there?" message (a ping) to your router, and one to the name server your PC uses to find websites. A ping carries no information about you. You can switch this off in **Settings**.
+SpiderRed asks the internet for a few things only, and each one is a fixed web address. Once a day the app asks GitHub whether a new version exists. You can switch this off. If you switch on a block list, the background helper downloads that list from its maker, now and then. When you press **Test my speed**, the app downloads and uploads some test data from a Cloudflare server, up to about 200 MB, and never without a click. None of these requests says anything about you, your network or your devices.
 
 SpiderRed also tests your connection. Every few seconds it sends one tiny "are you there?" message (a ping) to your router, and one to the name server your PC uses to find websites. A ping carries no information about you. You can switch this off in **Settings**.
 

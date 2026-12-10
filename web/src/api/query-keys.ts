@@ -16,6 +16,8 @@ export const queryKeys = {
   router: ['router'] as const,
   live: ['live'] as const,
   quality: ['quality'] as const,
+  speedTests: ['speed-tests'] as const,
+  speedTestStatus: ['speed-test-status'] as const,
 }
 
 /** The history queries. All start with `queryKeys.history`, so one event makes them all stale. */
