@@ -30,7 +30,7 @@ const NO_WORDS: ConnectionAbout = { programs: {}, websites: {} }
 /**
  * Groups connections by program, then by who is on the other side. Websites of one service are
  * one group: dozens of video servers are "YouTube".
- * Programs keep the order of the input (see `sortBusiestFirst`); peers are sorted by name.
+ * Programs keep the order of the input (see `sortPrograms`); peers are sorted by name.
  */
 export function groupByProgram(
   connections: Connection[],
@@ -70,20 +70,55 @@ export function groupByProgram(
   })
 }
 
-/** Programs moving the most data first. Programs that move none keep their order by name. */
-export function sortBusiestFirst(
+/** The columns of the program list that it can be sorted by. */
+export type ProgramSortKey = 'program' | 'download' | 'upload' | 'lines'
+
+/** Which column the list is sorted by, and which way. */
+export interface ProgramSort {
+  key: ProgramSortKey
+  /** `desc` is biggest first, or Z to A for names. */
+  direction: 'asc' | 'desc'
+}
+
+/** The first click on a column: names run A to Z, numbers start with the biggest. */
+export function firstDirection(key: ProgramSortKey): ProgramSort['direction'] {
+  return key === 'program' ? 'asc' : 'desc'
+}
+
+/** What the list is sorted by until the person picks a column: the biggest downloads first. */
+export const DEFAULT_PROGRAM_SORT: ProgramSort = { key: 'download', direction: 'desc' }
+
+/**
+ * Sorts programs by one column. Programs that tie keep their order by shown name, whichever way
+ * the list runs, so the rows do not jump around when speeds are equal.
+ */
+export function sortPrograms(
   activities: ProgramActivity[],
   speeds: ReadonlyMap<string, ProgramTraffic>,
+  sort: ProgramSort,
 ): ProgramActivity[] {
-  const rate = (activity: ProgramActivity): number => {
+  const title = (activity: ProgramActivity) => displayTitle(activity.program, activity.about)
+  const number = (activity: ProgramActivity): number => {
     const speed = speeds.get(activity.program)
-    return speed ? speed.downloadBytesPerSec + speed.uploadBytesPerSec : 0
+    switch (sort.key) {
+      case 'download':
+        return speed?.downloadBytesPerSec ?? 0
+      case 'upload':
+        return speed?.uploadBytesPerSec ?? 0
+      case 'lines':
+        return activity.connectionCount
+      case 'program':
+        return 0
+    }
   }
-  return [...activities].sort(
-    (a, b) =>
-      rate(b) - rate(a) ||
-      displayTitle(a.program, a.about).localeCompare(displayTitle(b.program, b.about)),
-  )
+  const sign = sort.direction === 'asc' ? 1 : -1
+  return [...activities].sort((a, b) => {
+    const order =
+      sort.key === 'program'
+        ? sign * title(a).localeCompare(title(b))
+        : sign * (number(a) - number(b))
+    return order || title(a).localeCompare(title(b))
+  })
 }
 
 /** Whether the words typed in the search box appear in the program's names or in who it talks to. */

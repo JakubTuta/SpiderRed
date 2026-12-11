@@ -28,10 +28,14 @@ import { useRateUnit } from '@/lib/use-rate-unit'
 import { cn } from '@/lib/utils'
 
 import {
+  DEFAULT_PROGRAM_SORT,
+  firstDirection,
   groupByProgram,
   matchesSearch,
   type ProgramActivity,
-  sortBusiestFirst,
+  type ProgramSort,
+  type ProgramSortKey,
+  sortPrograms,
 } from './group-connections'
 import { useConnections } from './use-connections'
 import { useTraffic } from './use-traffic'
@@ -76,9 +80,11 @@ export function ProgramsPage() {
   const speedsKnown = traffic.isSuccess && traffic.data.available
   const speeds = new Map(traffic.data?.items.map((item) => [item.program, item]))
   const [search, setSearch] = useState('')
-  const programs = sortBusiestFirst(
+  const [sort, setSort] = useState<ProgramSort>(DEFAULT_PROGRAM_SORT)
+  const programs = sortPrograms(
     groupByProgram(connections.data?.items ?? [], connections.data?.about),
     speeds,
+    sort,
   )
   const shown = programs.filter((activity) => matchesSearch(activity, search))
   // The rules of programs, by the name this list shows.
@@ -94,7 +100,7 @@ export function ProgramsPage() {
     <PageColumn>
       <PageHeader
         title="Programs on this PC"
-        subtitle="Which programs use the network right now, busiest first."
+        subtitle="Which programs use the network right now. Pick a column title to sort."
       />
       <Notice tone="neutral">
         Programs are known by their file name, like msedge. Another program could use the same name.
@@ -141,16 +147,16 @@ export function ProgramsPage() {
             </EmptyState>
           ) : (
             <Card className="overflow-hidden">
-              <div
-                aria-hidden="true"
-                className="hidden grid-cols-[minmax(0,1fr)_96px_96px_60px_24px] gap-x-3 border-b border-line px-[22px] py-3 text-[13px] font-medium text-muted-foreground sm:grid"
-              >
-                <span>Program</span>
-                <span className="text-right">Download</span>
-                <span className="text-right">Upload</span>
-                <span className="text-right">Lines</span>
-                <span />
-              </div>
+              <SortHeader
+                sort={sort}
+                onSort={(key) => {
+                  setSort(
+                    sort.key === key
+                      ? { key, direction: sort.direction === 'asc' ? 'desc' : 'asc' }
+                      : { key, direction: firstDirection(key) },
+                  )
+                }}
+              />
               <ul className="divide-y divide-line">
                 {shown.map((activity) => (
                   <li key={activity.program}>
@@ -173,6 +179,60 @@ export function ProgramsPage() {
         </>
       ) : null}
     </PageColumn>
+  )
+}
+
+const SORT_COLUMNS: { key: ProgramSortKey; label: string; right: boolean }[] = [
+  { key: 'program', label: 'Program', right: false },
+  { key: 'download', label: 'Download', right: true },
+  { key: 'upload', label: 'Upload', right: true },
+  { key: 'lines', label: 'Lines', right: true },
+]
+
+/** Words that say which way a column runs, for people who cannot see the arrow. */
+function directionWords(key: ProgramSortKey, direction: ProgramSort['direction']): string {
+  if (key === 'program') return direction === 'asc' ? 'A to Z' : 'Z to A'
+  return direction === 'asc' ? 'lowest first' : 'highest first'
+}
+
+/** The column titles of the list. Each one sorts the list; pressing it again turns the order round. */
+function SortHeader({
+  sort,
+  onSort,
+}: {
+  sort: ProgramSort
+  onSort: (key: ProgramSortKey) => void
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Sort programs by"
+      className="hidden grid-cols-[minmax(0,1fr)_96px_96px_60px_24px] gap-x-3 border-b border-line px-[22px] py-1.5 text-[13px] font-medium text-muted-foreground sm:grid"
+    >
+      {SORT_COLUMNS.map(({ key, label, right }) => {
+        const active = sort.key === key
+        return (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={active}
+            aria-label={active ? `${label}, sorted ${directionWords(key, sort.direction)}` : label}
+            onClick={() => {
+              onSort(key)
+            }}
+            className={cn(
+              '-mx-1 flex items-center gap-1 rounded-md px-1 py-1.5 hover:text-foreground',
+              right ? 'justify-end' : 'justify-start',
+              active && 'text-foreground',
+            )}
+          >
+            {label}
+            {active ? <Icon name={sort.direction === 'asc' ? 'chevU' : 'chevD'} size={14} /> : null}
+          </button>
+        )
+      })}
+      <span />
+    </div>
   )
 }
 

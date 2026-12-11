@@ -190,6 +190,55 @@ describe('ProgramsPage', () => {
     expect(order).toEqual(['steam', 'vivaldi'])
   })
 
+  it('sorts by the column the person picks, and turns the order round on a second press', async () => {
+    fake.connections = [
+      ...sampleConnections,
+      ...sampleConnections.map((connection) => ({ ...connection, program: 'steam' })).slice(0, 1),
+    ]
+    fake.traffic = {
+      available: true,
+      items: [
+        { program: 'vivaldi', downloadBytesPerSec: 1_000, uploadBytesPerSec: 900_000 },
+        { program: 'steam', downloadBytesPerSec: 5_000_000, uploadBytesPerSec: 20_000 },
+      ],
+    }
+    const user = userEvent.setup()
+    await renderApp('/programs')
+    const names = () =>
+      screen
+        .getAllByRole('button', { name: /^(steam|vivaldi)\b/ })
+        .map((button) => button.getAttribute('aria-label')?.split(',')[0])
+    await programRow('steam')
+
+    // Until a column is picked the biggest download is first.
+    const group = screen.getByRole('group', { name: 'Sort programs by' })
+    expect(
+      within(group).getByRole('button', { name: 'Download, sorted highest first' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(names()).toEqual(['steam', 'vivaldi'])
+
+    await user.click(within(group).getByRole('button', { name: 'Upload' }))
+    expect(names()).toEqual(['vivaldi', 'steam'])
+    expect(
+      within(group).getByRole('button', { name: 'Upload, sorted highest first' }),
+    ).toBeInTheDocument()
+
+    await user.click(within(group).getByRole('button', { name: 'Upload, sorted highest first' }))
+    expect(names()).toEqual(['steam', 'vivaldi'])
+    expect(
+      within(group).getByRole('button', { name: 'Upload, sorted lowest first' }),
+    ).toBeInTheDocument()
+
+    // Names start at A, lines start at the most.
+    await user.click(within(group).getByRole('button', { name: 'Program' }))
+    expect(names()).toEqual(['steam', 'vivaldi'])
+    expect(
+      within(group).getByRole('button', { name: 'Program, sorted A to Z' }),
+    ).toBeInTheDocument()
+    await user.click(within(group).getByRole('button', { name: 'Lines' }))
+    expect(names()).toEqual(['vivaldi', 'steam'])
+  })
+
   it('narrows the list to what the person types, and says when nothing matches', async () => {
     fake.connections = [
       ...sampleConnections,

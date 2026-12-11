@@ -9,7 +9,9 @@ import {
   groupByProgram,
   matchesSearch,
   type ProgramActivity,
-  sortBusiestFirst,
+  DEFAULT_PROGRAM_SORT,
+  firstDirection,
+  sortPrograms,
 } from './group-connections'
 
 /** Where every connection of these tests goes: the first one of a group is shown as an example. */
@@ -113,31 +115,48 @@ function speed(program: string, down: number, up: number): ProgramTraffic {
   return { program, downloadBytesPerSec: down, uploadBytesPerSec: up }
 }
 
-describe('sortBusiestFirst', () => {
-  it('puts the program that moves the most data first, counting both directions', () => {
-    const groups = groupByProgram([
+describe('sortPrograms', () => {
+  const groups = () =>
+    groupByProgram([
       connection('alpha', 'internet', 'Internet'),
+      connection('bravo', 'internet', 'Internet'),
       connection('bravo', 'internet', 'Internet'),
       connection('charlie', 'internet', 'Internet'),
     ])
-    const speeds = new Map([
-      ['alpha', speed('alpha', 100, 0)],
-      ['bravo', speed('bravo', 50, 400)],
-    ])
+  const speeds = new Map([
+    ['alpha', speed('alpha', 100, 900)],
+    ['bravo', speed('bravo', 50, 400)],
+  ])
+  const order = (sorted: ReturnType<typeof groups>) => sorted.map((g) => g.program)
 
-    expect(sortBusiestFirst(groups, speeds).map((g) => g.program)).toEqual([
-      'bravo',
+  it('puts the biggest download first until the person picks a column', () => {
+    expect(order(sortPrograms(groups(), speeds, DEFAULT_PROGRAM_SORT))).toEqual([
       'alpha',
+      'bravo',
       'charlie',
     ])
   })
 
-  it('keeps programs that move nothing in order by their shown name', () => {
-    const groups = groupByProgram([
-      connection('zed.exe', 'internet', 'Internet'),
-      connection('msedge', 'internet', 'Internet'),
-      connection('abc.exe', 'internet', 'Internet'),
+  it('sorts by upload, either way', () => {
+    expect(order(sortPrograms(groups(), speeds, { key: 'upload', direction: 'desc' }))).toEqual([
+      'alpha',
+      'bravo',
+      'charlie',
     ])
+    expect(order(sortPrograms(groups(), speeds, { key: 'upload', direction: 'asc' }))).toEqual([
+      'charlie',
+      'bravo',
+      'alpha',
+    ])
+  })
+
+  it('sorts by the number of lines', () => {
+    expect(order(sortPrograms(groups(), speeds, { key: 'lines', direction: 'desc' }))[0]).toBe(
+      'bravo',
+    )
+  })
+
+  it('sorts by the shown name, A to Z and Z to A', () => {
     const known: About = {
       title: 'Edge',
       category: null,
@@ -145,22 +164,45 @@ describe('sortBusiestFirst', () => {
       madeBy: 'Microsoft',
       source: 'directory',
     }
-    groups[1] = { ...first(groups.slice(1)), about: known }
+    const list = groupByProgram([
+      connection('zed.exe', 'internet', 'Internet'),
+      connection('msedge', 'internet', 'Internet'),
+      connection('abc.exe', 'internet', 'Internet'),
+    ])
+    list[1] = { ...first(list.slice(1)), about: known }
 
-    expect(sortBusiestFirst(groups, new Map()).map((g) => g.program)).toEqual([
+    expect(order(sortPrograms(list, new Map(), { key: 'program', direction: 'asc' }))).toEqual([
       'abc.exe',
       'msedge',
       'zed.exe',
     ])
+    expect(order(sortPrograms(list, new Map(), { key: 'program', direction: 'desc' }))).toEqual([
+      'zed.exe',
+      'msedge',
+      'abc.exe',
+    ])
+  })
+
+  it('keeps programs that tie in order by their name, whichever way it runs', () => {
+    const list = groups()
+    const up = { key: 'download', direction: 'asc' } as const
+    expect(order(sortPrograms(list, new Map(), up))).toEqual(['alpha', 'bravo', 'charlie'])
+    expect(order(sortPrograms(list, new Map(), { ...up, direction: 'desc' }))).toEqual([
+      'alpha',
+      'bravo',
+      'charlie',
+    ])
   })
 
   it('does not change the list it was given', () => {
-    const groups = groupByProgram([
-      connection('a', 'internet', 'Internet'),
-      connection('b', 'internet', 'Internet'),
-    ])
-    sortBusiestFirst(groups, new Map([['b', speed('b', 1, 1)]]))
-    expect(groups.map((g) => g.program)).toEqual(['a', 'b'])
+    const list = groups()
+    sortPrograms(list, speeds, DEFAULT_PROGRAM_SORT)
+    expect(order(list)).toEqual(['alpha', 'bravo', 'charlie'])
+  })
+
+  it('starts names at A and numbers at the biggest', () => {
+    expect(firstDirection('program')).toBe('asc')
+    expect(firstDirection('upload')).toBe('desc')
   })
 })
 
