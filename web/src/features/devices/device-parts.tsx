@@ -29,7 +29,7 @@ export function DeviceActions({ device, rule }: { device: Device; rule: Rule | n
             <BlockDeviceDialog device={device} />
           ) : (
             <Button variant="outline" size="sm" asChild>
-              <Link to="/protection" aria-label={`Edit rule for ${device.name}`}>
+              <Link to="/blocking" aria-label={`Edit rule for ${device.name}`}>
                 Edit rule
               </Link>
             </Button>

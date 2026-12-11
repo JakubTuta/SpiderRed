@@ -14,12 +14,13 @@ const LIVE_POINTS_KEPT = 300
 /**
  * Server-sent event name → the queries it makes stale. The week report is built from devices
  * and history, so it follows both. `network.changed` and `traffic.changed` are far too frequent
- * for it. Who asks the home name server is read from the history too, so the saved counts
+ * for it. A new device always comes with an alert, so the alerts follow the devices (there is no
+ * `alerts.changed` event). Who asks the home name server is read from the history too, so the saved counts
  * make it stale as well.
  */
 const EVENT_KEYS = {
   'network.changed': [queryKeys.network],
-  'devices.changed': [queryKeys.devices, queryKeys.insights],
+  'devices.changed': [queryKeys.devices, queryKeys.insights, queryKeys.alerts],
   'connections.changed': [queryKeys.connections],
   'traffic.changed': [queryKeys.traffic],
   'history.changed': [queryKeys.history, queryKeys.insights, queryKeys.lookups],

@@ -1,7 +1,9 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 
-import { ActivityList } from '@/features/connections/activity-list'
-
+// The old Usage, Now view: it is Programs.
 export const Route = createFileRoute('/usage/')({
-  component: ActivityList,
+  beforeLoad: () => {
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- how the router redirects
+    throw redirect({ to: '/programs', replace: true })
+  },
 })

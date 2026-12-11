@@ -135,7 +135,7 @@ function Page({ detail }: { detail: DeviceDetail }) {
             <p className="mb-3 text-sm text-muted-foreground">
               Names the device asked this PC for {rangePhrase(range)}. This needs the home name
               server, which you can switch on under{' '}
-              <Link to="/protection" className="font-medium underline underline-offset-4">
+              <Link to="/blocking" className="font-medium underline underline-offset-4">
                 Protection
               </Link>
               .

@@ -289,7 +289,7 @@ describe('ActivityList', () => {
       await user.click(await screen.findByRole('button', { name: 'What is Akamai?' }))
 
       const link = await screen.findByRole('link', { name: 'What is a delivery network?' })
-      expect(link).toHaveAttribute('href', '/help#word-cdn')
+      expect(link).toHaveAttribute('href', '/learn#word-cdn')
     })
 
     it('shows no "What is this?" button for a name nobody knows', async () => {

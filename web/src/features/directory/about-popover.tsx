@@ -57,7 +57,7 @@ export function AboutPopover({ name, about, kind }: AboutPopoverProps) {
         <PopoverDescription>{sourceLine(kind, name, about)}</PopoverDescription>
         {word ? (
           <Link
-            to="/help"
+            to="/learn"
             hash={wordAnchor(word)}
             className="inline-block font-medium underline underline-offset-4"
           >

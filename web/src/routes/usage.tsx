@@ -1,15 +1,6 @@
 import { createFileRoute, Outlet } from '@tanstack/react-router'
 
-import { UsageLayout } from '@/features/usage/usage-layout'
-
+// The old Usage page. Both of its views now redirect (see `usage.index.tsx` and `usage.past.tsx`).
 export const Route = createFileRoute('/usage')({
-  component: Usage,
+  component: Outlet,
 })
-
-function Usage() {
-  return (
-    <UsageLayout>
-      <Outlet />
-    </UsageLayout>
-  )
-}

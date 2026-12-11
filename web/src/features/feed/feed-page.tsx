@@ -46,7 +46,7 @@ export function FeedPage() {
         <p className="text-sm text-muted-foreground">
           Websites that other devices look up show here when the home name server is on. You can
           switch it on under{' '}
-          <Link to="/protection" className="font-medium underline underline-offset-4">
+          <Link to="/blocking" className="font-medium underline underline-offset-4">
             Protection
           </Link>
           .

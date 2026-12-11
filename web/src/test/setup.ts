@@ -15,7 +15,7 @@ expect.extend(matchers)
 
 /** Adds a browser feature that jsdom lacks. Does nothing if it already exists. */
 function polyfill(target: object, name: string, value: unknown): void {
-  if (!(name in target)) {
+  if ((target as Record<string, unknown>)[name] === undefined) {
     Object.defineProperty(target, name, { value, configurable: true, writable: true })
   }
 }
@@ -37,6 +37,7 @@ polyfill(Element.prototype, 'hasPointerCapture', () => false)
 polyfill(Element.prototype, 'setPointerCapture', vi.fn())
 polyfill(Element.prototype, 'releasePointerCapture', vi.fn())
 polyfill(Element.prototype, 'scrollIntoView', vi.fn())
+polyfill(Element.prototype, 'scrollTo', vi.fn())
 vi.stubGlobal('scrollTo', vi.fn())
 
 configure({ asyncUtilTimeout: 4000 })

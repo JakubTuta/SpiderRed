@@ -207,7 +207,7 @@ describe('FeedPage', () => {
     const user = userEvent.setup()
     await renderApp('/')
 
-    await user.click(await screen.findByRole('link', { name: 'Live' }))
+    await user.click(await screen.findByRole('link', { name: 'Live feed' }))
 
     expect(await screen.findByRole('heading', { name: 'Live' })).toBeInTheDocument()
   })

@@ -375,7 +375,7 @@ describe('DeviceList', () => {
     ).not.toBeInTheDocument()
     expect(
       within(unnamed).getByRole('link', { name: 'Edit rule for Unnamed device' }),
-    ).toHaveAttribute('href', '/protection')
+    ).toHaveAttribute('href', '/blocking')
   })
 
   it('does not say blocked for a rule that is switched off or paused', async () => {

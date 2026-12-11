@@ -27,27 +27,28 @@ describe('the app', () => {
       await user.click(screen.getByRole('link', { name: 'Devices' }))
       expect(await screen.findByRole('heading', { name: 'Devices' })).toBeInTheDocument()
 
-      await user.click(screen.getByRole('link', { name: 'Usage' }))
+      await user.click(screen.getByRole('link', { name: 'Programs' }))
       expect(
         await screen.findByRole('heading', { name: 'Programs using the network now' }),
       ).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: 'Usage' })).toHaveAttribute('aria-current', 'page')
-      expect(screen.getByRole('link', { name: 'Now' })).toHaveAttribute('aria-current', 'page')
+      expect(screen.getByRole('link', { name: 'Programs' })).toHaveAttribute('aria-current', 'page')
 
-      await user.click(screen.getByRole('link', { name: 'Past' }))
+      await user.click(screen.getByRole('link', { name: 'The past' }))
       expect(await screen.findByRole('radio', { name: 'Day' }, SLOW_CHUNK)).toBeChecked()
-      expect(screen.getByRole('link', { name: 'Past' })).toHaveAttribute('aria-current', 'page')
-      expect(screen.getByRole('link', { name: 'Usage' })).toHaveAttribute('aria-current', 'page')
+      expect(screen.getByRole('link', { name: 'The past' })).toHaveAttribute('aria-current', 'page')
 
-      await user.click(screen.getByRole('link', { name: 'Protection' }))
+      await user.click(screen.getByRole('link', { name: 'Speed and quality' }))
+      expect(await screen.findByRole('heading', { name: 'Speed and quality' })).toBeInTheDocument()
+
+      await user.click(screen.getByRole('link', { name: 'Blocking' }))
       expect(await screen.findByRole('heading', { name: 'Protection' })).toBeInTheDocument()
 
       await user.click(screen.getByRole('link', { name: 'Settings' }))
       expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
 
-      await user.click(screen.getByRole('link', { name: 'Help' }))
+      await user.click(screen.getByRole('link', { name: 'Learn' }))
       expect(await screen.findByRole('heading', { name: 'Help' })).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: 'Help' })).toHaveAttribute('aria-current', 'page')
+      expect(screen.getByRole('link', { name: 'Learn' })).toHaveAttribute('aria-current', 'page')
     },
     SLOW_CHUNK.timeout,
   )
@@ -57,7 +58,17 @@ describe('the app', () => {
     await renderApp('/')
 
     expect(await screen.findByRole('heading', { name: 'Your network' })).toBeInTheDocument()
-    for (const name of ['Home', 'Devices', 'Usage', 'Protection', 'Settings', 'Help']) {
+    for (const name of [
+      'Home',
+      'Devices',
+      'Programs',
+      'Speed and quality',
+      'Live feed',
+      'The past',
+      'Blocking',
+      'Learn',
+      'Settings',
+    ]) {
       expect(screen.getByRole('link', { name })).toBeInTheDocument()
     }
   })
@@ -69,8 +80,8 @@ describe('the app', () => {
     ).toBeInTheDocument()
   })
 
-  it('sends /blocking and /lookups to Protection', async () => {
-    const { unmount } = await renderApp('/blocking')
+  it('sends /protection and /lookups to Blocking', async () => {
+    const { unmount } = await renderApp('/protection')
     expect(await screen.findByRole('heading', { name: 'Protection' })).toBeInTheDocument()
     unmount()
 
@@ -84,7 +95,7 @@ describe('the app', () => {
   })
 
   it('shows a rule that was made somewhere else when the server announces it', async () => {
-    await renderApp('/protection')
+    await renderApp('/blocking')
     await screen.findByText('Blocking is on. Nothing is blocked right now.')
     await waitFor(() => {
       expect(eventStream.controllers).toHaveLength(1)
@@ -109,7 +120,7 @@ describe('the app', () => {
     expect(await screen.findByRole('heading', { name: 'chrome' })).toBeInTheDocument()
   })
 
-  it('opens Help at the word that the address names', async () => {
+  it('opens Learn at the word that the old Help address names', async () => {
     await renderApp('/help#word-cdn')
     const heading = await screen.findByRole('heading', { name: 'Delivery network (CDN)' })
     await waitFor(() => {
@@ -169,14 +180,14 @@ describe('the app', () => {
     await waitFor(() => {
       expect(eventStream.controllers).toHaveLength(1)
     })
-    expect(screen.queryByText('Live updates paused. Reconnecting…')).not.toBeInTheDocument()
+    expect(screen.queryByText('Reconnecting…')).not.toBeInTheDocument()
 
     endEventStreams()
 
-    expect(await screen.findByText('Live updates paused. Reconnecting…')).toBeInTheDocument()
+    expect(await screen.findByText('Reconnecting…')).toBeInTheDocument()
     await waitFor(
       () => {
-        expect(screen.queryByText('Live updates paused. Reconnecting…')).not.toBeInTheDocument()
+        expect(screen.queryByText('Reconnecting…')).not.toBeInTheDocument()
       },
       { timeout: 4000 },
     )

@@ -11,8 +11,8 @@ import { Card, CardContent } from '@/components/ui/card'
 /** Where each page an insight can point to lives. A new page in Rust fails the build here. */
 const PAGE_PATHS = {
   devices: '/devices',
-  usagePast: '/usage/past',
-  help: '/help',
+  usagePast: '/past',
+  help: '/learn',
 } as const satisfies Record<InsightPage, string>
 
 /** What the label says, so the tone is never only a color or an icon. */

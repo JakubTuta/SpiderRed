@@ -1,5 +1,7 @@
 import { http, HttpResponse } from 'msw'
 
+import type { Alert } from '@/api/generated/Alert'
+import type { BackendMode } from '@/api/generated/BackendMode'
 import type { BlockedStats } from '@/api/generated/BlockedStats'
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { BlockList } from '@/api/generated/BlockList'
@@ -428,6 +430,10 @@ function noLiveSpeed(): LiveSpeed {
 
 /** Mutable state behind the fake API, so a rename shows up in the next list request. */
 export const fake = {
+  /** The alerts the backend kept, oldest first. */
+  alerts: [] as Alert[],
+  /** Where the fake backend says it runs. */
+  mode: 'inProcess' as BackendMode,
   network: connectedNetwork,
   devices: initialDevices(),
   connections: sampleConnections,
@@ -495,6 +501,8 @@ export function endEventStreams(): void {
 }
 
 export function resetFake(): void {
+  fake.alerts = []
+  fake.mode = 'inProcess'
   fake.network = connectedNetwork
   fake.devices = initialDevices()
   fake.connections = sampleConnections
@@ -601,9 +609,9 @@ export const handlers = [
     return new HttpResponse(body, { headers: { 'Content-Type': 'text/event-stream' } })
   }),
   http.get(api('/api/v1/health'), () =>
-    HttpResponse.json({ status: 'ok', version: '0.1.0', uptimeSecs: 1, mode: 'inProcess' }),
+    HttpResponse.json({ status: 'ok', version: '0.1.0', uptimeSecs: 1, mode: fake.mode }),
   ),
-  http.get(api('/api/v1/alerts'), () => HttpResponse.json({ items: [] })),
+  http.get(api('/api/v1/alerts'), () => HttpResponse.json({ items: fake.alerts })),
   http.get(api('/api/v1/network'), () => HttpResponse.json(fake.network)),
   http.get(api('/api/v1/live'), () => HttpResponse.json(fake.live)),
   http.get(api('/api/v1/feed'), () => HttpResponse.json(fake.feed)),

@@ -1,3 +1,4 @@
+import type { AlertList } from './generated/AlertList'
 import type { BlockingStatus } from './generated/BlockingStatus'
 import type { BlockedStats } from './generated/BlockedStats'
 import type { BlockList } from './generated/BlockList'
@@ -13,6 +14,7 @@ import type { DeviceLookupList } from './generated/DeviceLookupList'
 import type { DevicePresenceList } from './generated/DevicePresenceList'
 import type { DnsSensorStatus } from './generated/DnsSensorStatus'
 import type { FeedList } from './generated/FeedList'
+import type { Health } from './generated/Health'
 import type { InsightReport } from './generated/InsightReport'
 import type { HistoryRange } from './generated/HistoryRange'
 import type { LiveSpeed } from './generated/LiveSpeed'
@@ -101,6 +103,16 @@ async function readProblem(response: Response): Promise<{ message: string; type:
   } catch {
     return { message: GENERIC, type: 'about:blank' }
   }
+}
+
+/** The newest alerts, such as "a new device joined". Oldest first, only the last few are kept. */
+export function getAlerts(): Promise<AlertList> {
+  return request('/api/v1/alerts')
+}
+
+/** Which backend answers and which version it is. */
+export function getHealth(): Promise<Health> {
+  return request('/api/v1/health')
 }
 
 export function getNetwork(): Promise<NetworkSummary> {
