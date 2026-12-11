@@ -56,6 +56,7 @@ export function LineAreaChart({
   firstLabel,
   secondLabel,
   height = 200,
+  axisLabels,
 }: {
   points: readonly LinePoint[]
   ariaLabel: string
@@ -64,6 +65,8 @@ export function LineAreaChart({
   firstLabel: string
   secondLabel: string
   height?: number
+  /** Words under the chart, spread from left to right: "10 minutes ago", "Now". */
+  axisLabels?: readonly string[]
 }) {
   const [hover, setHover] = useState<number | null>(null)
   const peak = Math.max(1, ...points.flatMap((p) => [p.first ?? 0, p.second ?? 0]))
@@ -150,6 +153,16 @@ export function LineAreaChart({
             />
           ) : null}
         </svg>
+        {axisLabels ? (
+          <div
+            aria-hidden="true"
+            className="mt-2 flex justify-between text-[13px] text-muted-foreground"
+          >
+            {axisLabels.map((label, index) => (
+              <span key={index}>{label}</span>
+            ))}
+          </div>
+        ) : null}
         {shown ? (
           <div
             role="presentation"

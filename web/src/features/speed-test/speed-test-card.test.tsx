@@ -64,7 +64,7 @@ describe('SpeedTestCard in the desktop app', () => {
       await screen.findByText('Checking how quickly the test server answers…'),
     ).toBeInTheDocument()
     expect(asked).toContain('start_speed_test')
-    expect(screen.queryByRole('button', { name: /Test/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled()
   })
 
   it('shows each part, the speed so far and what is done while a test runs', async () => {
@@ -75,7 +75,11 @@ describe('SpeedTestCard in the desktop app', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Measuring how fast data comes in…')
     expect(screen.getByText('82 Mbit/s')).toBeInTheDocument()
     const parts = screen.getAllByRole('listitem').map((item) => item.textContent)
-    expect(parts).toEqual(['Delay(done)', 'Download(now)', 'Upload(waiting)'])
+    expect(parts).toEqual(['DelayDone', 'Download82 Mbit/s', 'UploadWaiting'])
+    expect(screen.getByRole('progressbar', { name: 'Speed test progress' })).toHaveAttribute(
+      'aria-valuenow',
+      '1',
+    )
   })
 
   it('asks the app again while a test runs and shows the result when it is done', async () => {
@@ -165,6 +169,25 @@ describe('SpeedTestCard in the desktop app', () => {
     expect(tip).toHaveTextContent(/up to about 200 MB/)
     expect(tip).toHaveTextContent(/nothing about your PC/)
   })
+
+  it('lists the earlier tests under the newest one', async () => {
+    fake.speedTests = {
+      items: [
+        result({ at: '2026-12-09T19:42:00Z', downloadMbps: 271, uploadMbps: 40 }),
+        result({ at: '2026-12-07T08:15:00Z', downloadMbps: 94, uploadMbps: 38, summary: 'Older.' }),
+      ],
+    }
+    desktop([{ state: 'idle' }], { state: 'idle' })
+    renderWithProviders(<SpeedTestCard />)
+
+    await screen.findByRole('button', { name: 'Test again' })
+    const earlier = screen.getByRole('heading', { name: 'Earlier results' }).parentElement
+    if (earlier === null) throw new Error('the earlier results have no box')
+    const rows = within(earlier).getAllByRole('listitem')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toHaveTextContent('94 Mbit/s')
+    expect(rows[0]).toHaveTextContent('38 Mbit/s')
+  })
 })
 
 describe('SpeedTestCard in a browser', () => {
@@ -201,6 +224,6 @@ describe('SpeedTestCard in a browser', () => {
   it('shows the card on the Speed and quality page', async () => {
     await renderApp('/speed')
 
-    expect(await screen.findByRole('region', { name: 'Internet speed' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Speed test' })).toBeInTheDocument()
   })
 })

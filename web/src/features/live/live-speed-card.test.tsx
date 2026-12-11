@@ -57,8 +57,8 @@ describe('LiveSpeedCard', () => {
     }
     render()
 
-    expect(await screen.findByText('Downloading 2.3 MB/s')).toBeInTheDocument()
-    expect(screen.getByText('Uploading 120 KB/s')).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: 'Download 2.3 MB/s' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Upload 120 KB/s' })).toBeInTheDocument()
     expect(
       screen.getByText(
         'In the last under a minute, This PC downloaded at most 2.3 MB/s and uploaded at most 120 KB/s.',
@@ -77,23 +77,26 @@ describe('LiveSpeedCard', () => {
     }
     render()
 
-    expect(await screen.findByText('Downloading 9.0 MB/s')).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'Whole home' })).toBeChecked()
+    expect(await screen.findByRole('group', { name: 'Download 9.0 MB/s' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Whole home' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
 
-    await user.click(screen.getByRole('radio', { name: 'This PC' }))
+    await user.click(screen.getByRole('button', { name: 'This PC' }))
 
-    expect(screen.getByText('Downloading 2.0 KB/s')).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'This PC' })).toBeChecked()
+    expect(screen.getByRole('group', { name: 'Download 2.0 KB/s' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'This PC' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('keeps the choice when the same button is pressed again', async () => {
     const user = userEvent.setup()
     render()
-    await screen.findByRole('radio', { name: 'This PC' })
+    await screen.findByRole('button', { name: 'This PC' })
 
-    await user.click(screen.getByRole('radio', { name: 'This PC' }))
+    await user.click(screen.getByRole('button', { name: 'This PC' }))
 
-    expect(screen.getByRole('radio', { name: 'This PC' })).toBeChecked()
+    expect(screen.getByRole('button', { name: 'This PC' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('asks the person to turn on searching before showing the whole home', async () => {
@@ -101,7 +104,7 @@ describe('LiveSpeedCard', () => {
     fake.settings = { ...fake.settings, discoveryEnabled: false }
     render()
 
-    await user.click(await screen.findByRole('radio', { name: 'Whole home' }))
+    await user.click(await screen.findByRole('button', { name: 'Whole home' }))
 
     expect(await screen.findByText(/on the Devices page to see this/)).toBeInTheDocument()
   })
@@ -111,7 +114,7 @@ describe('LiveSpeedCard', () => {
     fake.settings = { ...fake.settings, discoveryEnabled: true }
     render()
 
-    await user.click(await screen.findByRole('radio', { name: 'Whole home' }))
+    await user.click(await screen.findByRole('button', { name: 'Whole home' }))
 
     expect(await screen.findByText('Asking your router…')).toBeInTheDocument()
   })
@@ -123,7 +126,7 @@ describe('LiveSpeedCard', () => {
       <LiveSpeedCard network={{ ...connectedNetwork, routerSharesTraffic: false }} />,
     )
 
-    await user.click(await screen.findByRole('radio', { name: 'Whole home' }))
+    await user.click(await screen.findByRole('button', { name: 'Whole home' }))
 
     expect(
       await screen.findByText(
@@ -139,7 +142,7 @@ describe('LiveSpeedCard', () => {
       <LiveSpeedCard network={{ ...connectedNetwork, routerSharesTraffic: true }} />,
     )
 
-    await user.click(await screen.findByRole('radio', { name: 'Whole home' }))
+    await user.click(await screen.findByRole('button', { name: 'Whole home' }))
 
     expect(await screen.findByText('Measuring…')).toBeInTheDocument()
   })
@@ -147,7 +150,7 @@ describe('LiveSpeedCard', () => {
   it('adds each point that arrives on the event stream', async () => {
     const client = renderWithProviders(<LiveSpeedCard network={connectedNetwork} />).client
     fake.live = { intervalMs: 2000, points: [point(0, [1_000, 100]), point(2, [1_500, 100])] }
-    await screen.findByText('Downloading 1.5 KB/s')
+    await screen.findByRole('group', { name: 'Download 1.5 KB/s' })
     const stop = connectEvents(client, { shortestMs: 5, longestMs: 20 })
     try {
       await waitFor(() => {
@@ -156,8 +159,8 @@ describe('LiveSpeedCard', () => {
 
       emitEvent('live.changed', JSON.stringify(point(4, [4_200_000, 90_000])))
 
-      expect(await screen.findByText('Downloading 4.2 MB/s')).toBeInTheDocument()
-      expect(screen.getByText('Uploading 90.0 KB/s')).toBeInTheDocument()
+      expect(await screen.findByRole('group', { name: 'Download 4.2 MB/s' })).toBeInTheDocument()
+      expect(screen.getByRole('group', { name: 'Upload 90.0 KB/s' })).toBeInTheDocument()
     } finally {
       stop()
     }

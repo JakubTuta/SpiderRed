@@ -7,7 +7,7 @@ import { api, fake, problem } from '@/test/handlers'
 import { renderApp, renderWithProviders } from '@/test/render'
 import { server } from '@/test/server'
 
-import { QualityCard } from './quality-card'
+import { QualityCards } from './quality-cards'
 
 function link(overrides: Partial<LinkQuality> = {}): LinkQuality {
   return {
@@ -24,16 +24,16 @@ function link(overrides: Partial<LinkQuality> = {}): LinkQuality {
   }
 }
 
-describe('QualityCard', () => {
+describe('QualityCards', () => {
   it('says it is loading while the answer is not here yet', () => {
-    renderWithProviders(<QualityCard />)
+    renderWithProviders(<QualityCards />)
 
     expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument()
   })
 
   it('says so when the answer could not be loaded, and can try again', async () => {
     server.use(http.get(api('/api/v1/quality'), () => problem(500, 'The check is not available.')))
-    renderWithProviders(<QualityCard />)
+    renderWithProviders(<QualityCards />)
 
     expect(await screen.findByText('The check is not available.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
@@ -53,16 +53,22 @@ describe('QualityCard', () => {
       summary: 'Your home network is fine. The slowness is beyond your router.',
       everySeconds: 5,
     }
-    renderWithProviders(<QualityCard />)
+    renderWithProviders(<QualityCards />)
 
     expect(
       await screen.findByText('Your home network is fine. The slowness is beyond your router.'),
     ).toBeInTheDocument()
-    const rows = screen.getAllByRole('listitem')
-    expect(rows[0]).toHaveTextContent('Your router: Good · answers in 2 ms · 0 % lost')
-    expect(rows[1]).toHaveTextContent(
-      'The internet (name server): Poor · answers in 150 ms · 3.5 % lost',
-    )
+    const home = within(screen.getByRole('group', { name: 'Inside your home' }))
+    expect(home.getByText('Good')).toBeInTheDocument()
+    expect(home.getByText('Your router · 192.168.1.1')).toBeInTheDocument()
+    expect(home.getByText('0 %')).toBeInTheDocument()
+    expect(home.getByText('2 ms')).toBeInTheDocument()
+    const internet = within(screen.getByRole('group', { name: 'Out to the internet' }))
+    expect(internet.getByText('Poor')).toBeInTheDocument()
+    expect(internet.getByText('Name server this PC uses · 1.1.1.1')).toBeInTheDocument()
+    expect(internet.getByText('3.5 %')).toBeInTheDocument()
+    expect(internet.getByText('150 ms')).toBeInTheDocument()
+    expect(internet.getByRole('img', { name: /3 pings, 1 with no answer/ })).toBeInTheDocument()
   })
 
   it('leaves out the internet when this PC asks its router for names', async () => {
@@ -73,10 +79,12 @@ describe('QualityCard', () => {
       summary: 'Your home network is working well.',
       everySeconds: 5,
     }
-    renderWithProviders(<QualityCard />)
+    renderWithProviders(<QualityCards />)
 
     await screen.findByText('Your home network is working well.')
-    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+    const internet = within(screen.getByRole('group', { name: 'Out to the internet' }))
+    expect(internet.getByText(/asks your router for names/)).toBeInTheDocument()
+    expect(internet.queryByText('Good')).not.toBeInTheDocument()
   })
 
   it('says an address that ignores pings is not the connection’s fault', async () => {
@@ -93,10 +101,11 @@ describe('QualityCard', () => {
       summary: 'Your home network is working well.',
       everySeconds: 5,
     }
-    renderWithProviders(<QualityCard />)
+    renderWithProviders(<QualityCards />)
 
     expect(await screen.findByText('Does not answer pings')).toBeInTheDocument()
-    expect(screen.getByText('· 100 % lost')).toBeInTheDocument()
+    expect(screen.getByText(/That is not the connection.s fault/)).toBeInTheDocument()
+    expect(screen.getByText('100 %')).toBeInTheDocument()
   })
 
   it('says it is switched off and links to Settings', async () => {
