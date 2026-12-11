@@ -61,7 +61,11 @@ export function StatusBar({ live }: { live: boolean }) {
       aria-label="Status"
       className="relative z-5 flex h-[38px] flex-none items-center gap-0.5 overflow-x-auto border-t border-border bg-bar px-2 text-[13px]"
     >
-      <BarLink to="/speed" title="This PC's speed right now">
+      <BarLink
+        to="/speed"
+        title="What this PC downloads and uploads right now. This is not your top speed: run the speed test on Speed and quality for that."
+      >
+        <span className="text-muted-foreground">Now</span>
         <Icon name="down" size={16} className="text-chart" />
         <b className="font-semibold text-foreground tabular-nums">
           {last ? rate(last.downloadBytesPerSec) : '–'}

@@ -251,7 +251,7 @@ describe('DevicePage', () => {
     await renderApp('/devices/2')
 
     expect(await screen.findByRole('heading', { name: 'This PC', level: 1 })).toBeVisible()
-    const speed = await screen.findByRole('region', { name: 'Speed right now' })
+    const speed = await screen.findByRole('region', { name: 'Traffic right now' })
     expect(await within(speed).findByRole('group', { name: 'Download 2.4 MB/s' })).toBeVisible()
     const now = screen.getByRole('region', { name: 'Programs using the network now' })
     expect(await within(now).findByText('vivaldi')).toBeVisible()
@@ -275,7 +275,7 @@ describe('DevicePage', () => {
     await renderApp('/devices/3')
 
     expect(await screen.findByRole('heading', { name: 'Unnamed device', level: 1 })).toBeVisible()
-    expect(screen.queryByRole('region', { name: 'Speed right now' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Traffic right now' })).not.toBeInTheDocument()
     expect(
       screen.queryByRole('region', { name: 'Programs using the network now' }),
     ).not.toBeInTheDocument()

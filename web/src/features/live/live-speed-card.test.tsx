@@ -66,6 +66,20 @@ describe('LiveSpeedCard', () => {
     ).toBeInTheDocument()
   })
 
+  it('is called traffic, and says it is not the top speed that the speed test measures', async () => {
+    fake.live = {
+      intervalMs: 2000,
+      points: [point(0, [500_000, 20_000]), point(2, [800_000, 21_000])],
+    }
+    render()
+
+    expect(await screen.findByRole('region', { name: 'Traffic right now' })).toBeInTheDocument()
+    expect(
+      await screen.findByText(/What is moving now, not your top speed\. Read from this PC/),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Speed right now')).not.toBeInTheDocument()
+  })
+
   it('starts with the whole home when the router shares its counts, and can switch to this PC', async () => {
     const user = userEvent.setup()
     fake.live = {

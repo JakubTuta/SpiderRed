@@ -16,7 +16,10 @@ import { useSettings } from '../settings/use-settings'
 import { peaks, rowsFor, type SpeedRow, type SpeedView } from './live-series'
 import { useLiveSpeed } from './use-live-speed'
 
-/** How fast this PC and the whole home move data right now, and over the last ten minutes. */
+/**
+ * How much data this PC and the whole home move right now, and over the last ten minutes. It is
+ * the traffic of this moment, not the top speed of the line: the speed test measures that.
+ */
 export function LiveSpeedCard({ network }: { network: NetworkSummary }) {
   const live = useLiveSpeed()
   const [choice, setChoice] = useState<SpeedView | null>(null)
@@ -25,21 +28,24 @@ export function LiveSpeedCard({ network }: { network: NetworkSummary }) {
   const view = choice ?? (hasHome ? 'home' : 'pc')
 
   return (
-    <Section aria-label="Speed right now">
+    <Section aria-label="Traffic right now">
       <SectionHeader
         title={
           <span className="flex items-center gap-1.5">
-            Speed right now
+            Traffic right now
             <HelpTip label="Where does this come from?">
-              This PC: SpiderRed counts what your network adapter sends and receives, every few
-              seconds. Whole home: your router counts every byte for every device. SpiderRed asks it
-              for the count, only while Search my network is on. Not every router shares this.
+              This is what is moving at this moment. It is usually far below your top speed, because
+              most of the time nothing needs the full speed. To measure the top speed, run the speed
+              test. This PC: SpiderRed counts what your network adapter sends and receives, every
+              few seconds. Whole home: your router counts every byte for every device. SpiderRed
+              asks it for the count, only while Search my network is on. Not every router shares
+              this.
             </HelpTip>
           </span>
         }
         hint={
           live.data
-            ? `${view === 'home' ? 'Read from your router, which counts every device.' : 'Read from this PC’s network adapter.'} A new point every ${String(Math.round(live.data.intervalMs / 1000))} seconds. Nothing here is saved.`
+            ? `What is moving now, not your top speed. ${view === 'home' ? 'Read from your router, which counts every device.' : 'Read from this PC’s network adapter.'} A new point every ${String(Math.round(live.data.intervalMs / 1000))} seconds. Nothing here is saved.`
             : undefined
         }
       >
@@ -64,10 +70,10 @@ export function LiveSpeedCard({ network }: { network: NetworkSummary }) {
 export function ThisPcSpeedCard() {
   const live = useLiveSpeed()
   return (
-    <Section aria-label="Speed right now">
+    <Section aria-label="Traffic right now">
       <SectionHeader
-        title="Speed right now"
-        hint="Read from this PC’s network adapter. Nothing here is saved."
+        title="Traffic right now"
+        hint="What this PC moves now, not its top speed. Read from this PC’s network adapter. Nothing here is saved."
       />
       <Query result={live}>
         {(speed) => {

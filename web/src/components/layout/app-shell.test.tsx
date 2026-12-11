@@ -53,6 +53,13 @@ describe('the page frame', () => {
     expect(await screen.findByRole('link', { name: 'Devices, 1 new' })).toBeInTheDocument()
   })
 
+  it('says Now before the speed in the bottom bar, and that it is not the top speed', async () => {
+    await renderApp('/')
+    const bar = await screen.findByRole('contentinfo', { name: 'Status' })
+    const link = within(bar).getByRole('link', { name: /^Now/ })
+    expect(link).toHaveAccessibleDescription(/not your top speed.*speed test/)
+  })
+
   it('says Paused on the Blocking link while blocking is paused', async () => {
     fake.blocking = { ...fake.blocking, state: 'paused', pausedUntil: null, pauseReason: 'user' }
     await renderApp('/')

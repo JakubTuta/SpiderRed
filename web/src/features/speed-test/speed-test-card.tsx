@@ -33,7 +33,7 @@ function Header({ children }: { children?: React.ReactNode }) {
           </HelpTip>
         </span>
       }
-      hint="Takes about 20 seconds and uses up to 200 MB of your data. It talks to a Cloudflare server."
+      hint="Measures the most your internet can do. Takes about 20 seconds and uses up to 200 MB of your data. It talks to a Cloudflare server."
     >
       {children}
     </SectionHeader>

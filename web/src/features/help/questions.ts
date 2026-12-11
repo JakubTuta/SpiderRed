@@ -80,7 +80,7 @@ export const HOW_TOS: readonly HowTo[] = [
     icon: 'speed',
     title: 'Why is my internet slow?',
     steps: [
-      'Open Speed and quality. The chart shows how fast data moves right now. If your router shares it, you see the whole home, not just this PC.',
+      'Open Speed and quality. The chart shows how much data moves right now. If your router shares it, you see the whole home, not just this PC.',
       'Look at the quality cards on the same page. They say if the trouble is in your home (Wi-Fi or cable to the router) or beyond your router, with your internet provider.',
       'In the SpiderRed app, press Test my speed on that page. It takes about 20 seconds and uses some of your data allowance. Compare the result with what your provider promises.',
       'Open Programs. A program near the top that is downloading a lot can slow everything else down.',
@@ -163,9 +163,10 @@ export const QUESTIONS: readonly Question[] = [
   },
   {
     id: 'whole-home',
-    question: 'What is "Speed right now"?',
+    question: 'What is "Traffic right now"? Why is it lower than my speed test?',
     answer: [
-      'A chart on Speed and quality of how fast data moved in the last ten minutes. "This PC" counts what the network adapter of this PC sends and receives. It needs no special rights and is not saved.',
+      'A chart on Speed and quality of how much data moved in the last ten minutes. The bar at the bottom of the window shows the latest number. It is what is moving at this moment, not your top speed. Most of the time nothing needs the full speed, so the number is small. The speed test pushes data as fast as it can for a few seconds, so it shows the most your line can do.',
+      '"This PC" counts what the network adapter of this PC sends and receives. It needs no special rights and is not saved.',
       'Your router counts all the data that goes in and out of your home. If it shares that count, "Whole home" shows how fast the whole household uses the internet, not just this PC. SpiderRed only asks your own router, and only while "Search my network" is on. Many routers do not share this. Then the page says so, and that is normal.',
     ],
   },

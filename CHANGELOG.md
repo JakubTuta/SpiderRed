@@ -4,6 +4,10 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- **Speed right now** is now **Traffic right now**, and the bottom bar says **Now** before its two numbers. They show what this PC moves at this moment, which is low when nothing needs the full speed, so they no longer look like a wrong speed next to the speed test. Their help text says so, and the speed test says it measures the most your internet can do.
+
 ## [1.1.1] - 2026-12-11
 
 ### Fixed
