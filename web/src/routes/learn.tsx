@@ -1,6 +1,6 @@
 import { createFileRoute, useLocation } from '@tanstack/react-router'
 
-import { HelpPage } from '@/features/help/help-page'
+import { LearnPage } from '@/features/help/learn-page'
 
 export const Route = createFileRoute('/learn')({
   component: Learn,
@@ -8,5 +8,5 @@ export const Route = createFileRoute('/learn')({
 
 function Learn() {
   const { hash } = useLocation()
-  return <HelpPage focus={hash} />
+  return <LearnPage focus={hash} />
 }

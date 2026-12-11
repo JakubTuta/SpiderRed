@@ -5,7 +5,7 @@ import type { GlossaryId } from '@/lib/glossary'
 interface CategoryInfo {
   /** Short words for the badge, for example "Web browser". */
   label: string
-  /** A word on the Help page that explains this kind, when there is one. */
+  /** A word on the Learn page that explains this kind, when there is one. */
   word?: GlossaryId
 }
 

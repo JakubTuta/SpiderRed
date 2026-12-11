@@ -1,3 +1,5 @@
+import type { IconName } from '@/components/kit/icon'
+
 /** A question people ask about SpiderRed, with a short answer in plain words. */
 export interface Question {
   id: string
@@ -9,6 +11,8 @@ export interface Question {
 /** Steps for something people want to do. Each step is one short sentence or two. */
 export interface HowTo {
   id: string
+  /** The icon on the card. */
+  icon: IconName
   title: string
   steps: readonly string[]
 }
@@ -16,64 +20,70 @@ export interface HowTo {
 export const HOW_TOS: readonly HowTo[] = [
   {
     id: 'find-devices',
+    icon: 'devices',
     title: 'How do I find every device on my network?',
     steps: [
       'Open Devices.',
-      'Check that "Search my network" is on. SpiderRed then asks every address at home who is there. A search takes a minute or two. Press Search now to look again at once.',
-      'Press Rename next to a device to give it a name. Phones, TVs and speakers are easier to tell apart that way. Press Details to see everything SpiderRed knows about it.',
-      'A device that is switched off or asleep may not answer. Come back later, or choose "Not online" to see the ones that went quiet.',
+      'Check that "Search my network" is on in Settings. SpiderRed then asks every address at home who is there. A search takes a minute or two. Press Search now to look again at once.',
+      'Press a device on the map or in the list, then Rename, to give it a name. Phones, TVs and speakers are easier to tell apart that way. Open the device page to see everything SpiderRed knows about it.',
+      'A device that is switched off or asleep may not answer. Come back later, or choose "Away" to see the ones that went quiet.',
     ],
   },
   {
     id: 'block-ads',
+    icon: 'shield',
     title: 'How do I block ads for the whole home?',
     steps: [
-      'Open Protection and switch on "Block ads for the whole home". It needs a Windows administrator.',
-      'Under "Home name server" press Set up… and follow the steps, so your devices ask this PC for names. It needs a change in your router or on each device.',
+      'Open Blocking and switch on "Block ads and trackers for the whole home". It needs a Windows administrator.',
+      'Under "Home name server" press "Open the setup guide" and follow the steps, so your devices ask this PC for names. It needs a change in your router or on each device.',
       'The card shows how many lookups were blocked and how many online devices ask this PC. A device that does not ask this PC is not covered.',
-      'If a website stops working, type it under "Why is a website blocked?". SpiderRed says what blocks it, and you can always allow it.',
+      'If a website stops working, type it under "Why is this blocked?". SpiderRed says what blocks it, and you can always allow it.',
       'Keep this PC on while devices use it.',
     ],
   },
   {
     id: 'block-at-night',
+    icon: 'ban',
     title: 'How do I stop a device at night?',
     steps: [
       'Set up the home name server first. See "How do I block ads for the whole home?".',
-      'Open Devices and press "Block internet…" next to the device.',
-      'Choose "On a schedule", pick the days and type two times, like 22:00 and 06:00.',
-      'To try it first, keep "Add the rule without blocking anything" switched on. Switch the rule to blocking later on the Protection page.',
+      'Open Devices, open the device and press "Stop its internet…". You can also press "New rule" on the Blocking page.',
+      'On the "When?" step choose "On set days and times", pick the days and type two times, like 22:00 and 06:00.',
+      'On the last step keep "Watch first" chosen to try it. Change the rule to acting later on the Blocking page.',
       'Keep this PC on. While it is off, the device asks the router and is not blocked.',
     ],
   },
   {
     id: 'what-is-program',
+    icon: 'programs',
     title: 'What is this program that uses the internet?',
     steps: [
-      'Open Usage. The programs that move the most data are at the top. Type in the search box to find one.',
+      'Open Programs. The programs that move the most data are at the top. Type in the search box to find one.',
       'Press the question mark next to a name to read what it is and who made it. SpiderRed says how sure it is.',
       'If you still do not know it, look up its file name on the internet before you block it.',
     ],
   },
   {
     id: 'watch-live',
+    icon: 'feed',
     title: 'How do I see what is happening on my network right now?',
     steps: [
-      'Open Live. Every new connection, website lookup and block shows up as a line, newest first.',
+      'Open Live feed. Every new connection, website lookup and block shows up as a line, newest first.',
       'Press Pause to stop the list while you read. Press Resume to go on.',
       'Choose Connections, Lookups, Blocked, Data or Devices to see one kind of line. Type in the search box to find a program, a website or a device.',
-      'Press Details under a line to see the address, the port and how much data moved.',
+      'Each line shows the address, the port and how much data moved.',
       'Lines about other devices need the home name server. SpiderRed keeps the lines in memory only, so they are gone when it restarts.',
     ],
   },
   {
     id: 'internet-slow',
+    icon: 'speed',
     title: 'Why is my internet slow?',
     steps: [
-      'Open Home. The speed chart shows how fast data moves right now. If your router shares it, you see the whole home, not just this PC.',
-      'Look at Connection quality on Home. It says if the trouble is in your home (Wi-Fi or cable to the router) or beyond your router, with your internet provider.',
-      'In the SpiderRed app, press Test my speed on Home. It takes about 20 seconds and uses some of your data allowance. Compare the result with what your provider promises.',
-      'Open Usage. A program near the top that is downloading a lot can slow everything else down.',
+      'Open Speed and quality. The chart shows how fast data moves right now. If your router shares it, you see the whole home, not just this PC.',
+      'Look at the quality cards on the same page. They say if the trouble is in your home (Wi-Fi or cable to the router) or beyond your router, with your internet provider.',
+      'In the SpiderRed app, press Test my speed on that page. It takes about 20 seconds and uses some of your data allowance. Compare the result with what your provider promises.',
+      'Open Programs. A program near the top that is downloading a lot can slow everything else down.',
       'Open Devices and look for a device that is online and busy, such as a TV that is streaming.',
       'Restart your router if nothing stands out. Wait a minute and look again.',
     ],
@@ -93,7 +103,7 @@ export const QUESTIONS: readonly Question[] = [
     id: 'internet',
     question: 'Does SpiderRed connect to the internet?',
     answer: [
-      'For a few things only, each from a fixed web address. Once a day the app asks GitHub whether a new version exists. You can switch this off in Settings. If you switch on a block list, the background helper downloads that list from its maker, now and then. And when you press Test my speed on Home, the app moves some test data to and from a Cloudflare server. It never does that by itself.',
+      'For a few things only, each from a fixed web address. Once a day the app asks GitHub whether a new version exists. You can switch this off in Settings. If you switch on a block list, the background helper downloads that list from its maker, now and then. And when you press Test my speed on Speed and quality, the app moves some test data to and from a Cloudflare server. It never does that by itself.',
       'None of these requests says who you are or anything about your network or devices. SpiderRed also sends a tiny ping to your router and to your name server to check the connection. You can switch that off in Settings. Everything else SpiderRed shows is read on your own PC and stays there.',
     ],
   },
@@ -117,7 +127,7 @@ export const QUESTIONS: readonly Question[] = [
     question: 'What does "Search my network" do?',
     answer: [
       'It asks each address on your home network whether a device is there. A device that is awake answers with its hardware address. A search takes a minute or two and repeats every 5 minutes. Then it asks the devices it found what they are called.',
-      'The messages are tiny and stay inside your home. It is on when you first install SpiderRed, and you can turn it off on the Devices page. If it is off, SpiderRed lists only devices this PC has talked to lately.',
+      'The messages are tiny and stay inside your home. It is on when you first install SpiderRed, and you can turn it off in Settings. If it is off, SpiderRed lists only devices this PC has talked to lately.',
     ],
   },
   {
@@ -153,10 +163,10 @@ export const QUESTIONS: readonly Question[] = [
   },
   {
     id: 'whole-home',
-    question: 'What is "Internet speed right now"?',
+    question: 'What is "Speed right now"?',
     answer: [
-      'A chart on Home of how fast data moved in the last ten minutes. "This PC" counts what the network adapter of this PC sends and receives. It needs no special rights and is not saved.',
-      'Your router counts all the data that goes in and out of your home. If it shares that count, "Whole home" shows how fast the whole household uses the internet, not just this PC. SpiderRed only asks your own router, and only while "Search my network" is on. Many routers do not share this. Then Home says so, and that is normal.',
+      'A chart on Speed and quality of how fast data moved in the last ten minutes. "This PC" counts what the network adapter of this PC sends and receives. It needs no special rights and is not saved.',
+      'Your router counts all the data that goes in and out of your home. If it shares that count, "Whole home" shows how fast the whole household uses the internet, not just this PC. SpiderRed only asks your own router, and only while "Search my network" is on. Many routers do not share this. Then the page says so, and that is normal.',
     ],
   },
   {
@@ -171,7 +181,7 @@ export const QUESTIONS: readonly Question[] = [
     id: 'history',
     question: 'How long does SpiderRed keep history? How do I delete it?',
     answer: [
-      'One month, unless you choose one week, three months or one year under "Keep history for" on the Past view of the Usage page. Choosing a shorter time deletes the older history right away. "Delete history" on the same page removes all of it. Your devices and their names stay.',
+      'One month, unless you choose one week, three months or one year under "Keep history for" in Settings. Choosing a shorter time deletes the older history right away. "Delete all history" in Settings removes all of it. Your devices and their names stay.',
       'For each minute, hour and day it saves how much was downloaded and uploaded, the names of the programs and websites that used it, and how long each device was online. It never saves what was sent or received.',
     ],
   },
@@ -179,7 +189,7 @@ export const QUESTIONS: readonly Question[] = [
     id: 'name-server',
     question: 'What is the home name server?',
     answer: [
-      'An advanced choice on the Protection page, off until you set it up. Before a device opens a website, it asks a "name server" where that website lives. Normally that is your router. When you set up the home name server, your devices ask this PC instead. SpiderRed passes each question on to the name server this PC already uses and sends the answer back unchanged. It counts how often each device asked for each name. It never sees what a device does on the website.',
+      'An advanced choice on the Blocking page, off until you set it up. Before a device opens a website, it asks a "name server" where that website lives. Normally that is your router. When you set up the home name server, your devices ask this PC instead. SpiderRed passes each question on to the name server this PC already uses and sends the answer back unchanged. It counts how often each device asked for each name. It never sees what a device does on the website.',
       'You need the installed SpiderRed with its background helper, a home network that Windows calls "private", and either a router that lets you change the name server it hands out, or a few minutes to set it by hand on each device you want to see. This PC has to stay on. If it sleeps, devices use their backup name server, which should be your router.',
       'Some phones and browsers send their questions straight to a company and skip this PC. The page shows which devices asked and which did not.',
     ],
@@ -188,7 +198,7 @@ export const QUESTIONS: readonly Question[] = [
     id: 'undo-name-server',
     question: 'How do I undo the home name server?',
     answer: [
-      'Turn it off on the Protection page. SpiderRed closes the way in on this PC and removes the two Windows firewall rules it added. Then change your router back, so it hands out its own name server again. Until you do, your devices use their backup name server, so they keep working. Uninstalling SpiderRed removes the firewall rules too.',
+      'Turn it off on the Blocking page. SpiderRed closes the way in on this PC and removes the two Windows firewall rules it added. Then change your router back, so it hands out its own name server again. Until you do, your devices use their backup name server, so they keep working. Uninstalling SpiderRed removes the firewall rules too.',
     ],
   },
   {
@@ -196,7 +206,7 @@ export const QUESTIONS: readonly Question[] = [
     question: 'Can SpiderRed read my router?',
     answer: [
       'Only if your router lets a program ask it. Most home routers do not, and many that come from an internet provider are locked. Today SpiderRed knows one make, Halny (also sold as Fibrain), and that part has not been tried on a real Halny yet.',
-      'To find out, open Settings, find "Read my router" (it sits under "More" when SpiderRed does not know your router) and press Connect…. You need the user name and password the router wants. If the router says no, nothing is saved and nothing changes. SpiderRed only reads and never changes your router. The password is kept locked, so only the background helper can open it, and you can forget it at any time. The router is asked over your home network without a lock, so another device at home could read the login while it travels.',
+      'To find out, open Settings, find "Read my router" under "Advanced" and press Connect…. You need the user name and password the router wants. If the router says no, nothing is saved and nothing changes. SpiderRed only reads and never changes your router. The password is kept locked, so only the background helper can open it, and you can forget it at any time. The router is asked over your home network without a lock, so another device at home could read the login while it travels.',
     ],
   },
   {

@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { CircleHelp } from 'lucide-react'
 
 import type { About } from '@/api/generated/About'
-import { wordAnchor } from '@/features/help/help-page'
+import { wordAnchor } from '@/features/help/word-anchor'
 import { Badge } from '@/components/ui/badge'
 import {
   Popover,
@@ -26,7 +26,7 @@ interface AboutPopoverProps {
 
 /**
  * A small "?" button that opens a box saying what a program or website is. It is a popover, not
- * a tooltip, so it can hold a link to the Help page.
+ * a tooltip, so it can hold a link to the Learn page.
  */
 export function AboutPopover({ name, about, kind }: AboutPopoverProps) {
   const title = displayTitle(name, about)

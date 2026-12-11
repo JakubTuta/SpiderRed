@@ -52,7 +52,7 @@ describe('the app', () => {
       expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
 
       await user.click(screen.getByRole('link', { name: 'Learn' }))
-      expect(await screen.findByRole('heading', { name: 'Help' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { level: 1, name: 'Learn' })).toBeInTheDocument()
       expect(screen.getByRole('link', { name: 'Learn' })).toHaveAttribute('aria-current', 'page')
     },
     SLOW_CHUNK.timeout,

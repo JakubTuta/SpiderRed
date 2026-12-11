@@ -24,9 +24,7 @@ describe('the welcome', () => {
 
     const dialog = await findWelcome()
     expect(within(dialog).getByText('Step 1 of 4')).toBeInTheDocument()
-    expect(within(dialog).getByText('What it does')).toBeInTheDocument()
-    expect(within(dialog).getByText('What it never does')).toBeInTheDocument()
-    expect(within(dialog).getByText(/never reads what you send or receive/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/what is happening on your home network/)).toBeInTheDocument()
     expect(within(dialog).queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
   })
 
@@ -46,10 +44,11 @@ describe('the welcome', () => {
 
     await user.click(within(await findWelcome()).getByRole('button', { name: 'Next' }))
 
-    const dialog = await findWelcome('Use it on your own network')
+    const dialog = await findWelcome('What it never does')
     expect(within(dialog).getByText('Step 2 of 4')).toBeInTheDocument()
-    expect(within(dialog).getByText(/networks that you own or look after/)).toBeInTheDocument()
-    expect(within(dialog).getByText(/it is kind to tell them/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/never reads what you send or receive/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/a network you own or look after/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/tell the people you live with/)).toBeInTheDocument()
   })
 
   it('goes forward and back', async () => {
@@ -59,14 +58,14 @@ describe('the welcome', () => {
 
     await user.click(within(await findWelcome()).getByRole('button', { name: 'Next' }))
     await user.click(
-      within(await findWelcome('Use it on your own network')).getByRole('button', { name: 'Next' }),
+      within(await findWelcome('What it never does')).getByRole('button', { name: 'Next' }),
     )
-    expect(await findWelcome('Your choices')).toBeInTheDocument()
+    expect(await findWelcome('Three first choices')).toBeInTheDocument()
 
     await user.click(
-      within(await findWelcome('Your choices')).getByRole('button', { name: 'Back' }),
+      within(await findWelcome('Three first choices')).getByRole('button', { name: 'Back' }),
     )
-    expect(await findWelcome('Use it on your own network')).toBeInTheDocument()
+    expect(await findWelcome('What it never does')).toBeInTheDocument()
   })
 
   it('lets the person choose, and saves each choice', async () => {
@@ -75,9 +74,9 @@ describe('the welcome', () => {
     await renderApp('/')
     await user.click(within(await findWelcome()).getByRole('button', { name: 'Next' }))
     await user.click(
-      within(await findWelcome('Use it on your own network')).getByRole('button', { name: 'Next' }),
+      within(await findWelcome('What it never does')).getByRole('button', { name: 'Next' }),
     )
-    const dialog = await findWelcome('Your choices')
+    const dialog = await findWelcome('Three first choices')
 
     const search = await within(dialog).findByRole('switch', { name: 'Search my network' })
     const notify = within(dialog).getByRole('switch', { name: 'Tell me about new devices' })
@@ -112,9 +111,9 @@ describe('the welcome', () => {
     await renderApp('/')
     await user.click(within(await findWelcome()).getByRole('button', { name: 'Next' }))
     await user.click(
-      within(await findWelcome('Use it on your own network')).getByRole('button', { name: 'Next' }),
+      within(await findWelcome('What it never does')).getByRole('button', { name: 'Next' }),
     )
-    const dialog = await findWelcome('Your choices')
+    const dialog = await findWelcome('Three first choices')
 
     await user.click(
       await within(dialog).findByRole('switch', { name: 'Send me a weekly summary' }),
@@ -132,13 +131,23 @@ describe('the welcome', () => {
     firstTime()
     const user = userEvent.setup()
     await renderApp('/')
-    for (const title of ['Welcome to SpiderRed', 'Use it on your own network', 'Your choices']) {
+    for (const title of ['Welcome to SpiderRed', 'What it never does', 'Three first choices']) {
       await user.click(within(await findWelcome(title)).getByRole('button', { name: 'Next' }))
     }
 
-    const dialog = await findWelcome('Where to find things')
+    const dialog = await findWelcome('Where things are')
     expect(within(dialog).getByText('Step 4 of 4')).toBeInTheDocument()
-    for (const place of ['Home', 'Devices', 'Usage', 'Live', 'Protection', 'Settings', 'Help']) {
+    for (const place of [
+      'Home',
+      'Devices',
+      'Programs',
+      'Speed and quality',
+      'Live feed',
+      'The past',
+      'Blocking',
+      'Learn',
+      'Settings',
+    ]) {
       expect(within(dialog).getByText(place)).toBeInTheDocument()
     }
     expect(within(dialog).queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
@@ -148,13 +157,13 @@ describe('the welcome', () => {
     firstTime()
     const user = userEvent.setup()
     await renderApp('/')
-    for (const title of ['Welcome to SpiderRed', 'Use it on your own network', 'Your choices']) {
+    for (const title of ['Welcome to SpiderRed', 'What it never does', 'Three first choices']) {
       await user.click(within(await findWelcome(title)).getByRole('button', { name: 'Next' }))
     }
     expect(welcomeSeen()).toBe(false)
 
     await user.click(
-      within(await findWelcome('Where to find things')).getByRole('button', {
+      within(await findWelcome('Where things are')).getByRole('button', {
         name: 'Start using SpiderRed',
       }),
     )
@@ -185,17 +194,30 @@ describe('the welcome', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('can be shown again from Help, and starts at the first step again', async () => {
+  it('lets the person skip it, and counts that as seen', async () => {
+    firstTime()
     const user = userEvent.setup()
-    await renderApp('/help')
+    await renderApp('/')
+
+    await user.click(within(await findWelcome()).getByRole('button', { name: 'Skip' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(welcomeSeen()).toBe(true)
+  })
+
+  it('can be shown again from Learn, and starts at the first step again', async () => {
+    const user = userEvent.setup()
+    await renderApp('/learn')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
-    await user.click(await screen.findByRole('button', { name: 'Show the welcome again' }))
+    await user.click(await screen.findByRole('button', { name: 'Show the welcome tour' }))
     const dialog = await findWelcome()
     await user.click(within(dialog).getByRole('button', { name: 'Next' }))
-    expect(await findWelcome('Use it on your own network')).toBeInTheDocument()
+    expect(await findWelcome('What it never does')).toBeInTheDocument()
     await user.click(
-      within(await findWelcome('Use it on your own network')).getByRole('button', {
+      within(await findWelcome('What it never does')).getByRole('button', {
         name: 'Close',
       }),
     )
@@ -203,7 +225,7 @@ describe('the welcome', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
-    await user.click(screen.getByRole('button', { name: 'Show the welcome again' }))
+    await user.click(screen.getByRole('button', { name: 'Show the welcome tour' }))
     const again = await findWelcome()
     expect(within(again).getByText('Step 1 of 4')).toBeInTheDocument()
   })

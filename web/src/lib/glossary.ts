@@ -4,9 +4,9 @@ interface GlossaryEntry {
   term: string
   /** The question that names the "?" button for screen readers, for example "What is a router?". */
   question: string
-  /** One or two short sentences. Shown in the small tip and on the Help page. */
+  /** One or two short sentences. Shown in the small tip and on the Learn page. */
   short: string
-  /** More detail. Shown on the Help page only. */
+  /** More detail. Shown on the Learn page only. */
   more?: string
   /** Other words people may type when they look for this one. Lower case. */
   aliases?: readonly string[]
@@ -206,7 +206,7 @@ const ENTRIES = {
     question: 'What is the home name server?',
     short:
       'It makes this PC the place where devices at home ask for website names. SpiderRed passes each question on and counts who asked.',
-    more: 'It never changes an answer. It is off until you set it up on the Protection page.',
+    more: 'It never changes an answer. It is off until you set it up on the Blocking page.',
     aliases: ['dns sensor', 'name lookups of other devices', 'dns forwarder', 'dns relay'],
   },
   'device-name-server': {
@@ -262,7 +262,7 @@ export type GlossaryId = keyof typeof ENTRIES
 /** Every word SpiderRed explains. This is the one place where the explanations live. */
 export const GLOSSARY: Record<GlossaryId, GlossaryEntry> = ENTRIES
 
-/** All entry names, in the order the Help page lists them: by term, ignoring case. */
+/** All entry names, in the order the Learn page lists them: by term, ignoring case. */
 // `Object.keys` forgets the key type. The keys of `GLOSSARY` are exactly `GlossaryId`.
 const ALL_IDS = Object.keys(GLOSSARY) as GlossaryId[]
 export const GLOSSARY_IDS: readonly GlossaryId[] = ALL_IDS.sort((a, b) =>

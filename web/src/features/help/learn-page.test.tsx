@@ -3,14 +3,14 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
 import { GLOSSARY, GLOSSARY_IDS } from '@/lib/glossary'
-import { renderWithProviders } from '@/test/render'
+import { renderApp, renderWithProviders } from '@/test/render'
 
-import { HelpPage } from './help-page'
+import { LearnPage } from './learn-page'
 import { HOW_TOS, QUESTIONS } from './questions'
 
-describe('the Help page', () => {
+describe('the Learn page', () => {
   it('explains every word, each under its own heading', () => {
-    renderWithProviders(<HelpPage />)
+    renderWithProviders(<LearnPage />)
     const words = screen.getByRole('region', { name: 'Words explained' })
     for (const id of GLOSSARY_IDS) {
       const entry = GLOSSARY[id]
@@ -21,45 +21,56 @@ describe('the Help page', () => {
 
   it('answers the questions people ask, each in a section that opens', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<HelpPage />)
-    const questions = screen.getByRole('region', { name: 'Questions people ask' })
+    renderWithProviders(<LearnPage />)
+    const questions = screen.getByRole('region', { name: 'Common questions' })
 
     for (const item of QUESTIONS) {
-      expect(within(questions).getByText(item.question)).toBeInTheDocument()
+      expect(within(questions).getByRole('button', { name: item.question })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      )
     }
     const first = QUESTIONS[0]
     if (!first) throw new Error('no questions')
-    const answer = within(questions).getByText(first.answer[0] ?? '')
-    expect(answer).not.toBeVisible()
+    const answer = first.answer[0] ?? ''
+    expect(within(questions).queryByText(answer)).not.toBeInTheDocument()
 
-    await user.click(within(questions).getByText(first.question))
+    await user.click(within(questions).getByRole('button', { name: first.question }))
 
-    expect(answer).toBeVisible()
+    expect(within(questions).getByText(answer)).toBeVisible()
   })
 
   it('walks through the things people want to do, step by step', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<HelpPage />)
-    const howTo = screen.getByRole('region', { name: 'How do I…?' })
+    renderWithProviders(<LearnPage />)
+    const howTo = screen.getByRole('region', { name: 'How do I…' })
 
     expect(HOW_TOS).toHaveLength(6)
     for (const item of HOW_TOS) {
-      expect(within(howTo).getByText(item.title)).toBeInTheDocument()
+      expect(within(howTo).getByRole('button', { name: item.title })).toBeInTheDocument()
     }
     const first = HOW_TOS[0]
     if (!first) throw new Error('no how-to')
-    const steps = within(howTo).getByRole('list', { name: `Steps: ${first.title}`, hidden: true })
-    expect(steps).not.toBeVisible()
+    expect(within(howTo).queryByRole('list', { name: `Steps: ${first.title}` })).toBeNull()
 
-    await user.click(within(howTo).getByText(first.title))
+    await user.click(within(howTo).getByRole('button', { name: first.title }))
 
-    expect(steps).toBeVisible()
+    const steps = within(howTo).getByRole('list', { name: `Steps: ${first.title}` })
     expect(within(steps).getAllByRole('listitem')).toHaveLength(first.steps.length)
+  })
+
+  it('names only pages that exist', () => {
+    const text = [
+      ...HOW_TOS.flatMap((item) => item.steps),
+      ...QUESTIONS.flatMap((item) => item.answer),
+    ].join(' ')
+    expect(text).not.toMatch(/\b(Open|the) (Usage|Protection|Help)\b/)
+    expect(text).not.toMatch(/Protection page|Usage page/)
   })
 
   it('narrows the list as the person types', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<HelpPage />)
+    renderWithProviders(<LearnPage />)
 
     await user.type(screen.getByRole('searchbox', { name: 'Find a word' }), 'router')
 
@@ -70,7 +81,7 @@ describe('the Help page', () => {
 
   it('finds a word by another name it goes by', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<HelpPage />)
+    renderWithProviders(<LearnPage />)
 
     await user.type(screen.getByRole('searchbox', { name: 'Find a word' }), 'dns')
 
@@ -79,7 +90,7 @@ describe('the Help page', () => {
 
   it('says so when no word matches', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<HelpPage />)
+    renderWithProviders(<LearnPage />)
 
     await user.type(screen.getByRole('searchbox', { name: 'Find a word' }), 'zzzzqq')
 
@@ -88,7 +99,12 @@ describe('the Help page', () => {
   })
 
   it('moves to the word that the address names', () => {
-    renderWithProviders(<HelpPage focus="word-cdn" />)
+    renderWithProviders(<LearnPage focus="word-cdn" />)
     expect(screen.getByRole('heading', { name: 'Delivery network (CDN)' })).toHaveFocus()
+  })
+
+  it('is the page that the menu calls Learn', async () => {
+    await renderApp('/learn')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Learn' })).toBeInTheDocument()
   })
 })

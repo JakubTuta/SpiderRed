@@ -127,7 +127,7 @@ export function ruleIsBlocking(
   return status?.state !== 'paused' && blocksNow(rule)
 }
 
-/** The sentence of the Protection page when blocking is on: everything that is stopped now. */
+/** The sentence of the Blocking page when blocking is on: everything that is stopped now. */
 export function blockingOnSentence(
   status: Pick<BlockingStatus, 'blockedPrograms' | 'blockedDevices' | 'nameRulesWaiting'>,
   rules: Rule[],
