@@ -1,0 +1,75 @@
+name: Tag release
+
+# A commit pushed to main whose subject is "chore: release 1.2.3" (or "chore: release v1.2.3",
+# or "chore: release 1.2.3-beta.1") tags that commit and starts the Release workflow on the tag.
+# Release builds, tests, installs and makes a DRAFT release; a person still presses "Publish
+# release" (ADR-028). Any other commit does nothing.
+#
+# Before it tags, it runs the same check as Release: the version must equal the one in Cargo.toml
+# and CHANGELOG.md must have a "## [1.2.3]" section. A wrong commit therefore leaves no tag behind.
+#
+# Why it starts Release by hand: a tag pushed with the workflow's own token does not start other
+# workflows (GitHub rule), but a "workflow_dispatch" does. Release run from a tag this way behaves
+# exactly like Release run from a tag a person pushed.
+on:
+  push:
+    branches: [main]
+
+# Per commit, so a later push can never cancel a release commit that is still waiting.
+concurrency:
+  group: tag-release-${{ github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Tag and start the release
+    # Skips every ordinary push without starting a runner.
+    if: "startsWith(github.event.head_commit.message, 'chore: release ')"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the tag
+      actions: write # start the Release workflow
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.11
+
+      - name: Read the version from the commit subject
+        id: version
+        env:
+          # Through the environment, never pasted into the script: a commit message is untrusted text.
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          subject="$(printf '%s' "$MESSAGE" | head -n 1)"
+          if [[ ! "$subject" =~ ^chore:\ release\ v?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?)$ ]]; then
+            echo "::error::The subject must be 'chore: release 1.2.3' (or v1.2.3, or 1.2.3-beta.1), nothing after it."
+            exit 1
+          fi
+          echo "tag=v${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+
+      - name: The tag matches the version and the changelog
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: bun scripts/release-manifest.ts --check-tag "$TAG"
+
+      - name: The tag is new
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "::error::The tag $TAG already exists. Delete it first, or raise the version."
+            exit 1
+          fi
+
+      - name: Tag this commit and start Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

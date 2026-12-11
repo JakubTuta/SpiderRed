@@ -184,9 +184,10 @@ A release is a tag. The workflow (`.github/workflows/release.yml`) builds, tests
 1. Run `bun run data:oui` and `bun run data:psl`, read the diffs, commit. Add programs and websites you learned about to the service lists.
 2. Raise the version in `[workspace.package]` of `Cargo.toml` (the only place). Run `cargo check` so `Cargo.lock` follows.
 3. In `CHANGELOG.md`, turn the `Unreleased` lines into `## [x.y.z] - YYYY-MM-DD` and leave a new empty `Unreleased` above. The workflow refuses a tag with no such section and uses it as the release notes and as the text the app shows in Settings, so write it for users.
-4. `bun run check` must be green. Commit as `chore: release x.y.z`.
-5. **Dry run:** GitHub, Actions, Release, **Run workflow** on `main`. It does everything except make a release.
-6. `git tag vX.Y.Z` and `git push origin main vX.Y.Z`. A tag with a dash (`v0.3.0-beta.1`) makes a pre-release that the app never offers.
+4. `bun run check` must be green. Commit as `chore: release x.y.z` (or `chore: release vx.y.z`; the subject is the trigger, see step 6).
+5. **Dry run, before you push that commit:** GitHub, Actions, Release, **Run workflow** on `main`. It does everything except make a release. It builds `main` without the version bump, which is the only difference.
+6. `git push origin main`. The workflow `.github/workflows/release-on-commit.yml` sees the subject `chore: release x.y.z`, runs the tag check of `release.yml` (version equals `Cargo.toml`, `CHANGELOG.md` has the section), tags the commit `vx.y.z` and starts `release.yml` on the tag. Any other subject does nothing. A wrong version or an existing tag fails that run with a message and leaves no tag. By hand it still works: `git tag vX.Y.Z` and `git push origin vX.Y.Z`. A tag with a dash (`v0.3.0-beta.1`) makes a pre-release that the app never offers.
+   - If `release.yml` fails after the tag exists, fix the cause, then re-run its failed jobs. If the fix needs a new commit, delete the tag (`git push origin :refs/tags/vX.Y.Z`) and push the release commit again.
 7. Open the draft. It must hold the installer, its `.sig` and `latest.json`. Do the **antivirus submissions** with the installer.
 8. Press **Publish release**. `releases/latest/download/latest.json` then names this version and installed apps offer it within a day.
 9. The first time, and after any installer change: install the previous release, press **Check now** in Settings. It must offer the new version, install it and open again with the service running and **Start SpiderRed when I sign in** still set.
