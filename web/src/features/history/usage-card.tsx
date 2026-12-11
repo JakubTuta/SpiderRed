@@ -20,9 +20,13 @@ const UNAVAILABLE: Record<UsageScope, string> = {
   home: 'We could not measure the whole home. Turn on Search my network on the Devices page. Not every router shares its counts, and nothing is wrong if yours does not.',
 }
 
-/** How much data moved over the range, as bars. Striped bars were not measured, which is not zero. */
-export function UsageCard({ history }: { history: UsageHistory }) {
-  const [scope, setScope] = useState<UsageScope>('pc')
+/**
+ * How much data moved over the range, as bars. Striped bars were not measured, which is not zero.
+ * With `only`, the card shows that scope and has no switch.
+ */
+export function UsageCard({ history, only }: { history: UsageHistory; only?: UsageScope }) {
+  const [choice, setScope] = useState<UsageScope>('pc')
+  const scope = only ?? choice
   const view = usageView(history.items, history.resolution, scope)
   const who = scope === 'pc' ? 'This PC' : 'The whole home'
   const gaps = view.measuredSeconds < view.totalSeconds
@@ -38,7 +42,9 @@ export function UsageCard({ history }: { history: UsageHistory }) {
         }
       >
         <div className="flex flex-col items-end gap-2">
-          <Segmented label="Whose data" value={scope} onChange={setScope} options={SCOPES} />
+          {only === undefined ? (
+            <Segmented label="Whose data" value={scope} onChange={setScope} options={SCOPES} />
+          ) : null}
           {view.measuredSeconds > 0 ? (
             <p className="text-[13px] text-muted-foreground">
               Measured {formatDuration(view.measuredSeconds)} of {formatDuration(view.totalSeconds)}

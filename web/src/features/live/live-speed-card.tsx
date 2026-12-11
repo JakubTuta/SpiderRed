@@ -60,6 +60,62 @@ export function LiveSpeedCard({ network }: { network: NetworkSummary }) {
   )
 }
 
+/** The speed of this PC alone, for the page of this PC. */
+export function ThisPcSpeedCard() {
+  const live = useLiveSpeed()
+  return (
+    <Section aria-label="Speed right now">
+      <SectionHeader
+        title="Speed right now"
+        hint="Read from this PC’s network adapter. Nothing here is saved."
+      />
+      <Query result={live}>
+        {(speed) => {
+          const rows = rowsFor('pc', speed.points)
+          const latest = rows.at(-1)
+          return (
+            <ThisPcBody
+              rows={rows}
+              intervalMs={speed.intervalMs}
+              received={latest?.received}
+              sent={latest?.sent}
+            />
+          )
+        }}
+      </Query>
+    </Section>
+  )
+}
+
+function ThisPcBody({
+  rows,
+  intervalMs,
+  received,
+  sent,
+}: {
+  rows: SpeedRow[]
+  intervalMs: number
+  received: number | null | undefined
+  sent: number | null | undefined
+}) {
+  const { rate } = useRateUnit()
+  return (
+    <div className="flex flex-col gap-4">
+      {received != null && sent != null ? (
+        <div className="flex flex-wrap gap-x-10 gap-y-3">
+          <Figure label="Download" value={rate(received)} swatch="solid" />
+          <Figure label="Upload" value={rate(sent)} swatch="dashed" />
+        </div>
+      ) : (
+        <Notice tone="neutral" role="status">
+          Measuring… The first speed shows in a few seconds.
+        </Notice>
+      )}
+      {rows.length > 1 ? <Chart rows={rows} intervalMs={intervalMs} view="pc" /> : null}
+    </div>
+  )
+}
+
 function Body({
   speed,
   network,

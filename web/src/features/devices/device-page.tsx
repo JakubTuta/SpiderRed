@@ -38,6 +38,7 @@ import {
 import { MergeDeviceDialog } from './merge-device-dialog'
 import { NAME_MAX, nameToSave } from './rename-device-dialog'
 import { presenceDays } from './presence-days'
+import { ThisPcCards } from './this-pc-cards'
 import { useDevice, useRenameDevice } from './use-devices'
 
 const route = getRouteApi('/devices/$id')
@@ -87,6 +88,7 @@ function Page({ detail }: { detail: DeviceDetail }) {
           <Lookups id={device.id} name={device.name} />
         </>
       ) : null}
+      {device.isThisPc ? <ThisPcCards /> : null}
       <Technical detail={detail} />
     </>
   )

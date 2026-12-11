@@ -202,6 +202,85 @@ describe('DevicePage', () => {
     expect(screen.getByRole('button', { name: /Stop its internet/ })).toBeDisabled()
   })
 
+  it('shows what this PC is doing: its speed, busiest programs and data this week', async () => {
+    fake.live = {
+      intervalMs: 2000,
+      points: [
+        {
+          at: '2026-12-10T10:00:00Z',
+          thisPc: { downloadBytesPerSec: 2_300_000, uploadBytesPerSec: 120_000 },
+          wholeHome: null,
+        },
+        {
+          at: '2026-12-10T10:00:02Z',
+          thisPc: { downloadBytesPerSec: 2_400_000, uploadBytesPerSec: 130_000 },
+          wholeHome: null,
+        },
+      ],
+    }
+    fake.traffic = {
+      available: true,
+      items: [{ program: 'vivaldi', downloadBytesPerSec: 1_500_000, uploadBytesPerSec: 30_000 }],
+    }
+    fake.history.usage = [
+      {
+        start: '2026-12-09T00:00:00Z',
+        watchedSeconds: 86_400,
+        thisPcReceivedBytes: 5_000_000_000,
+        thisPcSentBytes: 200_000_000,
+        thisPcMeasuredSeconds: 86_400,
+        homeReceivedBytes: 0,
+        homeSentBytes: 0,
+        homeMeasuredSeconds: 0,
+      },
+    ]
+    fake.history.programs = {
+      items: [
+        {
+          name: 'vivaldi',
+          receivedBytes: 3_000_000_000,
+          sentBytes: 50_000_000,
+          about: null,
+          includes: [],
+        },
+      ],
+      otherReceivedBytes: 0,
+      otherSentBytes: 0,
+      kinds: [],
+    }
+    await renderApp('/devices/2')
+
+    expect(await screen.findByRole('heading', { name: 'This PC', level: 1 })).toBeVisible()
+    const speed = await screen.findByRole('region', { name: 'Speed right now' })
+    expect(await within(speed).findByRole('group', { name: 'Download 2.4 MB/s' })).toBeVisible()
+    const now = screen.getByRole('region', { name: 'Programs using the network now' })
+    expect(await within(now).findByText('vivaldi')).toBeVisible()
+    expect(within(now).getByText('Down 1.5 MB/s · Up 30.0 KB/s')).toBeVisible()
+    expect(within(now).getByRole('link', { name: /Open the Programs page/ })).toHaveAttribute(
+      'href',
+      '/programs',
+    )
+    const used = await screen.findByRole('region', { name: 'Data used' })
+    expect(within(used).getByText(/This PC downloaded 5\.0 GB and uploaded 200 MB/)).toBeVisible()
+    expect(within(used).queryByRole('button', { name: 'Whole home' })).not.toBeInTheDocument()
+    const top = await screen.findByRole('region', {
+      name: 'Programs that used the most data this week',
+    })
+    expect(within(top).getByText('vivaldi')).toBeVisible()
+    // What other devices have, and a PC cannot: lookups come from the name server of the home.
+    expect(screen.queryByRole('region', { name: 'What it looked up most' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the cards of this PC off the page of every other device', async () => {
+    await renderApp('/devices/3')
+
+    expect(await screen.findByRole('heading', { name: 'Unnamed device', level: 1 })).toBeVisible()
+    expect(screen.queryByRole('region', { name: 'Speed right now' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('region', { name: 'Programs using the network now' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('renames the device from its page, and takes the name back', async () => {
     const user = userEvent.setup()
     await renderApp('/devices/3')
