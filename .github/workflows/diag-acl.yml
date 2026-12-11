@@ -1,0 +1,35 @@
+name: Diag ACL
+
+# Temporary. Finds out why Get-Acl gives no text in the smoke test on a runner. Deleted afterwards.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: windows-latest
+    steps:
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.11
+      - name: Ask Get-Acl the way the smoke test does
+        run: |
+          New-Item -ItemType Directory -Force D:\SpiderRedDiag | Out-Null
+          @'
+          const path = 'D:\\SpiderRedDiag'
+          const r = Bun.spawnSync(
+            ['powershell', '-NoProfile', '-Command', `(Get-Acl -LiteralPath '${path}').Sddl`],
+            { stdout: 'pipe', stderr: 'pipe' },
+          )
+          console.log('exit', r.exitCode)
+          console.log('OUT [' + r.stdout.toString() + ']')
+          console.log('ERR [' + r.stderr.toString() + ']')
+          const r2 = Bun.spawnSync(
+            ['powershell', '-NoProfile', '-Command', '$PSVersionTable.PSVersion.ToString(); $env:PSModulePath; (Get-Command Get-Acl).Source; (Get-Command powershell).Source'],
+            { stdout: 'pipe', stderr: 'pipe' },
+          )
+          console.log('INFO [' + r2.stdout.toString() + '] ERR [' + r2.stderr.toString() + ']')
+          '@ | Set-Content -Encoding utf8 $env:RUNNER_TEMP\diag.ts
+          bun $env:RUNNER_TEMP\diag.ts
