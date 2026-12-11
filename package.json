@@ -26,8 +26,5 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0"
-  },
-  "overrides": {
-    "react-is": "19.3.1"
   }
 }

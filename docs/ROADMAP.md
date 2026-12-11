@@ -150,9 +150,21 @@ Chosen after the review of 2026-12-09. Order is by value to the person at the PC
 - [x] Ad blocker as one switch, with counts per day and "Why is this blocked?" (ADR-045)
 - [x] A larger directory of services, website names grouped by owner, and ads named from the block lists (ADR-046)
 
+### M10: New look
+
+The web app rebuilt from a Claude Design handoff (ADR-047). Behavior and ground rules are the same.
+
+- [x] Design tokens, Segoe UI Variable, own icon set and a kit of reusable parts (`components/kit/`)
+- [x] New shell: menu, bottom status bar with theme toggle and alerts, helper card, redirects for old paths
+- [x] `Connection.service` and `BlockedStats.buckets` for the new screens
+- [x] Home, Devices (map and list, device page), Programs, Speed and quality, Live feed, The past
+- [x] Blocking: one page, one three-step rule window, setup guide as a window
+- [x] Learn, the welcome tour, Settings
+- [x] Charts drawn by hand; `recharts` removed
+
 ### Parking lot
 
-Wi-Fi signal and link speed of this PC in the connection quality card (`WlanQueryInterface`) · Read the router's uptime (`GetStatusInfo`) so a router restart is never mistaken for a counter wrap · Split a merged device again (undo for **Same device as…**) · Suggest merges automatically · Name the services that run inside `svchost` · Check that a program named like a Windows program runs from the Windows folder before trusting its name · A "this week so far" card (today is left out of Your week) · Pause monitoring · Per-device data use (needs the router or packet capture) · Packet capture (pktmon / Npcap) for SNI, DHCP fingerprints and ARP-spoof detection · Linux/macOS · MCP server · OTLP export · ARP interception (never in the main build). From M7: rules by directory service ("block all games") · Blocked counts for programs from WFP net events · Who changed what, for a PC that several people run · Redo after an undo · Change the timing of a rule that exists · Custom list addresses and lists of your own (needs its own ADR) · **Block…** from the Past view of Usage. From M8: more router connectors, each with its own fixture and the rules of ADR-035 (FRITZ!Box TR-064 · MikroTik REST · OpenWrt ubus · TP-Link · Orange Funbox · Netgear · ASUS) · A connector that offers `https` and pins the certificate it saw · Block a device at the router (survives a crash of SpiderRed, so it needs its own ADR about ground rule 2, "fail open").
+A flat tray icon (16 to 32 px), then switch the app and installer icon to the new mask · Wi-Fi signal and link speed of this PC in the connection quality card (`WlanQueryInterface`) · Read the router's uptime (`GetStatusInfo`) so a router restart is never mistaken for a counter wrap · Split a merged device again (undo for **Same device as…**) · Suggest merges automatically · Name the services that run inside `svchost` · Check that a program named like a Windows program runs from the Windows folder before trusting its name · A "this week so far" card (today is left out of Your week) · Pause monitoring · Per-device data use (needs the router or packet capture) · Packet capture (pktmon / Npcap) for SNI, DHCP fingerprints and ARP-spoof detection · Linux/macOS · MCP server · OTLP export · ARP interception (never in the main build). From M7: rules by directory service ("block all games") · Blocked counts for programs from WFP net events · Who changed what, for a PC that several people run · Redo after an undo · Change the timing of a rule that exists · Custom list addresses and lists of your own (needs its own ADR) · **Block…** from the Past view of Usage. From M8: more router connectors, each with its own fixture and the rules of ADR-035 (FRITZ!Box TR-064 · MikroTik REST · OpenWrt ubus · TP-Link · Orange Funbox · Netgear · ASUS) · A connector that offers `https` and pins the certificate it saw · Block a device at the router (survives a crash of SpiderRed, so it needs its own ADR about ground rule 2, "fail open").
 
 ---
 

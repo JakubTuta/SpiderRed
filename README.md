@@ -17,12 +17,17 @@ SpiderRed is a Windows app that answers simple questions, in everyday language:
 
 ## What you will see
 
-- **Home**: how this PC is connected, a chart of how fast this PC and your home use the internet over the last 10 minutes, your week in numbers, and a few things worth a look.
-- **Devices**: everything SpiderRed finds at home, with names you can change. You can search the list and press **Search now** to look again. **Details** shows everything SpiderRed knows about one device: its names, addresses, what it says about itself, when it was online and which websites it asked for. A message tells you when a new device joins.
-- **Usage**: which programs on this PC talk to the internet right now, busiest first, and to which websites. A **What is this?** button explains a program or website in plain words. **Past** shows how much data this PC and your whole home used over an hour, a day, a week, a month or a year, and when each device was online.
-- **Live**: what is happening on your network, line by line, as it happens: a program opened a connection, a device looked up a website, a lookup was blocked, a device joined. You can pause it, filter it and search it. SpiderRed keeps these lines in memory only.
-- **Protection**: one switch blocks ads and trackers for the whole home, and shows how many lookups it stopped. Type a website to see what blocks it, and allow it with one press. You can also stop a program on this PC, a device at home, or a website. Every rule can be watched first, paused and undone. Only a Windows administrator can block. Here you also find the advanced **Home name server**: your devices ask this PC where a website lives, which makes website blocking and block lists work for them.
-- **Settings** and **Help**: alerts, updates and your router, and an explanation of every word SpiderRed uses, with how-to guides and answers to common questions.
+A menu on the left has every page. A bar at the bottom shows speed, how many devices are online, how the connection is, whether blocking is on, a light and dark switch, and your alerts.
+
+- **Home**: a short sentence about how things are at home, the newest device if you have not named it yet, and your week in numbers.
+- **Devices**: everything SpiderRed finds at home, on a map or in a list, with names you can change. Press **Search now** to look again. A device page shows everything SpiderRed knows about one device: its names, addresses, when it was home this week and which websites it asked for. A message tells you when a new device joins.
+- **Programs**: which programs on this PC talk to the internet right now, busiest first, and to which websites. A **What is this?** line explains a program in plain words.
+- **Speed and quality**: how fast this PC and your home use the internet right now, how steady the way to your router and to the internet is, and a speed test you start yourself.
+- **Live feed**: what is happening on your network, line by line, as it happens: a program opened a connection, a device looked up a website, a lookup was blocked, a device joined. You can pause it, filter it and search it. SpiderRed keeps these lines in memory only.
+- **The past**: how much data this PC and your whole home used over a day, a week, a month or a year, which programs and websites used it, and when each device was home.
+- **Blocking**: one switch blocks ads and trackers for the whole home. Type a website to see what blocks it, and allow it with one press. You can also stop a program on this PC, a device at home, or a website. Every rule can be watched first, paused and undone. Only a Windows administrator can block. Here you also find the advanced **Home name server**: your devices ask this PC where a website lives, which makes website blocking and block lists work for them.
+- **Learn**: how-to guides, an explanation of every word SpiderRed uses, and answers to common questions. You can see the welcome tour again there.
+- **Settings**: light or dark, what SpiderRed watches, how long it keeps history, your router, updates and what stays private.
 
 ## What it never does
 
@@ -33,13 +38,13 @@ SpiderRed is a Windows app that answers simple questions, in everyday language:
 
 ## Privacy promise
 
-SpiderRed keeps a list of devices and a history: how much data was used, by which programs and websites, and when each device was online. It keeps this for one month unless you choose another time under **Usage**, **Past**, then deletes it for good. If you set up the Home name server, it also counts how often each device asked for each website name. It never keeps the content of anything. The **Live** page lists what just happened, but only in memory: it is gone when SpiderRed restarts.
+SpiderRed keeps a list of devices and a history: how much data was used, by which programs and websites, and when each device was online. It keeps this for one month unless you choose another time in **Settings**, then deletes it for good. If you set up the Home name server, it also counts how often each device asked for each website name. It never keeps the content of anything. The **Live feed** lists what just happened, but only in memory: it is gone when SpiderRed restarts.
 
 SpiderRed asks the internet for a few things only, and each one is a fixed web address. Once a day the app asks GitHub whether a new version exists. You can switch this off. If you switch on a block list, the background helper downloads that list from its maker, now and then. When you press **Test my speed**, the app downloads and uploads some test data from a Cloudflare server, up to about 200 MB, and never without a click. None of these requests says anything about you, your network or your devices.
 
 SpiderRed also tests your connection. Every few seconds it sends one tiny "are you there?" message (a ping) to your router, and one to the name server your PC uses to find websites. A ping carries no information about you. You can switch this off in **Settings**.
 
-Everything SpiderRed saves lives in a folder called `data` inside the folder you installed it in. You can delete all history at any time under **Usage**, **Past**.
+Everything SpiderRed saves lives in a folder called `data` inside the folder you installed it in. You can delete all history at any time in **Settings**.
 
 ## Use it only on your own network
 
@@ -69,7 +74,7 @@ Open Windows **Settings**, then **Apps**, find **SpiderRed** and choose **Uninst
 
 ## Questions
 
-Open **Help** in the app. It explains the words SpiderRed uses and answers the questions people ask most. How SpiderRed is built, what it can and cannot do, and how to report a problem privately are in [SECURITY.md](SECURITY.md).
+Open **Learn** in the app. It explains the words SpiderRed uses and answers the questions people ask most. How SpiderRed is built, what it can and cannot do, and how to report a problem privately are in [SECURITY.md](SECURITY.md).
 
 ## Credits
 

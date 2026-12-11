@@ -4,6 +4,16 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### New look
+
+- A new look for the whole app: a calmer light and dark theme, a menu on the left with nine pages (Home, Devices, Programs, Speed and quality, Live feed, The past, Blocking, Learn, Settings) and a bar at the bottom with speed, devices, connection, blocking, a light and dark switch and your alerts. The old page names still open the right page.
+- **Devices** has a map of your home next to the list, with a panel for the device you pick.
+- **The past** has one range switch, usage for this PC or the whole home, and when devices were home. Striped bars mean "not measured", which is not zero.
+- **Blocking** is one page: the state, the ad blocker with a 7-day chart, rules, "Why is this blocked?", block lists, the home name server and recent changes. One window with three steps makes a new rule, and a message with **Undo** follows.
+- **Settings** gets a theme choice (Match Windows, Light, Dark), a **Search my network** switch, and keeping and deleting history, which moved here from The past.
+- **Learn** has how-to cards, words explained and common questions. The welcome tour has four steps and a **Skip** button.
+- The window keeps the Windows title bar. Text uses Segoe UI Variable.
+
 ### Added
 
 - Desktop app with tray icon, close-to-tray and a single running copy; Windows installer; local-only API.

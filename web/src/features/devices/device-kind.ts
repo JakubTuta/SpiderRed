@@ -1,19 +1,3 @@
-import {
-  CircleHelp,
-  Gamepad2,
-  HardDrive,
-  House,
-  Cctv,
-  Monitor,
-  Printer,
-  Router,
-  Smartphone,
-  Speaker,
-  Tablet,
-  Tv,
-  type LucideIcon,
-} from 'lucide-react'
-
 import type { DeviceKind } from '@/api/generated/DeviceKind'
 import type { IconName } from '@/components/kit/icon'
 
@@ -31,22 +15,6 @@ export const kindLabels: Record<DeviceKind, string> = {
   smartHome: 'smart-home gadget',
   storage: 'network drive',
   unknown: 'device',
-}
-
-/** The icon that stands for a kind of device. */
-export const kindIcons: Record<DeviceKind, LucideIcon> = {
-  router: Router,
-  computer: Monitor,
-  phone: Smartphone,
-  tablet: Tablet,
-  tv: Tv,
-  speaker: Speaker,
-  printer: Printer,
-  gameConsole: Gamepad2,
-  camera: Cctv,
-  smartHome: House,
-  storage: HardDrive,
-  unknown: CircleHelp,
 }
 
 /** The app's own icon for a kind of device (ADR-047). */

@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { CircleHelp } from 'lucide-react'
+import { Icon } from '@/components/kit/icon'
 
 import type { About } from '@/api/generated/About'
 import { wordAnchor } from '@/features/help/word-anchor'
@@ -40,7 +40,7 @@ export function AboutPopover({ name, about, kind }: AboutPopoverProps) {
           aria-label={`What is ${title}?`}
           className="inline-flex rounded-full align-middle text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
-          <CircleHelp className="size-4" aria-hidden="true" />
+          <Icon name="unknown" size={16} />
         </button>
       </PopoverTrigger>
       <PopoverContent aria-label={`About ${title}`} className="w-80 space-y-2 text-sm">
