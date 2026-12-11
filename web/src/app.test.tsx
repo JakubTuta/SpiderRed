@@ -31,7 +31,7 @@ describe('the app', () => {
 
       await user.click(screen.getByRole('link', { name: 'Programs' }))
       expect(
-        await screen.findByRole('heading', { name: 'Programs using the network now' }),
+        await screen.findByRole('heading', { name: 'Programs on this PC', level: 1 }),
       ).toBeInTheDocument()
       expect(screen.getByRole('link', { name: 'Programs' })).toHaveAttribute('aria-current', 'page')
 
@@ -80,7 +80,7 @@ describe('the app', () => {
   it('sends the old addresses to the pages that took over', async () => {
     await renderApp('/activity')
     expect(
-      await screen.findByRole('heading', { name: 'Programs using the network now' }),
+      await screen.findByRole('heading', { name: 'Programs on this PC', level: 1 }),
     ).toBeInTheDocument()
   })
 

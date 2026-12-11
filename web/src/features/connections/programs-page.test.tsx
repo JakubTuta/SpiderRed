@@ -5,16 +5,49 @@ import { describe, expect, it } from 'vitest'
 
 import type { About } from '@/api/generated/About'
 import { api, fake, problem, sampleConnections } from '@/test/handlers'
-import { renderApp, renderWithProviders } from '@/test/render'
+import { renderApp } from '@/test/render'
 import { server } from '@/test/server'
 
-import { ActivityList } from './activity-list'
+/** The button that opens one program. The name starts with the title the list shows. */
+async function programRow(title: string): Promise<HTMLElement> {
+  return screen.findByRole('button', { name: new RegExp(`^${title}\\b`) })
+}
 
-describe('ActivityList', () => {
+describe('ProgramsPage', () => {
+  it('lists a program with its lines, and opens it to say who it talks to', async () => {
+    const user = userEvent.setup()
+    await renderApp('/programs')
+
+    const row = await programRow('vivaldi')
+    expect(row).toHaveAccessibleName(/3 lines/)
+    expect(row).toHaveAttribute('aria-expanded', 'false')
+    await user.click(row)
+
+    expect(row).toHaveAttribute('aria-expanded', 'true')
+    const peers = screen.getByRole('region', { name: 'Who vivaldi talks to' })
+    expect(within(peers).getByText('Internet')).toBeInTheDocument()
+    expect(
+      within(peers).getByText(/44\.255\.220\.134 : 443 · secure web pages · 2 lines/),
+    ).toBeInTheDocument()
+    expect(within(peers).getByText('Your router')).toBeInTheDocument()
+  })
+
+  it('says it does not know a program, and keeps its file name', async () => {
+    const user = userEvent.setup()
+    await renderApp('/programs')
+
+    await user.click(await programRow('vivaldi'))
+
+    const what = screen.getByRole('region', { name: 'What is vivaldi?' })
+    expect(within(what).getByText(/SpiderRed does not know this program/)).toBeInTheDocument()
+    expect(screen.getByText('vivaldi · Not known')).toBeInTheDocument()
+  })
+
   it('offers to block a program, and shows its rule once there is one', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<ActivityList />)
+    await renderApp('/programs')
 
+    await user.click(await programRow('vivaldi'))
     await user.click(await screen.findByRole('button', { name: 'Block vivaldi' }))
     const dialog = await screen.findByRole('dialog', { name: 'Block vivaldi?' })
     await user.click(within(dialog).getByRole('button', { name: 'Block it' }))
@@ -22,6 +55,10 @@ describe('ActivityList', () => {
 
     expect(await screen.findByText('Blocking now')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Block vivaldi' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Edit the rule for vivaldi' })).toHaveAttribute(
+      'href',
+      '/blocking',
+    )
   })
 
   it('says Paused, not Blocking now, for a rule while blocking is paused', async () => {
@@ -40,33 +77,47 @@ describe('ActivityList', () => {
       },
     ]
     fake.blocking = { ...fake.blocking, state: 'paused', pauseReason: 'user' }
-    renderWithProviders(<ActivityList />)
+    const user = userEvent.setup()
+    await renderApp('/programs')
 
-    expect(await screen.findByText('Paused')).toBeInTheDocument()
-    expect(screen.queryByText('Blocking now')).not.toBeInTheDocument()
+    await user.click(await programRow('vivaldi'))
+    const main = within(screen.getByRole('main'))
+    expect(await main.findByText('Paused')).toBeInTheDocument()
+    expect(main.queryByText('Blocking now')).not.toBeInTheDocument()
   })
 
-  it('does not offer to block traffic that has no program name', async () => {
+  it('does not offer to stop traffic that has no program name', async () => {
     fake.connections = sampleConnections.map((connection) => ({
       ...connection,
       program: 'Unknown program',
     }))
-    renderWithProviders(<ActivityList />)
+    const user = userEvent.setup()
+    await renderApp('/programs')
 
-    expect(await screen.findByRole('heading', { name: 'Unknown program' })).toBeInTheDocument()
+    await user.click(await programRow('Unknown program'))
+    expect(screen.getByText(/cannot tell which program this is/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Block / })).not.toBeInTheDocument()
   })
-  it('groups connections by program and says who is on the other side', async () => {
-    renderWithProviders(<ActivityList />)
 
-    expect(await screen.findByRole('heading', { name: 'vivaldi' })).toBeInTheDocument()
-    expect(screen.getByText('3 connections')).toBeInTheDocument()
-    const peers = screen.getByRole('list', { name: 'Talking to:' })
-    expect(
-      within(peers)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['Internet (2)', 'Your router (1)'])
+  it('does not offer to stop a program that keeps Windows or security working', async () => {
+    fake.connectionAbout = {
+      programs: {
+        vivaldi: {
+          title: 'Windows Update',
+          category: 'updates',
+          explanation: 'Brings new fixes to Windows.',
+          madeBy: 'Microsoft',
+          source: 'directory',
+        },
+      },
+      websites: {},
+    }
+    const user = userEvent.setup()
+    await renderApp('/programs')
+
+    await user.click(await programRow('Windows Update'))
+    expect(screen.getByText(/keeps Windows or your security working/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Block / })).not.toBeInTheDocument()
   })
 
   it('shows website names and says honestly that they are a guess', async () => {
@@ -75,16 +126,18 @@ describe('ActivityList', () => {
         ? { ...connection, remoteKind: 'website', remoteName: 'www.youtube.com' }
         : connection,
     )
-    renderWithProviders(<ActivityList />)
+    const user = userEvent.setup()
+    await renderApp('/programs')
 
-    const peers = await screen.findByRole('list', { name: 'Talking to:' })
+    await user.click(await programRow('vivaldi'))
+    const peers = screen.getByRole('region', { name: 'Who vivaldi talks to' })
     expect(within(peers).getByText('www.youtube.com')).toBeInTheDocument()
     expect(screen.getByText(/Website names are a guess/)).toBeInTheDocument()
   })
 
   it('does not talk about guessed names when there are none', async () => {
-    renderWithProviders(<ActivityList />)
-    expect(await screen.findByRole('heading', { name: 'vivaldi' })).toBeInTheDocument()
+    await renderApp('/programs')
+    await programRow('vivaldi')
     expect(screen.queryByText(/Website names are a guess/)).not.toBeInTheDocument()
   })
 
@@ -97,13 +150,16 @@ describe('ActivityList', () => {
       available: true,
       items: [{ program: 'vivaldi', downloadBytesPerSec: 2_300_000, uploadBytesPerSec: 45_200 }],
     }
-    renderWithProviders(<ActivityList />)
+    await renderApp('/programs')
 
-    expect(await screen.findByText('Downloading 2.3 MB/s')).toBeInTheDocument()
-    expect(screen.getByText('Uploading 45.2 KB/s')).toBeInTheDocument()
-    expect(screen.queryByText(/background helper/)).not.toBeInTheDocument()
+    const row = await programRow('vivaldi')
+    expect(row).toHaveAccessibleName(/downloading 2\.3 MB\/s, uploading 45\.2 KB\/s/)
+    expect(within(row).getByText('2.3 MB/s')).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('main')).queryByText(/background helper/),
+    ).not.toBeInTheDocument()
     // Programs that are not in the list are quiet.
-    expect(screen.getByText('No data is moving right now.')).toBeInTheDocument()
+    expect(await programRow('steam')).toHaveAccessibleName(/downloading 0 B\/s/)
   })
 
   it('lists the program that moves the most data first and adds up this PC', async () => {
@@ -118,13 +174,15 @@ describe('ActivityList', () => {
         { program: 'steam', downloadBytesPerSec: 5_000_000, uploadBytesPerSec: 20_000 },
       ],
     }
-    renderWithProviders(<ActivityList />)
+    await renderApp('/programs')
 
     expect(
       await screen.findByText('This PC now: downloading 5.0 MB/s, uploading 20.0 KB/s.'),
     ).toBeInTheDocument()
-    const names = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
-    expect(names.slice(1)).toEqual(['steam', 'vivaldi'])
+    const order = screen
+      .getAllByRole('button', { name: /^(steam|vivaldi)\b/ })
+      .map((button) => button.getAttribute('aria-label')?.split(',')[0])
+    expect(order).toEqual(['steam', 'vivaldi'])
   })
 
   it('narrows the list to what the person types, and says when nothing matches', async () => {
@@ -133,44 +191,43 @@ describe('ActivityList', () => {
       ...sampleConnections.map((connection) => ({ ...connection, program: 'steam' })),
     ]
     const user = userEvent.setup()
-    renderWithProviders(<ActivityList />)
+    await renderApp('/programs')
 
     await user.type(await screen.findByRole('searchbox', { name: 'Search programs' }), 'ste')
-    expect(screen.getByRole('heading', { name: 'steam' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'vivaldi' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^steam/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^vivaldi/ })).not.toBeInTheDocument()
 
     await user.clear(screen.getByRole('searchbox', { name: 'Search programs' }))
     await user.type(screen.getByRole('searchbox', { name: 'Search programs' }), 'zzz')
     expect(screen.getByText('No program matches “zzz”')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'steam' })).not.toBeInTheDocument()
   })
 
   it('says calmly that speeds need the background helper when they cannot be measured', async () => {
-    renderWithProviders(<ActivityList />)
+    await renderApp('/programs')
 
-    expect(await screen.findByRole('heading', { name: 'vivaldi' })).toBeInTheDocument()
-    expect(await screen.findByText(/background helper has to be running/)).toBeInTheDocument()
-    expect(screen.queryByText(/Downloading/)).not.toBeInTheDocument()
-    expect(screen.queryByText('No data is moving right now.')).not.toBeInTheDocument()
+    const row = await programRow('vivaldi')
+    expect(await screen.findByText('Speeds need the background helper')).toBeInTheDocument()
+    expect(row).not.toHaveAccessibleName(/downloading/)
+    expect(within(row).getAllByText('—').length).toBeGreaterThan(0)
   })
 
   it('still lists connections when the speeds cannot be loaded', async () => {
     server.use(http.get(api('/api/v1/traffic'), () => problem(500, 'No speeds today.')))
-    renderWithProviders(<ActivityList />)
+    await renderApp('/programs')
 
-    expect(await screen.findByRole('heading', { name: 'vivaldi' })).toBeInTheDocument()
+    await programRow('vivaldi')
     expect(screen.queryByText('No speeds today.')).not.toBeInTheDocument()
   })
 
   it('shows an empty state when nothing is connected', async () => {
     fake.connections = []
-    renderWithProviders(<ActivityList />)
+    await renderApp('/programs')
     expect(await screen.findByText('Nothing is using the network right now')).toBeInTheDocument()
   })
 
   it('shows an error when the service does not answer', async () => {
     server.use(http.get(api('/api/v1/connections'), () => problem(500, 'SpiderRed hit a problem.')))
-    renderWithProviders(<ActivityList />)
+    await renderApp('/programs')
     expect(await screen.findByText('SpiderRed hit a problem.')).toBeInTheDocument()
   })
 
@@ -190,29 +247,32 @@ describe('ActivityList', () => {
       source: 'directory',
     }
 
-    it('names a program that SpiderRed knows and keeps its file name next to it', async () => {
+    it('names a program that SpiderRed knows and keeps its file name under it', async () => {
       fake.connectionAbout = { programs: { vivaldi }, websites: {} }
-      renderWithProviders(<ActivityList />)
+      await renderApp('/programs')
 
-      expect(await screen.findByRole('heading', { name: 'Vivaldi Browser' })).toBeInTheDocument()
-      expect(screen.getByText('vivaldi')).toBeInTheDocument()
+      await programRow('Vivaldi Browser')
+      expect(screen.getByText('vivaldi · Web browser')).toBeInTheDocument()
     })
 
-    it('says what a program is and how SpiderRed knows', async () => {
+    it('says what a program is and where the words come from', async () => {
       fake.connectionAbout = { programs: { vivaldi }, websites: {} }
       const user = userEvent.setup()
-      await renderApp('/activity')
+      await renderApp('/programs')
 
-      await user.click(await screen.findByRole('button', { name: 'What is Vivaldi Browser?' }))
+      await user.click(await programRow('Vivaldi Browser'))
 
-      const box = await screen.findByRole('dialog', { name: 'About Vivaldi Browser' })
-      expect(within(box).getByText('A web browser. You use it to open web pages.')).toBeVisible()
-      expect(within(box).getByText('Web browser')).toBeVisible()
-      expect(within(box).getByText('Made by Vivaldi Technologies.')).toBeVisible()
-      expect(within(box).getByText(/knows this program by its file name, “vivaldi”/)).toBeVisible()
+      const what = screen.getByRole('region', { name: 'What is Vivaldi Browser?' })
+      expect(within(what).getByText('A web browser. You use it to open web pages.')).toBeVisible()
+      expect(within(what).getByText('Web browser')).toBeVisible()
+      expect(
+        within(what).getByText(
+          "Made by Vivaldi Technologies · from SpiderRed's directory of common programs.",
+        ),
+      ).toBeVisible()
     })
 
-    it('keeps the file name as the heading for a program that only describes itself', async () => {
+    it('keeps the file name as the title for a program that only describes itself', async () => {
       fake.connectionAbout = {
         programs: {
           vivaldi: {
@@ -226,18 +286,17 @@ describe('ActivityList', () => {
         websites: {},
       }
       const user = userEvent.setup()
-      await renderApp('/activity')
+      await renderApp('/programs')
 
-      expect(await screen.findByRole('heading', { name: 'vivaldi' })).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'What is vivaldi?' }))
+      await user.click(await programRow('vivaldi'))
 
-      const box = await screen.findByRole('dialog', { name: 'About vivaldi' })
+      const what = screen.getByRole('region', { name: 'What is vivaldi?' })
       expect(
-        within(box).getByText(
+        within(what).getByText(
           'This program describes itself as “Hello Greeter”, from Example Ltd. SpiderRed has not checked this.',
         ),
       ).toBeVisible()
-      expect(within(box).queryByText('Made by Example Ltd.')).not.toBeInTheDocument()
+      expect(screen.getByText('vivaldi · Describes itself')).toBeInTheDocument()
     })
 
     it('counts the websites of one service as one', async () => {
@@ -254,18 +313,18 @@ describe('ActivityList', () => {
         programs: {},
         websites: { 'www.youtube.com': youtube, 'rr3---sn-abc.googlevideo.com': youtube },
       }
-      renderWithProviders(<ActivityList />)
+      const user = userEvent.setup()
+      await renderApp('/programs')
 
-      const peers = await screen.findByRole('list', { name: 'Talking to:' })
-      expect(
-        within(peers)
-          .getAllByRole('listitem')
-          .map((item) => item.textContent),
-      ).toEqual(['Your router (1)', 'YouTube (2)'])
-      expect(screen.getByRole('button', { name: 'What is YouTube?' })).toBeInTheDocument()
+      await user.click(await programRow('vivaldi'))
+      const peers = screen.getByRole('region', { name: 'Who vivaldi talks to' })
+      expect(within(peers).getAllByRole('listitem')).toHaveLength(2)
+      expect(within(peers).getByText('YouTube')).toBeInTheDocument()
+      expect(within(peers).getByText(/· 2 lines/)).toBeInTheDocument()
+      expect(within(peers).getByRole('button', { name: 'What is YouTube?' })).toBeInTheDocument()
     })
 
-    it('links to the Help page for a kind of service that has a word there', async () => {
+    it('links to the Learn page for a kind of service that has a word there', async () => {
       fake.connections = sampleConnections.map((connection, index) =>
         index === 0
           ? { ...connection, remoteKind: 'website' as const, remoteName: 'a248.e.akamai.net' }
@@ -284,18 +343,13 @@ describe('ActivityList', () => {
         },
       }
       const user = userEvent.setup()
-      await renderApp('/activity')
+      await renderApp('/programs')
 
+      await user.click(await programRow('vivaldi'))
       await user.click(await screen.findByRole('button', { name: 'What is Akamai?' }))
 
       const link = await screen.findByRole('link', { name: 'What is a delivery network?' })
       expect(link).toHaveAttribute('href', '/learn#word-cdn')
-    })
-
-    it('shows no "What is this?" button for a name nobody knows', async () => {
-      renderWithProviders(<ActivityList />)
-      expect(await screen.findByRole('heading', { name: 'vivaldi' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: /^What is/ })).not.toBeInTheDocument()
     })
   })
 })

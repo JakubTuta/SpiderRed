@@ -12,6 +12,8 @@ interface Peer {
   count: number
   /** What the website is, when SpiderRed knows. Then `name` is the service, for example YouTube. */
   about?: About
+  /** The first connection of the group: where it goes and what the port is for. */
+  example: { address: string; port: number; service: string | null }
 }
 
 /** All connections of one program. */
@@ -45,6 +47,11 @@ export function groupByProgram(
       kind: connection.remoteKind,
       name,
       count: 0,
+      example: {
+        address: connection.remoteAddress,
+        port: connection.remotePort,
+        service: connection.service,
+      },
       ...(site ? { about: site } : {}),
     }
     peer.count += 1

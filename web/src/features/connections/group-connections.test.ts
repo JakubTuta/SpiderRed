@@ -12,6 +12,9 @@ import {
   sortBusiestFirst,
 } from './group-connections'
 
+/** Where every connection of these tests goes: the first one of a group is shown as an example. */
+const EXAMPLE = { address: '8.8.8.8', port: 443, service: null }
+
 function connection(
   program: string,
   remoteKind: Connection['remoteKind'],
@@ -44,8 +47,8 @@ describe('groupByProgram', () => {
       ['zoom', 1],
     ])
     expect(groups[0]?.peers).toEqual([
-      { kind: 'internet', name: 'Internet', count: 2 },
-      { kind: 'device', name: 'Living room TV', count: 1 },
+      { kind: 'internet', name: 'Internet', count: 2, example: EXAMPLE },
+      { kind: 'device', name: 'Living room TV', count: 1, example: EXAMPLE },
     ])
   })
 
@@ -72,9 +75,26 @@ describe('groupByProgram', () => {
 
     expect(groups[0]?.about).toEqual(chrome)
     expect(groups[0]?.peers).toEqual([
-      { kind: 'website', name: 'example.org', count: 1 },
-      { kind: 'website', name: 'YouTube', count: 2, about: youtube },
+      { kind: 'website', name: 'example.org', count: 1, example: EXAMPLE },
+      { kind: 'website', name: 'YouTube', count: 2, about: youtube, example: EXAMPLE },
     ])
+  })
+
+  it('keeps where the first connection of a group goes, and what its port is for', () => {
+    const groups = groupByProgram([
+      {
+        ...connection('chrome', 'internet', 'Internet'),
+        remoteAddress: '1.2.3.4',
+        service: 'secure web pages',
+      },
+      { ...connection('chrome', 'internet', 'Internet'), remoteAddress: '5.6.7.8', remotePort: 80 },
+    ])
+
+    expect(groups[0]?.peers[0]?.example).toEqual({
+      address: '1.2.3.4',
+      port: 443,
+      service: 'secure web pages',
+    })
   })
 
   it('returns nothing for no connections', () => {
