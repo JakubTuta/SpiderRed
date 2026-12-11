@@ -92,6 +92,8 @@ must_use_candidate = "allow"
 
 [profile.release]
 lto = "thin"
-codegen-units = 1
+# The default of 16: the release build is a few minutes faster, and the program is a few percent
+# slower, which does not matter for an app that watches a home network.
+codegen-units = 16
 strip = "symbols"
 panic = "abort"
