@@ -112,6 +112,16 @@ export function Sidebar({ slim, onToggle }: { slim: boolean; onToggle: () => voi
         <img src={logo} alt="" className="size-7 shrink-0" />
         {slim ? null : <span className="text-lg font-semibold tracking-tight">SpiderRed</span>}
       </div>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-label={slim ? 'Expand the menu' : 'Collapse the menu'}
+        title={slim ? 'Expand the menu' : 'Collapse the menu'}
+        className={cn(NAV, 'mb-2 text-[13px] text-muted-foreground', slim && 'justify-center px-0')}
+      >
+        <Icon name="panel" />
+        {slim ? null : <span>Collapse menu</span>}
+      </button>
       {MAIN.map((item) => {
         if (item.to === '/devices' && fresh > 0) {
           return (
@@ -143,16 +153,6 @@ export function Sidebar({ slim, onToggle }: { slim: boolean; onToggle: () => voi
       {BOTTOM.map((item) => (
         <NavLink key={item.to} item={item} slim={slim} />
       ))}
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-label={slim ? 'Expand the menu' : 'Collapse the menu'}
-        title={slim ? 'Expand the menu' : 'Collapse the menu'}
-        className={cn(NAV, 'mt-1 text-[13px] text-muted-foreground', slim && 'justify-center px-0')}
-      >
-        <Icon name="panel" />
-        {slim ? null : <span>Collapse menu</span>}
-      </button>
       <HelperCard slim={slim} />
     </nav>
   )
