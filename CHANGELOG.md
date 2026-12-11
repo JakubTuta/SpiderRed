@@ -4,6 +4,8 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
 ### New look
 
 - A new look for the whole app: a calmer light and dark theme, a menu on the left with nine pages (Home, Devices, Programs, Speed and quality, Live feed, The past, Blocking, Learn, Settings) and a bar at the bottom with speed, devices, connection, blocking, a light and dark switch and your alerts. The old page names still open the right page.
