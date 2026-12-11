@@ -316,6 +316,10 @@ mod tests {
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::SeqCst)
             ));
+            // Windows reuses process ids, and a database that was still open when an earlier run
+            // ended stops `Drop` from removing its folder. Start from an empty folder, or a
+            // leftover `spiderred.db` fails the tests that expect no database.
+            let _ = std::fs::remove_dir_all(&path);
             std::fs::create_dir_all(&path).unwrap();
             Self(path)
         }
