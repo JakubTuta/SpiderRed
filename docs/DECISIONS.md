@@ -325,6 +325,8 @@ A service started from a folder someone later opened up exits with code 1 and lo
 - The web app appends the point to the cached list and keeps 300. It validates the shape, because the text comes from the network.
 - Live data is drawn as a filled line. History keeps bars, where an empty bucket must look empty.
 
+*Amendment (10 Dec 2026):* the time between readings is the setting `liveIntervalSecs` (1, 2, 5 or 10 seconds, 2 by default, migration 0022; other values are 422 `invalid_setting`), not a constant of `ServerConfig`. The sampler listens to the settings and, when the time changes, empties the ring and starts a new reading, because points of two different spacings do not make one line. The ring holds ten minutes whatever the spacing (`600 / seconds` points), and the window keeps the same number (`livePointsKept`). The window shows speeds in bytes or in bits; that is a flag of the screen (`screen-flags.ts`), not a setting.
+
 ## ADR-041: Connection quality from echo requests
 
 **Accepted.** Amends ADR-011 (a new outbound call) and ADR-015.
@@ -347,6 +349,8 @@ A service started from a folder someone later opened up exits with code 1 and lo
 - **Kept:** table `speed_tests` (migration 0020): time, download, upload, delay and the place of the server (header `colo` or `cf-meta-colo`, only 1 to 8 letters or digits). The same answers carry this PC's public address and city; they are not read. The newest 500, pruned with the day history and removed by **Delete history**. The app gives the result to `POST /api/v1/speed-tests`, which any user may call: it changes no network behavior. The server checks the ranges and uses its own clock. `speed-tests.changed` tells the window.
 - **Words:** `core::speed_test::summary` says what the speed is good for, at 5 Mbit/s per screen in HD and 25 Mbit/s in 4K, and adds a line for slow sending and for a slow delay.
 - **Debug:** a debug build asks the server named by `SPIDERRED_SPEED_ENDPOINT` instead, with the PC's proxy off.
+
+*Amendment (11 Dec 2026):* a request that got no answer at all (a lost connection, not a refusal) is asked once more after 500 ms. The first request of a test also looks up the name, finds the proxy and sets up the secure connection, and a test that ended after a second or two on the first press worked on the second. A refusal, a redirect or a file of the wrong size is still never asked again. The cause of a lost request is logged at `warn` (the error and its source, no addresses of this PC).
 
 ## ADR-043: Live feed, in memory only
 

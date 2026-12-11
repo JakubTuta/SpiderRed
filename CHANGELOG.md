@@ -4,6 +4,23 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- **Settings › Speed**: show every speed in bytes (MB/s) or in bits (Mbit/s), and choose how often SpiderRed reads the speed of this PC (every 1, 2, 5 or 10 seconds). The speed chart still covers the last ten minutes.
+- **Programs**: click a column title (Program, Download, Upload, Lines) to sort. It starts with the biggest download; click again to turn the order round.
+- The page of **This PC** now has what the other pages have: its speed right now, the programs that use the network, the data used this week and the programs that used the most.
+- The new mask picture is now the icon of the window, the tray, the installer and the menu.
+
+### Changed
+
+- The window opens at 1280 by 720, in the middle of the screen, and smaller only if the screen is.
+- **Collapse menu** is now at the top of the menu.
+
+### Fixed
+
+- On the **Devices** map, picking a device no longer moves the dots. Each device keeps its place.
+- **Test my speed** asks once more when the very first request gets no answer, instead of stopping after a second or two.
+
 ## [1.0.0] - 2026-12-11
 
 ### New look
