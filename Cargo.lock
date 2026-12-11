@@ -3644,7 +3644,7 @@ dependencies = [
 
 [[package]]
 name = "spiderred-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jiff 0.2.46",
  "serde",
@@ -3655,7 +3655,7 @@ dependencies = [
 
 [[package]]
 name = "spiderred-desktop"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "jiff 0.2.46",
@@ -3678,7 +3678,7 @@ dependencies = [
 
 [[package]]
 name = "spiderred-server"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -3699,7 +3699,7 @@ dependencies = [
 
 [[package]]
 name = "spiderred-service"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3715,7 +3715,7 @@ dependencies = [
 
 [[package]]
 name = "spiderred-store"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jiff 0.2.46",
  "rusqlite",
@@ -3728,7 +3728,7 @@ dependencies = [
 
 [[package]]
 name = "spiderred-winnet"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "spiderred-core",
  "thiserror 2.0.21",

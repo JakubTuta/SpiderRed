@@ -4,7 +4,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-11
+## [1.0.0] - 2026-12-11
 
 ### New look
 
