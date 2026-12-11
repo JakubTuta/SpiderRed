@@ -4,6 +4,10 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Fixed
+
+- **Install** in Settings now works. Versions 1.0.0 and 1.1.0 trusted a different key than the one the releases are signed with, so they found the new version but refused to install it ("The new version could not be installed"). Download this version from the Releases page and run it once; every update after that installs from the app.
+
 ## [1.1.0] - 2026-12-11
 
 ### Added

@@ -232,6 +232,7 @@ bun tauri signer generate -w "$env:USERPROFILE\.tauri\spiderred-updater.key"
 
 - Choose a password. Put the **public** key (`spiderred-updater.key.pub`) in `plugins.updater.pubkey` and commit it.
 - Add repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the `.key` file contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+- `bun run build` stops when the `.sig` it wrote was made with another key than `plugins.updater.pubkey`. Without that check such an update is published and every installed app refuses it ("The new version could not be installed").
 - **Back the key up** in two places that are not this repository. Never commit it.
 - If the key is lost or leaks, installed copies can never verify the next update. The only way out is a new key in a new version that people download by hand. Delete the old secret and say so in the release notes.
 

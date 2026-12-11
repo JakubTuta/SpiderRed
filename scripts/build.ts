@@ -27,6 +27,17 @@ const updaterKey =
   process.env.TAURI_SIGNING_PRIVATE_KEY_PATH?.trim() ||
   undefined
 
+/**
+ * The 8-byte id of a minisign key, as hex. A public key and a signature both carry the id of the
+ * key in their second line (base64: two letters for the algorithm, then the id). The updater
+ * files hold the whole minisign text, base64-encoded once more.
+ */
+function keyId(encoded: string): string {
+  const text = Buffer.from(encoded.trim(), 'base64').toString('utf8')
+  const line = text.split(/\r?\n/)[1] ?? ''
+  return Buffer.from(line, 'base64').subarray(2, 10).toString('hex')
+}
+
 function fail(message: string): never {
   console.error(message)
   process.exit(1)
@@ -46,11 +57,12 @@ async function sign(file: string): Promise<void> {
   if (result.exitCode !== 0) fail(`Signing ${file} failed (exit code ${result.exitCode}).`)
 }
 
+const config = JSON.parse(readFileSync(join(root, 'apps', 'desktop', 'tauri.conf.json'), 'utf8')) as {
+  plugins?: { updater?: { pubkey?: string } }
+}
+const pubkey = config.plugins?.updater?.pubkey ?? ''
+
 if (updaterKey !== undefined) {
-  const config = JSON.parse(readFileSync(join(root, 'apps', 'desktop', 'tauri.conf.json'), 'utf8')) as {
-    plugins?: { updater?: { pubkey?: string } }
-  }
-  const pubkey = config.plugins?.updater?.pubkey ?? ''
   if (pubkey === '' || pubkey.startsWith(PLACEHOLDER_KEY_PREFIX)) {
     fail(
       'apps/desktop/tauri.conf.json still has the placeholder updater public key. ' +
@@ -89,6 +101,23 @@ run(
   ],
   'Building the installer',
 )
+
+// An installed app verifies an update against the key in its own tauri.conf.json. A build signed
+// with another key makes an update that no installed copy can ever install (it fails with "could
+// not be installed"), and nothing else notices, so stop here.
+if (updaterKey !== undefined) {
+  const expected = keyId(pubkey)
+  for (const name of readdirSync(bundleDir).filter((file) => file.endsWith('.sig'))) {
+    const signedWith = keyId(readFileSync(join(bundleDir, name), 'utf8'))
+    if (signedWith !== expected) {
+      fail(
+        `${name} was signed with key ${signedWith}, but plugins.updater.pubkey in apps/desktop/tauri.conf.json ` +
+          `is key ${expected}. Installed apps would refuse this update. Put the public key of ` +
+          'TAURI_SIGNING_PRIVATE_KEY into tauri.conf.json (docs/DEVELOPMENT.md, "The update key").',
+      )
+    }
+  }
+}
 
 console.log('\nBuilt:')
 for (const name of readdirSync(bundleDir)) {

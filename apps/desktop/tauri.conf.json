@@ -59,7 +59,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJCN0RCN0EzMjRENDM1NkUKUldSdU5kUWtvN2Q5dTJmL1ZXem9hbTA0OXJldllyVWdxV0J3L0RCd3UrTXF3WUZGMSsyb2h2WGwK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUwNzUxRTY2OTk1MENFNUUKUldSZXpsQ1paaDUxVU9TR2dXeHRjYXBOd1cyZisxYzRiVlFBV0UrTE16NjdFRXExMnFtaG41bnUK",
       "endpoints": [
         "https://github.com/JakubTuta/SpiderRed/releases/latest/download/latest.json"
       ],
