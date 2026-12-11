@@ -1,5 +1,5 @@
 # ICANN section of the Public Suffix List, from https://publicsuffix.org/list/public_suffix_list.dat
-# Downloaded 2026-12-09 by scripts/update-psl.ts. Do not edit by hand.
+# Downloaded 2026-12-11 by scripts/update-psl.ts. Do not edit by hand.
 # Published under the Mozilla Public License 2.0: https://mozilla.org/MPL/2.0/
 ac
 com.ac
