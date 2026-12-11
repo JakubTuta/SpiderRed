@@ -145,6 +145,28 @@ describe('layoutMap', () => {
     )
   })
 
+  it('keeps every dot in its place when a device is picked', () => {
+    const few = [device(3), device(4), device(5), device(6)]
+    const before = layoutMap([router, thisPc, ...few], { isNew: never })
+    const after = layoutMap([router, thisPc, ...few], { isNew: never, pinned: 5 })
+    expect(after.nodes.map((node) => [node.key, node.x, node.y])).toEqual(
+      before.nodes.map((node) => [node.key, node.x, node.y]),
+    )
+  })
+
+  it('keeps the dots in place when the picked device is one that would not fit', () => {
+    const crowd = Array.from({ length: 30 }, (_, index) => device(10 + index))
+    const before = layoutMap([router, thisPc, ...crowd], { isNew: never })
+    const after = layoutMap([router, thisPc, ...crowd], { isNew: never, pinned: 39 })
+    const at = (layout: typeof before) => new Map(layout.nodes.map((n) => [n.key, [n.x, n.y]]))
+    const was = at(before)
+    for (const [key, place] of at(after)) {
+      const old = was.get(key)
+      // A dot that stays on the map stays where it was, except those that make room.
+      if (old !== undefined && key !== 'more') expect(place).toEqual(old)
+    }
+  })
+
   it('works without a router and without This PC', () => {
     const { nodes } = layoutMap([device(3)], { isNew: never })
     expect(nodes.map((node) => node.key)).toEqual(['device-3'])

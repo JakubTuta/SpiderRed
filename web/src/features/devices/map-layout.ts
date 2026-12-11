@@ -198,24 +198,28 @@ export function layoutMap(
           : 3
   const ordered = [...folded].sort((a, b) => rank(a) - rank(b))
 
-  const inner: typeof ordered = []
-  const outer: typeof ordered = []
-  let hiddenDevices = 0
-  // One outer place is for This PC, and one for "+N more" when something does not fit.
+  // Who stays on the map depends on rank, but where a dot sits does not: the dots keep the order
+  // of `folded`, so picking a device or a device turning old never moves the others.
   const outerRoom = OUTER_CAPACITY - (thisPc === undefined ? 0 : 1)
+  const room = { inner: INNER_CAPACITY, outer: outerRoom - 1 }
+  const used = { inner: 0, outer: 0 }
+  const kept = new Set<(typeof ordered)[number]>()
   const overflow: typeof ordered = []
   for (const node of ordered) {
-    const ring = node.link === 'wired' ? inner : outer
-    if (ring === inner && inner.length < INNER_CAPACITY) inner.push(node)
-    else if (ring === outer && outer.length < outerRoom - 1) outer.push(node)
-    else overflow.push(node)
+    const ring = node.link === 'wired' ? 'inner' : 'outer'
+    if (used[ring] < room[ring]) {
+      used[ring] += 1
+      kept.add(node)
+    } else overflow.push(node)
   }
   // Without overflow the last outer place is free for a normal dot.
-  if (overflow.length === 1 && outer.length === outerRoom - 1 && overflow[0]?.link !== 'wired') {
+  if (overflow.length === 1 && used.outer === room.outer && overflow[0]?.link !== 'wired') {
     const last = overflow.pop()
-    if (last !== undefined) outer.push(last)
+    if (last !== undefined) kept.add(last)
   }
-  hiddenDevices = overflow.reduce((sum, node) => sum + node.devices.length, 0)
+  const inner = folded.filter((node) => kept.has(node) && node.link === 'wired')
+  const outer = folded.filter((node) => kept.has(node) && node.link !== 'wired')
+  const hiddenDevices = overflow.reduce((sum, node) => sum + node.devices.length, 0)
 
   const nodes: MapNode[] = []
   if (router !== undefined) {
