@@ -5,7 +5,10 @@ name: Release
 # until a person presses "Publish release" on GitHub.
 #
 # "Run workflow" by hand does the same without a tag and publishes nothing: a dry run. The result
-# is kept for a week as the "release" artifact of the run.
+# is kept for a week as the "release" artifact of the run. A normal release does not need one.
+#
+# The tests are not run twice: the build below waits for CI on the same commit and repeats them only
+# when CI did not pass for it.
 #
 # Secrets (Settings > Secrets and variables > Actions), all described in docs/DEVELOPMENT.md:
 #   TAURI_SIGNING_PRIVATE_KEY / _PASSWORD   the update key. A tag build needs it.
@@ -32,6 +35,9 @@ jobs:
   build:
     name: Build, test and package
     runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read # to read the CI runs of this commit
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -58,15 +64,40 @@ jobs:
           Write-Error "The secret TAURI_SIGNING_PRIVATE_KEY is missing, so no update file can be made."
           exit 1
 
-      # The same checks as CI, because a tag can point at a commit that CI never saw.
-      - run: cargo test --workspace --locked
-      - run: bun run check:web
-
       - name: Build the installer
         run: bun run build
 
       - name: The installer installs and the service runs
         run: bun run smoke:install
+
+      # CI runs the same tests on the commit that was pushed, at the same time as the build above.
+      # Wait for it instead of testing again. Without a passed CI run (a tag on a commit that CI
+      # never saw, a commit that only touches docs, a failed or cancelled run) the tests run here.
+      - name: Did CI pass on this commit?
+        id: ci
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=false
+          for attempt in $(seq 1 60); do
+            runs="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" \
+              --json status,conclusion --jq '[.[] | [.status, .conclusion] | join(":")] | join(" ")')"
+            echo "CI runs on $GITHUB_SHA: ${runs:-none}"
+            case " $runs " in
+              *" completed:success "*) passed=true; break ;;
+              *" in_progress:"* | *" queued:"* | *" waiting:"* | *" pending:"* | *" requested:"*) sleep 20 ;;
+              *) break ;;
+            esac
+          done
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+
+      - name: Rust tests (CI did not pass on this commit)
+        if: steps.ci.outputs.passed != 'true'
+        run: cargo test --workspace --locked
+      - name: Web checks (CI did not pass on this commit)
+        if: steps.ci.outputs.passed != 'true'
+        run: bun run check:web
 
       - name: Make latest.json and the release notes
         if: env.TAURI_SIGNING_PRIVATE_KEY != ''
