@@ -2,7 +2,7 @@
 
 **SpiderRed shows you, in plain words, what is happening on your home network.**
 
-> **Early development.** SpiderRed is a first test version. It works, and you can get it from the [Releases page](https://github.com/JakubTuta/SpiderRed/releases), but it will change a lot.
+> **First full version.** SpiderRed 1.0 is the first complete version of the app. You can get it from the [Releases page](https://github.com/JakubTuta/SpiderRed/releases). New versions come as updates, and you choose when to install them.
 
 ## What is it?
 
