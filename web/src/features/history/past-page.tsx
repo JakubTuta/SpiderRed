@@ -1,4 +1,5 @@
 import type { HistoryRange } from '@/api/generated/HistoryRange'
+import { TextLink } from '@/components/kit/button'
 import { Segmented } from '@/components/kit/controls'
 import { EmptyState, ErrorState, LoadingRows, Query } from '@/components/kit/states'
 import { PageColumn, PageHeader } from '@/components/kit/surfaces'
@@ -11,7 +12,6 @@ import { useLookupSensor } from '@/features/lookups/use-lookups'
 import { useSettings } from '@/features/settings/use-settings'
 
 import { KindCard } from './kind-card'
-import { DeleteHistorySetting, KeepHistorySetting } from './keep-history'
 import { fitRange, parseRange, RANGES, retentionLabel } from './ranges'
 import { TopUsageCard } from './top-usage-card'
 import { UsageCard } from './usage-card'
@@ -65,11 +65,9 @@ export function PastPage({ range, onRangeChange }: PastPageProps) {
           <PastContent range={shown} />
           <p className="text-sm text-muted-foreground">
             SpiderRed keeps {retentionLabel(settings.data.historyDays)} of history. It saves amounts
-            and names, never what was said or shown.
+            and names, never what was said or shown. You can change this, or delete it, in{' '}
+            <TextLink to="/settings">Settings</TextLink>.
           </p>
-          {/* Until Settings is rebuilt, how long history is kept is still changed here. */}
-          <KeepHistorySetting historyDays={settings.data.historyDays} />
-          <DeleteHistorySetting />
         </>
       ) : null}
     </PageColumn>

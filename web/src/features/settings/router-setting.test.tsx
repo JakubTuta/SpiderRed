@@ -19,29 +19,7 @@ describe('RouterSetting', () => {
     expect(await screen.findByText('Not connected.')).toBeInTheDocument()
     expect(screen.getByText(/Your router is made by Fibrain/)).toBeInTheDocument()
     expect(screen.getByText(/never changes your router/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Forget the router' })).not.toBeInTheDocument()
-  })
-
-  it('keeps the card under "More" for a router that SpiderRed cannot read', async () => {
-    fake.router = {
-      ...fake.router,
-      maker: 'Acme',
-      suggested: null,
-      userHint: null,
-      passwordHint: null,
-    }
-    const user = userEvent.setup()
-    renderWithProviders(<RouterSetting />)
-
-    const more = await screen.findByRole('button', { name: 'More: read my router' })
-    expect(more).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText('Not connected.')).not.toBeInTheDocument()
-
-    await user.click(more)
-
-    expect(await screen.findByText('Not connected.')).toBeInTheDocument()
-    expect(screen.getByText(/SpiderRed can read routers made by Halny/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'More: read my router' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Forget this router' })).not.toBeInTheDocument()
   })
 
   it('connects with the usual login of the make, and never shows the password again', async () => {
@@ -61,7 +39,7 @@ describe('RouterSetting', () => {
     ])
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByText(/15A0APIpass/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Forget the router' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Forget this router' })).toBeInTheDocument()
   })
 
   it('does not offer a connect button until both a user name and a password are typed', async () => {
@@ -110,10 +88,10 @@ describe('RouterSetting', () => {
     const user = userEvent.setup()
     renderWithProviders(<RouterSetting />)
 
-    await user.click(await screen.findByRole('button', { name: 'Forget the router' }))
+    await user.click(await screen.findByRole('button', { name: 'Forget this router' }))
 
     expect(await screen.findByText('Not connected.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Forget the router' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Forget this router' })).not.toBeInTheDocument()
   })
 
   it('asks for the password again when the router said no, and explains why it stopped', async () => {
@@ -142,9 +120,7 @@ describe('RouterSetting', () => {
     renderWithProviders(<RouterSetting />)
 
     expect(await screen.findByText('Not connected.')).toBeInTheDocument()
-    expect(
-      screen.getByText(/Only a Windows administrator can connect or forget/),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/Only a Windows administrator can change this/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Connect/ })).not.toBeInTheDocument()
   })
 
@@ -167,7 +143,6 @@ describe('RouterSetting', () => {
     const user = userEvent.setup()
     renderWithProviders(<RouterSetting />)
 
-    await user.click(await screen.findByRole('button', { name: 'More: read my router' }))
     expect(await screen.findByText(/can read routers made by Halny/)).toBeInTheDocument()
     const dialog = await openDialog(user)
     expect(

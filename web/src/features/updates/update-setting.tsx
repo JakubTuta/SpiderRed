@@ -1,74 +1,34 @@
-import type { Settings } from '@/api/generated/Settings'
 import type { UpdateStatus } from '@/api/generated/UpdateStatus'
 import { canUpdate } from '@/api/updates'
-import { HelpTip } from '@/components/kit/help-tip'
+import { Button } from '@/components/kit/button'
+import { Notice } from '@/components/kit/messages'
 import { ErrorState, LoadingRows } from '@/components/kit/states'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { useUpdateSettings } from '@/features/settings/use-settings'
+import { Section, SectionHeader } from '@/components/kit/surfaces'
 import { timeAgo } from '@/lib/format'
 
 import { useCheckForUpdate, useInstallUpdate, useUpdateStatus } from './use-updates'
 
 /**
- * Looking for new versions (ADR-028): the daily check switch, what the app found, and the
- * buttons to look now and to install. On by default. Nothing is installed without a click.
+ * Looking for new versions (ADR-028): what is installed, what the app found, and the buttons to
+ * look now and to install. Nothing is installed without a click. The daily check has its own
+ * switch under "Watching your network".
  */
-export function UpdateSetting({ settings }: { settings: Settings }) {
-  const save = useUpdateSettings()
-  // While a change is being saved, show the new choice right away.
-  const enabled = save.isPending
-    ? (save.variables.checkUpdates ?? settings.checkUpdates)
-    : settings.checkUpdates
-
+export function UpdatesSection() {
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between gap-4">
-          <CardTitle>
-            <Label htmlFor="check-updates" className="text-base">
-              Check for new versions
-            </Label>
-          </CardTitle>
-          <Switch
-            id="check-updates"
-            checked={enabled}
-            disabled={save.isPending}
-            onCheckedChange={(checked) => {
-              save.mutate({ checkUpdates: checked })
-            }}
-          />
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Once a day, SpiderRed asks GitHub whether a newer version exists. It never installs one by
-          itself.{' '}
-          <HelpTip label="What does this send?">
-            It asks for one small file at github.com, like opening a web page. GitHub can see your
-            internet address and the time, as with any download. SpiderRed sends nothing else:
-            nothing about your PC, your network or your devices.
-          </HelpTip>
+    <Section aria-label="Updates">
+      <SectionHeader title="Updates" />
+      {canUpdate() ? (
+        <Versions />
+      ) : (
+        <p className="text-sm leading-relaxed text-text2">
+          New versions are handled by the SpiderRed app on your PC. Open this page there to look for
+          one.
         </p>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {canUpdate() ? (
-          <Versions />
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            New versions are handled by the SpiderRed app on your PC. Open this page there to look
-            for one.
-          </p>
-        )}
-        {save.isError ? (
-          <Alert variant="destructive">
-            <AlertTitle>We could not save this</AlertTitle>
-            <AlertDescription>{save.error.message}</AlertDescription>
-          </Alert>
-        ) : null}
-      </CardContent>
-    </Card>
+      )}
+      <p className="text-sm text-muted-foreground">
+        Installing only ever happens when you click. Settings, names and history stay.
+      </p>
+    </Section>
   )
 }
 
@@ -88,20 +48,44 @@ function Versions() {
   const installing = install.isPending || phase.state === 'installing'
 
   return (
-    <div className="space-y-3">
-      <p role="status" className="text-sm">
-        {describe(status.data, check.isPending)}
-      </p>
-      {phase.state === 'available' && phase.notes !== '' ? (
-        <p className="max-h-32 overflow-y-auto text-sm whitespace-pre-line text-muted-foreground">
-          {phase.notes}
-        </p>
-      ) : null}
+    <div className="flex flex-col gap-3.5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-[260px] flex-1 flex-col gap-1">
+          <p role="status" className="font-semibold">
+            {describe(status.data, check.isPending)}
+          </p>
+          {phase.state === 'available' && phase.notes !== '' ? (
+            <p className="max-h-32 overflow-y-auto text-sm leading-relaxed whitespace-pre-line text-text2">
+              {phase.notes}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap gap-2.5">
+          {phase.state === 'available' ? (
+            <Button
+              variant="primary"
+              disabled={busy || installing}
+              onClick={() => {
+                install.mutate()
+              }}
+            >
+              Install version {phase.version}
+            </Button>
+          ) : null}
+          <Button
+            disabled={busy || installing}
+            onClick={() => {
+              check.mutate()
+            }}
+          >
+            Check now
+          </Button>
+        </div>
+      </div>
       {phase.state === 'failed' ? (
-        <Alert>
-          <AlertTitle>That did not work</AlertTitle>
-          <AlertDescription>{phase.message}</AlertDescription>
-        </Alert>
+        <Notice tone="warn" title="That did not work">
+          {phase.message}
+        </Notice>
       ) : null}
       {installing ? (
         <p className="text-sm text-muted-foreground">
@@ -109,38 +93,15 @@ function Versions() {
         </p>
       ) : null}
       {check.isError ? (
-        <Alert variant="destructive">
-          <AlertTitle>We could not look for a new version</AlertTitle>
-          <AlertDescription>{check.error.message}</AlertDescription>
-        </Alert>
+        <Notice tone="warn" role="alert" title="We could not look for a new version">
+          {check.error.message}
+        </Notice>
       ) : null}
       {install.isError ? (
-        <Alert variant="destructive">
-          <AlertTitle>We could not start the installer</AlertTitle>
-          <AlertDescription>{install.error.message}</AlertDescription>
-        </Alert>
+        <Notice tone="warn" role="alert" title="We could not start the installer">
+          {install.error.message}
+        </Notice>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        {phase.state === 'available' ? (
-          <Button
-            disabled={busy || installing}
-            onClick={() => {
-              install.mutate()
-            }}
-          >
-            Install version {phase.version}
-          </Button>
-        ) : null}
-        <Button
-          variant="outline"
-          disabled={busy || installing}
-          onClick={() => {
-            check.mutate()
-          }}
-        >
-          Check now
-        </Button>
-      </div>
     </div>
   )
 }

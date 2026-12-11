@@ -1,113 +1,91 @@
 import { useId, useState, type SyntheticEvent } from 'react'
 
 import type { RouterStatus } from '@/api/generated/RouterStatus'
-import { GlossaryTip } from '@/components/kit/help-tip'
-import { HelpTip } from '@/components/kit/help-tip'
+import { Button } from '@/components/kit/button'
+import { TextField } from '@/components/kit/controls'
+import { GlossaryTip, HelpTip } from '@/components/kit/help-tip'
+import { AdminLock, Notice } from '@/components/kit/messages'
+import { Modal } from '@/components/kit/modal'
 import { ErrorState, LoadingRows } from '@/components/kit/states'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 
-import { routerIsRelevant, routerSentence } from './router-text'
+import { routerSentence } from './router-text'
+import { SettingRow } from './setting-row'
 import { useConnectRouter, useForgetRouter, useRouterStatus } from './use-router'
 
 /**
  * The advanced choice to let SpiderRed read the list of devices from the router (ADR-035). It
- * only reads. Few routers allow it, so the card says what it needs and what to expect.
+ * only reads. Few routers allow it, so the row says what it needs and what to expect.
  */
 export function RouterSetting() {
   const status = useRouterStatus()
-  const [more, setMore] = useState(false)
 
-  if (status.isSuccess && !routerIsRelevant(status.data) && !more) {
+  if (status.isPending) {
     return (
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-expanded={false}
-        onClick={() => {
-          setMore(true)
-        }}
-      >
-        More: read my router
-      </Button>
+      <SettingRow icon="router" title="Read my router">
+        <LoadingRows count={1} />
+      </SettingRow>
     )
   }
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          Read my router
-          <Badge variant="secondary">Advanced</Badge>
-          <GlossaryTip term="router-reading" />
-        </CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Asks your router which devices are connected, and whether each one is on a cable or on
-          Wi-Fi. SpiderRed only reads. It never changes your router.
-        </p>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {status.isPending ? <LoadingRows count={1} /> : null}
-        {status.isError ? (
-          <ErrorState message={status.error.message} onRetry={() => void status.refetch()} />
-        ) : null}
-        {status.isSuccess ? <RouterBody status={status.data} /> : null}
-      </CardContent>
-    </Card>
-  )
+  if (status.isError) {
+    return (
+      <SettingRow
+        icon="router"
+        title="Read my router"
+        below={<ErrorState message={status.error.message} onRetry={() => void status.refetch()} />}
+      />
+    )
+  }
+  return <RouterRow status={status.data} />
 }
 
-function RouterBody({ status }: { status: RouterStatus }) {
+function RouterRow({ status }: { status: RouterStatus }) {
   const forget = useForgetRouter()
   const connected = status.state !== 'notConnected' && status.state !== 'needsService'
   const canTry = status.canChange && status.state !== 'needsService'
 
   return (
-    <>
-      <p role="status" className="text-sm font-medium">
-        {routerSentence(status)}
-      </p>
-      {status.state === 'notConnected' ? <NotConnectedNote status={status} /> : null}
-      {!status.canChange && status.state !== 'needsService' ? (
-        <p role="note" className="text-sm text-muted-foreground">
-          Only a Windows administrator can connect or forget a router. You can look at everything.
-        </p>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        {canTry ? <ConnectDialog status={status} /> : null}
-        {canTry && connected ? (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={forget.isPending}
-            onClick={() => {
-              forget.mutate()
-            }}
-          >
-            Forget the router
-          </Button>
-        ) : null}
-      </div>
-      {forget.isError ? (
-        <Alert variant="destructive">
-          <AlertTitle>We could not forget the router</AlertTitle>
-          <AlertDescription>{forget.error.message}</AlertDescription>
-        </Alert>
-      ) : null}
-    </>
+    <SettingRow
+      icon="router"
+      title={
+        <span className="inline-flex items-center gap-1.5">
+          Read my router
+          <GlossaryTip term="router-reading" />
+        </span>
+      }
+      control={
+        <div className="flex flex-wrap gap-2.5">
+          {canTry ? <ConnectButton status={status} /> : null}
+          {canTry && connected ? (
+            <Button
+              size="sm"
+              disabled={forget.isPending}
+              onClick={() => {
+                forget.mutate()
+              }}
+            >
+              Forget this router
+            </Button>
+          ) : null}
+        </div>
+      }
+      below={
+        <div className="flex flex-col gap-2.5">
+          {status.state === 'notConnected' ? <NotConnectedNote status={status} /> : null}
+          {!status.canChange && status.state !== 'needsService' ? (
+            <AdminLock className="text-text2" />
+          ) : null}
+          {forget.isError ? (
+            <Notice tone="warn" role="alert" title="We could not forget the router">
+              {forget.error.message}
+            </Notice>
+          ) : null}
+        </div>
+      }
+    >
+      <span role="status">{routerSentence(status)}</span> Asks your router which devices are
+      connected, and whether each one is on a cable or on Wi-Fi. SpiderRed only reads. It never
+      changes your router.
+    </SettingRow>
   )
 }
 
@@ -123,29 +101,32 @@ function NotConnectedNote({ status }: { status: RouterStatus }) {
   )
 }
 
-function ConnectDialog({ status }: { status: RouterStatus }) {
+function ConnectButton({ status }: { status: RouterStatus }) {
   const [open, setOpen] = useState(false)
   const label =
     status.state === 'wrongPassword' || status.state === 'secretUnreadable'
       ? 'Connect again…'
       : 'Connect…'
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
-          {label}
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        {/* Mounted again each time the dialog opens, so the form starts empty. */}
+    <>
+      <Button
+        size="sm"
+        onClick={() => {
+          setOpen(true)
+        }}
+      >
+        {label}
+      </Button>
+      {/* Mounted again each time the window opens, so the form starts empty. */}
+      {open ? (
         <ConnectForm
           status={status}
           onClose={() => {
             setOpen(false)
           }}
         />
-      </DialogContent>
-    </Dialog>
+      ) : null}
+    </>
   )
 }
 
@@ -170,83 +151,93 @@ function ConnectForm({ status, onClose }: { status: RouterStatus; onClose: () =>
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <DialogHeader>
-        <DialogTitle>Connect your router</DialogTitle>
-        <DialogDescription>
-          SpiderRed asks the router once, to see whether the user name and password work. It keeps
-          them only if the router accepts them.
-        </DialogDescription>
-      </DialogHeader>
-
-      <p className="text-sm">
-        Kind of router: <span className="font-medium">Halny</span>, also sold under the name
-        Fibrain.
-      </p>
-
-      <div className="space-y-2">
-        <Label htmlFor={`${id}-user`}>User name</Label>
-        <Input
-          id={`${id}-user`}
-          value={user}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(event) => {
-            setUser(event.target.value)
-          }}
-        />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor={`${id}-password`}>Password</Label>
-        <Input
-          id={`${id}-password`}
-          type="password"
-          value={password}
-          autoComplete="off"
-          onChange={(event) => {
-            setPassword(event.target.value)
-          }}
-        />
-      </div>
-
-      {hint === null ? null : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            setUser(hint.userHint ?? '')
-            setPassword(hint.passwordHint ?? '')
-          }}
-        >
-          Fill in the usual login for Halny
-        </Button>
-      )}
-
-      <p role="note" className="text-sm text-muted-foreground">
-        SpiderRed locks the password, so only its background helper can open it. You can forget it
-        at any time. The router is asked over your home network without a lock, so another device at
-        home could read the login while it travels.{' '}
-        <HelpTip label="What does this mean?">
-          Most routers speak this way inside the home. The messages never leave your home network.
-          If you do not trust the other devices at home, do not connect the router.
-        </HelpTip>
-      </p>
-
-      {connect.isError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {connect.error.message}
+    <Modal
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+      title="Connect your router"
+      description="SpiderRed asks the router once, to see whether the user name and password work. It keeps them only if the router accepts them."
+    >
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <p className="text-sm">
+          Kind of router: <span className="font-semibold">Halny</span>, also sold under the name
+          Fibrain.
         </p>
-      ) : null}
 
-      <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={connect.isPending || user.trim() === '' || password === ''}>
-          {connect.isPending ? 'Asking the router…' : 'Connect'}
-        </Button>
-      </DialogFooter>
-    </form>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={`${id}-user`} className="text-sm font-semibold">
+            User name
+          </label>
+          <TextField
+            id={`${id}-user`}
+            value={user}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => {
+              setUser(event.target.value)
+            }}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={`${id}-password`} className="text-sm font-semibold">
+            Password
+          </label>
+          <TextField
+            id={`${id}-password`}
+            type="password"
+            value={password}
+            autoComplete="off"
+            onChange={(event) => {
+              setPassword(event.target.value)
+            }}
+          />
+        </div>
+
+        {hint === null ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="self-start"
+            onClick={() => {
+              setUser(hint.userHint ?? '')
+              setPassword(hint.passwordHint ?? '')
+            }}
+          >
+            Fill in the usual login for Halny
+          </Button>
+        )}
+
+        <p role="note" className="text-sm leading-relaxed text-muted-foreground">
+          SpiderRed locks the password, so only its background helper can open it. You can forget it
+          at any time. The router is asked over your home network without a lock, so another device
+          at home could read the login while it travels.{' '}
+          <HelpTip label="What does this mean?">
+            Most routers speak this way inside the home. The messages never leave your home network.
+            If you do not trust the other devices at home, do not connect the router.
+          </HelpTip>
+        </p>
+
+        {connect.isError ? (
+          <Notice tone="warn" role="alert">
+            {connect.error.message}
+          </Notice>
+        ) : null}
+
+        <div className="flex flex-wrap justify-end gap-3">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={connect.isPending || user.trim() === '' || password === ''}
+          >
+            {connect.isPending ? 'Asking the router…' : 'Connect'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   )
 }

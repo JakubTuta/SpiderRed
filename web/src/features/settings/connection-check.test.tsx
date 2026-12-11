@@ -7,7 +7,7 @@ import { api, fake, problem } from '@/test/handlers'
 import { renderApp } from '@/test/render'
 import { server } from '@/test/server'
 
-describe('QualitySetting', () => {
+describe('The connection check switch', () => {
   it('starts on and saves the choice when the switch is turned off and on again', async () => {
     const user = userEvent.setup()
     await renderApp('/settings')

@@ -2,26 +2,26 @@ import { describe, expect, it } from 'vitest'
 
 import { initialRouter } from '@/test/handlers'
 
-import { routerIsRelevant } from './router-text'
+import { routerSentence } from './router-text'
 
-describe('routerIsRelevant', () => {
-  it('shows the card when SpiderRed knows how to read this router', () => {
-    expect(routerIsRelevant(initialRouter())).toBe(true)
+describe('routerSentence', () => {
+  it('says nothing is connected before a router is set up', () => {
+    expect(routerSentence(initialRouter())).toBe('Not connected.')
   })
 
-  it('shows the card while a router is connected, whatever it is doing', () => {
-    const connected = { ...initialRouter(), suggested: null, connector: 'halny' as const }
-    expect(routerIsRelevant(connected)).toBe(true)
-    expect(routerIsRelevant({ ...connected, state: 'wrongPassword' })).toBe(true)
+  it('counts the devices the router listed and says when', () => {
+    const now = new Date('2026-12-05T10:00:00Z')
+    const status = {
+      ...initialRouter(),
+      state: 'working' as const,
+      deviceCount: 16,
+      lastReadAt: '2026-12-05T09:59:00Z',
+    }
+    expect(routerSentence(status, now)).toBe('Working. The router listed 16 devices 1 minute ago.')
   })
 
-  it('shows the card when something is wrong, even if the router is not known', () => {
-    expect(routerIsRelevant({ ...initialRouter(), suggested: null, state: 'needsService' })).toBe(
-      true,
-    )
-  })
-
-  it('hides the card for a router that SpiderRed cannot read and nothing is connected', () => {
-    expect(routerIsRelevant({ ...initialRouter(), maker: 'Acme', suggested: null })).toBe(false)
+  it('explains why SpiderRed stopped asking after a wrong password', () => {
+    const status = { ...initialRouter(), state: 'wrongPassword' as const }
+    expect(routerSentence(status)).toMatch(/does not lock you out/)
   })
 })

@@ -35,7 +35,14 @@ export function NameServerCard() {
   )
 }
 
-function stateChip(status: DnsSensorStatus | undefined, enabled: boolean) {
+/** A word for how the home name server is doing. */
+export function NameServerStateChip({
+  status,
+  enabled,
+}: {
+  status: DnsSensorStatus | undefined
+  enabled: boolean
+}) {
   if (!enabled) return <Chip tone="line">Off</Chip>
   switch (status?.state) {
     case 'running':
@@ -92,7 +99,7 @@ function NameServerPanel({ enabled: saved }: { enabled: boolean }) {
         hint="This PC answers the website-name questions of devices at home. It makes website, device and ad blocking work for them. It passes every question on and never changes an answer."
       >
         <div className="flex items-center gap-3">
-          {stateChip(status, enabled)}
+          <NameServerStateChip status={status} enabled={enabled} />
           <OnOffSwitch
             checked={enabled}
             label="Home name server"

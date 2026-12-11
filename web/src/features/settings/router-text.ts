@@ -1,14 +1,6 @@
 import type { RouterStatus } from '@/api/generated/RouterStatus'
 import { plural, timeAgo } from '@/lib/format'
 
-/**
- * Whether the router card is worth showing at once: SpiderRed knows how to read this router, or
- * a router is connected already (or was and needs a look). Otherwise it sits under "More".
- */
-export function routerIsRelevant(status: RouterStatus): boolean {
-  return status.suggested !== null || status.connector !== null || status.state !== 'notConnected'
-}
-
 /** One plain sentence about how reading the router is going. */
 export function routerSentence(status: RouterStatus, now: Date = new Date()): string {
   switch (status.state) {

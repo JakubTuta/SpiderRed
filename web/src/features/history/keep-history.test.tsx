@@ -7,30 +7,36 @@ import { api, fake, problem } from '@/test/handlers'
 import { renderWithProviders } from '@/test/render'
 import { server } from '@/test/server'
 
-import { PastPage } from './past-page'
+import { SettingsPage } from '@/features/settings/settings-page'
 
-/** The keep and delete choices sit at the bottom of the Past view of Usage. */
+/** The keep and delete choices sit under History in Settings. */
 function renderPast(): void {
-  renderWithProviders(<PastPage range="day" onRangeChange={() => undefined} />)
+  renderWithProviders(<SettingsPage />)
 }
 
 describe('Keep and delete history', () => {
   it('keeps history for a month unless the person picks another time', async () => {
     renderPast()
 
-    const group = await screen.findByRole('radiogroup', { name: 'Keep history for' })
-    expect(within(group).getByRole('radio', { name: '1 month' })).toBeChecked()
-    expect(within(group).getAllByRole('radio')).toHaveLength(4)
+    const group = await screen.findByRole('group', { name: 'Keep history for' })
+    expect(within(group).getByRole('button', { name: '1 month' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(within(group).getAllByRole('button')).toHaveLength(4)
   })
 
   it('saves a new time to keep history', async () => {
     const user = userEvent.setup()
     renderPast()
 
-    await user.click(await screen.findByRole('radio', { name: '3 months' }))
+    await user.click(await screen.findByRole('button', { name: '3 months' }))
 
     await waitFor(() => {
-      expect(screen.getByRole('radio', { name: '3 months' })).toBeChecked()
+      expect(screen.getByRole('button', { name: '3 months' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
     })
     expect(fake.settings.historyDays).toBe(90)
     expect(fake.settings.discoveryEnabled).toBe(true)
@@ -40,11 +46,14 @@ describe('Keep and delete history', () => {
     const user = userEvent.setup()
     renderPast()
 
-    await user.click(await screen.findByRole('radio', { name: '1 week' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Keep only 1 week?' })
+    await user.click(await screen.findByRole('button', { name: '1 week' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Keep only 1 week?' })
     expect(fake.settings.historyDays).toBe(30)
     // The dialog hides the page behind it from the accessibility tree.
-    expect(screen.getByRole('radio', { name: '1 month', hidden: true })).toBeChecked()
+    expect(screen.getByRole('button', { name: '1 month', hidden: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
     await user.click(within(dialog).getByRole('button', { name: 'Delete older history' }))
 
     await waitFor(() => {
@@ -57,15 +66,15 @@ describe('Keep and delete history', () => {
     const user = userEvent.setup()
     renderPast()
 
-    await user.click(await screen.findByRole('radio', { name: '1 week' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Keep only 1 week?' })
+    await user.click(await screen.findByRole('button', { name: '1 week' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Keep only 1 week?' })
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
     expect(fake.settings.historyDays).toBe(30)
-    expect(screen.getByRole('radio', { name: '1 month' })).toBeChecked()
+    expect(screen.getByRole('button', { name: '1 month' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('explains when the time to keep history could not be saved', async () => {
@@ -77,20 +86,20 @@ describe('Keep and delete history', () => {
     const user = userEvent.setup()
     renderPast()
 
-    await user.click(await screen.findByRole('radio', { name: '1 year' }))
+    await user.click(await screen.findByRole('button', { name: '1 year' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'SpiderRed can keep history for 7, 30, 90 or 365 days.',
     )
-    expect(screen.getByRole('radio', { name: '1 month' })).toBeChecked()
+    expect(screen.getByRole('button', { name: '1 month' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('asks before it deletes the history, and deletes it when the person says yes', async () => {
     const user = userEvent.setup()
     renderPast()
 
-    await user.click(await screen.findByRole('button', { name: 'Delete history…' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Delete all history?' })
+    await user.click(await screen.findByRole('button', { name: 'Delete all history…' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete all history?' })
     expect(fake.history.deletions).toBe(0)
     await user.click(within(dialog).getByRole('button', { name: 'Delete all history' }))
 
@@ -103,8 +112,8 @@ describe('Keep and delete history', () => {
     const user = userEvent.setup()
     renderPast()
 
-    await user.click(await screen.findByRole('button', { name: 'Delete history…' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Delete all history?' })
+    await user.click(await screen.findByRole('button', { name: 'Delete all history…' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete all history?' })
     await user.click(within(dialog).getByRole('button', { name: 'Keep history' }))
 
     await waitFor(() => {
@@ -122,11 +131,11 @@ describe('Keep and delete history', () => {
     const user = userEvent.setup()
     renderPast()
 
-    await user.click(await screen.findByRole('button', { name: 'Delete history…' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Delete all history?' })
+    await user.click(await screen.findByRole('button', { name: 'Delete all history…' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete all history?' })
     await user.click(within(dialog).getByRole('button', { name: 'Delete all history' }))
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+    expect(await screen.findByRole('alert')).toHaveTextContent(
       'SpiderRed hit a problem. Try again.',
     )
     expect(screen.queryByText('History deleted.')).not.toBeInTheDocument()

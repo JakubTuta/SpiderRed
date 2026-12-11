@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { api, fake, problem } from '@/test/handlers'
 import { renderWithProviders } from '@/test/render'
 import { server } from '@/test/server'
+import { savedTheme } from '@/lib/screen-flags'
 
 import { SettingsPage } from './settings-page'
 
@@ -111,12 +112,79 @@ describe('SettingsPage', () => {
   it('explains when the weekly summary comes', async () => {
     renderWithProviders(<SettingsPage />)
 
-    const help = await screen.findByRole('button', { name: 'When does it come?' })
-    act(() => {
-      help.focus()
-    })
+    await screen.findByRole('switch', { name: 'Send me a weekly summary' })
+    expect(screen.getByText(/It comes on Monday, between 9 in the morning/)).toBeInTheDocument()
+  })
 
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(/the first note comes next week/)
+  it('switches the theme and remembers it', async () => {
+    const user = userEvent.setup()
+    window.localStorage.clear()
+    renderWithProviders(<SettingsPage />)
+
+    const theme = await screen.findByRole('group', { name: 'Theme' })
+    expect(within(theme).getByRole('button', { name: 'Match Windows' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await user.click(within(theme).getByRole('button', { name: 'Dark' }))
+
+    expect(within(theme).getByRole('button', { name: 'Dark' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(savedTheme()).toBe('dark')
+    expect(document.documentElement).toHaveClass('dark')
+    await user.click(within(theme).getByRole('button', { name: 'Match Windows' }))
+    expect(savedTheme()).toBe('system')
+  })
+
+  it('searches the network unless the person turns it off', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    const search = await screen.findByRole('switch', { name: 'Search my network' })
+    expect(search).toBeChecked()
+    await user.click(search)
+
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Search my network' })).not.toBeChecked()
+    })
+    expect(fake.settings.discoveryEnabled).toBe(false)
+    expect(fake.settings.notifyNewDevices).toBe(true)
+  })
+
+  it('says how the home name server and the background helper are doing', async () => {
+    renderWithProviders(<SettingsPage />)
+
+    const advanced = await screen.findByRole('region', { name: 'Advanced' })
+    expect(within(advanced).getByText('Home name server')).toBeInTheDocument()
+    expect(within(advanced).getByText('Off')).toBeInTheDocument()
+    expect(within(advanced).getByRole('button', { name: 'Setup guide' })).toBeInTheDocument()
+    expect(within(advanced).getByText('Read my router')).toBeInTheDocument()
+    expect(within(advanced).getByText('Background helper')).toBeInTheDocument()
+  })
+
+  it('opens the setup guide for the home name server', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Setup guide' }))
+
+    expect(await screen.findByRole('dialog')).toBeVisible()
+  })
+
+  it('says what stays on this PC and what leaves it', async () => {
+    renderWithProviders(<SettingsPage />)
+
+    const privacy = await screen.findByRole('region', { name: 'Privacy' })
+    expect(within(privacy).getByText('sends anything about you anywhere')).toBeInTheDocument()
+    expect(within(privacy).getByText('A daily check for a new version')).toBeInTheDocument()
+  })
+
+  it('shows the version', async () => {
+    renderWithProviders(<SettingsPage />)
+
+    expect(await screen.findByText(/^SpiderRed \d+\.\d+\.\d+/)).toBeInTheDocument()
   })
 
   it('shows an error when the settings cannot be loaded', async () => {
