@@ -54,3 +54,9 @@ export function fitRange(range: HistoryRange, historyDays: number): HistoryRange
 export function rangePhrase(range: HistoryRange): string {
   return RANGES.find((info) => info.value === range)?.phrase ?? ''
 }
+
+/** The heading of the usage card: "The last 7 days". */
+export function rangeTitle(range: HistoryRange): string {
+  const phrase = rangePhrase(range)
+  return phrase === '' ? 'The past' : `The ${phrase.replace(/^in the /, '')}`
+}

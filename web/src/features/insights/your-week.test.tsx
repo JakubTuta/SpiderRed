@@ -51,19 +51,24 @@ describe('YourWeek', () => {
     renderWithProviders(<YourWeek />)
 
     expect(await screen.findByText('Your week fills in while SpiderRed runs.')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Your week' })).toBeInTheDocument()
-    expect(screen.getByText('25 Nov – 1 Dec')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Your week' })).toBeInTheDocument()
+    expect(screen.getByText(/25 Nov – 1 Dec/)).toBeInTheDocument()
     expect(screen.getByText('Nothing needs your attention right now.')).toBeInTheDocument()
   })
 
-  it('sums the week up in words and compares it with the week before', async () => {
+  it('sums the week up for this PC and compares it with the week before', async () => {
     fake.insights = busyWeek()
     renderWithProviders(<YourWeek />)
 
-    expect(await screen.findByText('This PC used 5.2 GB')).toBeInTheDocument()
-    expect(screen.getByText('Downloaded 5.0 GB · Uploaded 200 MB')).toBeInTheDocument()
-    expect(screen.getByText('That is about 41% more than the week before.')).toBeInTheDocument()
-    expect(screen.getByText('SpiderRed watched for 7 days of these 7 days.')).toBeInTheDocument()
+    const pc = await screen.findByRole('group', { name: 'This PC' })
+    expect(within(pc).getByText('5.2 GB')).toBeInTheDocument()
+    expect(within(pc).getByText(/Downloaded 5.0 GB · Uploaded 200 MB/)).toBeInTheDocument()
+    expect(
+      within(pc).getByText(/That is about 41% more than the week before\./),
+    ).toBeInTheDocument()
+    const running = screen.getByRole('group', { name: 'SpiderRed was running' })
+    expect(within(running).getByText('100%')).toBeInTheDocument()
+    expect(within(running).getByText('Watched for 7 days of 7 days.')).toBeInTheDocument()
   })
 
   it('says why there is nothing to compare with', async () => {
@@ -83,57 +88,9 @@ describe('YourWeek', () => {
     fake.insights.week.thisWeek.thisPc.measuredSeconds = 0
     renderWithProviders(<YourWeek />)
 
-    expect(await screen.findByText(/could not count this PC/)).toBeInTheDocument()
-    expect(screen.queryByText(/This PC used/)).not.toBeInTheDocument()
-  })
-
-  it('lists the busiest programs and websites, with common names', async () => {
-    fake.insights = busyWeek()
-    fake.insights.week.topPrograms = [
-      {
-        name: 'msedge',
-        receivedBytes: 3_000_000_000,
-        sentBytes: 0,
-        about: {
-          title: 'Microsoft Edge',
-          category: 'browser',
-          explanation: 'A web browser.',
-          madeBy: 'Microsoft',
-          source: 'directory',
-        },
-        includes: [],
-      },
-      {
-        name: 'hellotool',
-        receivedBytes: 1_000_000_000,
-        sentBytes: 0,
-        about: {
-          title: 'Hello Greeter',
-          category: null,
-          explanation: null,
-          madeBy: null,
-          source: 'programFile',
-        },
-        includes: [],
-      },
-    ]
-    fake.insights.week.topWebsites = [
-      { name: 'YouTube', receivedBytes: 2_000_000_000, sentBytes: 0, about: null, includes: [] },
-    ]
-    renderWithProviders(<YourWeek />)
-
-    const programs = await screen.findByRole('list', { name: 'Programs that used the most data' })
-    expect(
-      within(programs)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual([
-      'Microsoft Edge3.0 GB',
-      // A program that only describes itself keeps its file name.
-      'hellotool1.0 GB',
-    ])
-    const websites = screen.getByRole('list', { name: 'Websites that used the most data' })
-    expect(within(websites).getByText('YouTube')).toBeInTheDocument()
+    const pc = await screen.findByRole('group', { name: 'This PC' })
+    expect(within(pc).getByText('Not measured')).toBeInTheDocument()
+    expect(within(pc).getByText(/could not count this PC/)).toBeInTheDocument()
   })
 
   it('names the devices that joined and the whole home when the router counted it', async () => {
@@ -147,10 +104,37 @@ describe('YourWeek', () => {
     }
     renderWithProviders(<YourWeek />)
 
+    const devices = await screen.findByRole('group', { name: 'New devices' })
+    expect(within(devices).getByText('3')).toBeInTheDocument()
+    expect(within(devices).getByText('Pixel 7, Living room TV and more')).toBeInTheDocument()
+    const home = screen.getByRole('group', { name: 'Whole home' })
+    expect(within(home).getByText('21.0 GB')).toBeInTheDocument()
+    expect(within(home).getByText('Counted by your router.')).toBeInTheDocument()
+  })
+
+  it('lists what is worth a look inside Your week', async () => {
+    fake.insights = busyWeek()
+    fake.insights.items = [newDevices]
+    // The Past page shows nothing until SpiderRed has watched for a while.
+    fake.history.usage = [
+      {
+        start: '2026-12-02T00:00:00Z',
+        watchedSeconds: 3600,
+        thisPcReceivedBytes: 0,
+        thisPcSentBytes: 0,
+        thisPcMeasuredSeconds: 0,
+        homeReceivedBytes: 0,
+        homeSentBytes: 0,
+        homeMeasuredSeconds: 0,
+      },
+    ]
+    await renderApp('/past')
+
+    const week = await screen.findByRole('region', { name: 'Your week' })
     expect(
-      await screen.findByText('3 new devices joined: Pixel 7, Living room TV and more.'),
+      await within(week).findByRole('heading', { name: '2 new devices this week' }),
     ).toBeInTheDocument()
-    expect(screen.getByText(/Your whole home used 21.0 GB/)).toBeInTheDocument()
+    expect(within(week).getByText('News')).toBeInTheDocument()
   })
 
   it('lists what is worth a look, with a label so the tone is never only a color', async () => {

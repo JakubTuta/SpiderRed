@@ -1,16 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http } from 'msw'
-import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 
-import type { HistoryRange } from '@/api/generated/HistoryRange'
 import type { UsageBucket } from '@/api/generated/UsageBucket'
 import { api, fake, problem } from '@/test/handlers'
-import { renderWithProviders } from '@/test/render'
+import { renderApp } from '@/test/render'
 import { server } from '@/test/server'
-
-import { HistoryPage } from './history-page'
 
 /** An hour of history in which SpiderRed ran the whole time and nothing was measured. */
 function bucket(hour: number, overrides: Partial<UsageBucket> = {}): UsageBucket {
@@ -27,35 +23,29 @@ function bucket(hour: number, overrides: Partial<UsageBucket> = {}): UsageBucket
   }
 }
 
-/** A page that keeps its own range, as the route does with the address bar. */
-function Page({ initial = 'day' }: { initial?: HistoryRange }) {
-  const [range, setRange] = useState(initial)
-  return <HistoryPage range={range} onRangeChange={setRange} />
-}
-
 function region(name: string) {
   return within(screen.getByRole('region', { name }))
 }
 
-describe('HistoryPage', () => {
+describe('The past page', () => {
   it('says that history is empty until SpiderRed has run for a while', async () => {
     fake.history.usage = [bucket(0, { watchedSeconds: 0 })]
-    renderWithProviders(<Page />)
+    await renderApp('/past')
 
     expect(await screen.findByText('Nothing to show for this time yet')).toBeInTheDocument()
     expect(screen.getByText(/History fills in while SpiderRed runs/)).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'This PC' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Data used' })).not.toBeInTheDocument()
     expect(
       screen.queryByRole('region', { name: 'When devices were online' }),
     ).not.toBeInTheDocument()
   })
 
-  it('shows a loading state first', () => {
-    renderWithProviders(<Page />)
+  it('shows a loading state first', async () => {
+    await renderApp('/past')
     expect(screen.getAllByRole('status', { name: 'Loading' }).length).toBeGreaterThan(0)
   })
 
-  it('writes the data used by this PC in words', async () => {
+  it('writes the data used by this PC in words and says how long it was measured', async () => {
     fake.history.usage = [
       bucket(0, {
         thisPcReceivedBytes: 3_200_000_000,
@@ -64,23 +54,50 @@ describe('HistoryPage', () => {
       }),
       bucket(1),
     ]
-    renderWithProviders(<Page />)
+    await renderApp('/past')
 
-    const pc = await screen.findByRole('region', { name: 'This PC' })
+    const card = await screen.findByRole('region', { name: 'Data used' })
     expect(
-      within(pc).getByText('Downloaded 3.2 GB and uploaded 410 MB in the last 24 hours.'),
+      within(card).getByText('This PC downloaded 3.2 GB and uploaded 410 MB in the last 24 hours.'),
     ).toBeInTheDocument()
-    expect(within(pc).getByText(/measured this for 1 hour/)).toBeInTheDocument()
+    expect(within(card).getByText('Measured 1 hour of 2 hours')).toBeInTheDocument()
+    expect(within(card).getByRole('heading', { name: 'The last 24 hours' })).toBeInTheDocument()
+    // The bar that was not measured is explained, so a quiet-looking stretch is not read as quiet.
+    expect(within(card).getByText(/Striped times were not measured/)).toBeInTheDocument()
   })
 
-  it('says when the whole home could not be measured, instead of showing zero', async () => {
+  it('switches to the whole home and says so when it could not be measured', async () => {
     fake.history.usage = [bucket(0, { thisPcReceivedBytes: 1000, thisPcMeasuredSeconds: 3600 })]
-    renderWithProviders(<Page />)
+    const user = userEvent.setup()
+    await renderApp('/past')
 
-    const home = await screen.findByRole('region', { name: 'Whole home' })
-    expect(within(home).getByText(/We could not measure this/)).toBeInTheDocument()
-    expect(within(home).getByText(/Turn on Search my network/)).toBeInTheDocument()
-    expect(within(home).queryByText(/Downloaded/)).not.toBeInTheDocument()
+    const card = await screen.findByRole('region', { name: 'Data used' })
+    await user.click(within(card).getByRole('button', { name: 'Whole home' }))
+
+    expect(within(card).getByText(/We could not measure the whole home/)).toBeInTheDocument()
+    expect(within(card).getByText(/Turn on Search my network/)).toBeInTheDocument()
+    expect(within(card).queryByText(/downloaded/)).not.toBeInTheDocument()
+  })
+
+  it('shows what the router counted for the whole home', async () => {
+    fake.history.usage = [
+      bucket(0, {
+        homeReceivedBytes: 9_000_000_000,
+        homeSentBytes: 1_000_000_000,
+        homeMeasuredSeconds: 3600,
+      }),
+    ]
+    const user = userEvent.setup()
+    await renderApp('/past')
+
+    const card = await screen.findByRole('region', { name: 'Data used' })
+    await user.click(within(card).getByRole('button', { name: 'Whole home' }))
+
+    expect(
+      within(card).getByText(
+        'The whole home downloaded 9.0 GB and uploaded 1.0 GB in the last 24 hours.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('names the programs that SpiderRed knows and groups the websites of one service', async () => {
@@ -144,11 +161,9 @@ describe('HistoryPage', () => {
       kinds: [],
     }
     const user = userEvent.setup()
-    renderWithProviders(<Page />)
+    await renderApp('/past')
 
-    const programs = await screen.findByRole('region', {
-      name: 'Programs that used the most data',
-    })
+    const programs = await screen.findByRole('region', { name: 'Top programs' })
     // A known program shows its common name, with the file name next to it.
     expect(within(programs).getByText('Microsoft Edge')).toBeInTheDocument()
     expect(within(programs).getByText('msedge')).toBeInTheDocument()
@@ -160,7 +175,7 @@ describe('HistoryPage', () => {
       await screen.findByText(/describes itself as “Hello Greeter”, from Example Ltd/),
     ).toBeVisible()
 
-    const websites = screen.getByRole('region', { name: 'Websites that used the most data' })
+    const websites = screen.getByRole('region', { name: 'Top websites' })
     expect(within(websites).getByText('YouTube')).toBeInTheDocument()
     expect(
       within(websites).getByText(
@@ -168,47 +183,6 @@ describe('HistoryPage', () => {
       ),
     ).toBeInTheDocument()
     expect(within(websites).getByRole('button', { name: 'What is YouTube?' })).toBeInTheDocument()
-  })
-
-  it('says what the websites were used for, biggest first, and counts only what is known', async () => {
-    fake.history.usage = [bucket(0)]
-    fake.history.websites = {
-      items: [
-        {
-          name: 'YouTube',
-          receivedBytes: 6_000_000_000,
-          sentBytes: 50_000_000,
-          about: null,
-          includes: [],
-        },
-      ],
-      otherReceivedBytes: 0,
-      otherSentBytes: 0,
-      kinds: [
-        { category: 'streaming', receivedBytes: 6_000_000_000, sentBytes: 50_000_000 },
-        { category: 'updates', receivedBytes: 1_000_000_000, sentBytes: 0 },
-      ],
-    }
-    renderWithProviders(<Page />)
-
-    const websites = await screen.findByRole('region', { name: 'Websites that used the most data' })
-    const kinds = within(websites).getByRole('list', { name: 'Kinds, biggest first' })
-    const rows = within(kinds).getAllByRole('listitem')
-    expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringContaining('Video and music'),
-      expect.stringContaining('Updates'),
-    ])
-    expect(rows[0]).toHaveTextContent('6.0 GB')
-    expect(rows[1]).toHaveTextContent('1.0 GB')
-    expect(within(websites).getByText(/Only names that SpiderRed knows are counted/)).toBeVisible()
-  })
-
-  it('shows no kinds when none of the names is known', async () => {
-    fake.history.usage = [bucket(0)]
-    renderWithProviders(<Page />)
-
-    await screen.findByRole('region', { name: 'Websites that used the most data' })
-    expect(screen.queryByRole('list', { name: 'Kinds, biggest first' })).not.toBeInTheDocument()
   })
 
   it('lists the programs and websites that used the most, and everything else', async () => {
@@ -248,24 +222,22 @@ describe('HistoryPage', () => {
       otherSentBytes: 0,
       kinds: [],
     }
-    renderWithProviders(<Page />)
+    await renderApp('/past')
 
-    const programs = await screen.findByRole('region', {
-      name: 'Programs that used the most data',
-    })
+    const programs = await screen.findByRole('region', { name: 'Top programs' })
     const rows = within(programs).getAllByRole('listitem')
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringContaining('chrome'),
       expect.stringContaining('steam'),
       expect.stringContaining('Everything else'),
     ])
-    // Both numbers of the biggest program: the total, and the split.
     expect(within(programs).getByText('9.0 GB')).toBeInTheDocument()
-    expect(within(programs).getByText('Downloaded 8.0 GB · Uploaded 1.0 GB')).toBeInTheDocument()
+    // The split of the biggest one is said to a screen reader on its bar.
+    expect(
+      within(programs).getByRole('img', { name: 'chrome: downloaded 8.0 GB, uploaded 1.0 GB' }),
+    ).toBeInTheDocument()
 
-    const websites = await screen.findByRole('region', {
-      name: 'Websites that used the most data',
-    })
+    const websites = await screen.findByRole('region', { name: 'Top websites' })
     expect(within(websites).getByText('www.youtube.com')).toBeInTheDocument()
     expect(within(websites).queryByText('Everything else')).not.toBeInTheDocument()
     expect(within(websites).getByText(/good guess, not a promise/)).toBeInTheDocument()
@@ -273,13 +245,39 @@ describe('HistoryPage', () => {
 
   it('says when no program use was measured', async () => {
     fake.history.usage = [bucket(0)]
-    renderWithProviders(<Page />)
+    await renderApp('/past')
 
-    const programs = await screen.findByRole('region', {
-      name: 'Programs that used the most data',
-    })
+    const programs = await screen.findByRole('region', { name: 'Top programs' })
     expect(within(programs).getByText(/No program use was measured/)).toBeInTheDocument()
     expect(within(programs).queryByRole('listitem')).not.toBeInTheDocument()
+  })
+
+  it('says what the websites were used for, biggest first, with the share in words', async () => {
+    fake.history.usage = [bucket(0)]
+    fake.history.websites = {
+      items: [],
+      otherReceivedBytes: 0,
+      otherSentBytes: 0,
+      kinds: [
+        { category: 'streaming', receivedBytes: 6_000_000_000, sentBytes: 50_000_000 },
+        { category: 'updates', receivedBytes: 1_000_000_000, sentBytes: 0 },
+      ],
+    }
+    await renderApp('/past')
+
+    const kinds = await screen.findByRole('region', { name: 'What kind of data' })
+    const bar = within(kinds).getByRole('img', { name: /What the data was used for/ })
+    expect(bar).toHaveAccessibleName(/Video and music 86 percent, Updates 14 percent/)
+    expect(within(kinds).getByText('Video and music')).toBeInTheDocument()
+    expect(within(kinds).getByText(/Only names that SpiderRed knows are counted/)).toBeVisible()
+  })
+
+  it('shows no kinds when none of the names is known', async () => {
+    fake.history.usage = [bucket(0)]
+    await renderApp('/past')
+
+    await screen.findByRole('region', { name: 'Top websites' })
+    expect(screen.queryByRole('region', { name: 'What kind of data' })).not.toBeInTheDocument()
   })
 
   it('shows how long each device was online and what the shades mean', async () => {
@@ -302,71 +300,102 @@ describe('HistoryPage', () => {
         { deviceId: 4, name: 'Old tablet', kind: 'unknown', onlineSeconds: 0, buckets: [0, 0, 0] },
       ],
     }
-    renderWithProviders(<Page />)
+    await renderApp('/past')
 
     const devices = await screen.findByRole('region', { name: 'When devices were online' })
     expect(within(devices).getByText('Online for 6 hours 20 minutes')).toBeInTheDocument()
     expect(
       within(devices).getByRole('img', { name: 'Anna’s phone: online for 6 hours 20 minutes' }),
     ).toBeInTheDocument()
+    expect(within(devices).getByRole('link', { name: 'Anna’s phone' })).toHaveAttribute(
+      'href',
+      '/devices/3',
+    )
     expect(within(devices).getByText('Not seen online')).toBeInTheDocument()
+    // Every kind of cell is named in the key.
+    expect(within(devices).getByText('Online')).toBeInTheDocument()
+    expect(within(devices).getByText('Away')).toBeInTheDocument()
     expect(within(devices).getByText('SpiderRed was not running')).toBeInTheDocument()
-    // Every shade of the strips is explained, not only the first and the last.
-    const shades = within(devices).getByRole('list', { name: 'What the shades mean' })
-    expect(within(shades).getAllByRole('listitem')).toHaveLength(5)
-    expect(within(shades).getByText('Online most of the time')).toBeInTheDocument()
-    expect(within(shades).getByText('Online a little')).toBeInTheDocument()
     expect(within(devices).getByText(/Tell the people you live with/)).toBeInTheDocument()
+  })
+
+  it('says how good the connection was, when it was measured', async () => {
+    fake.history.usage = [bucket(0)]
+    fake.qualityHistory = {
+      range: 'day',
+      resolution: 'hour',
+      items: [
+        {
+          start: '2026-12-10T08:00:00Z',
+          home: { samples: 100, lossPercent: 0, averageMs: 2, slowestMs: 4 },
+          internet: { samples: 100, lossPercent: 5, averageMs: 20, slowestMs: 40 },
+        },
+      ],
+    }
+    await renderApp('/past')
+
+    const quality = await screen.findByRole('region', { name: 'Connection quality' })
+    expect(
+      await within(quality).findByText(
+        'Your router lost 0 % of the pings. The internet lost 5 % of the pings.',
+      ),
+    ).toBeInTheDocument()
+    expect(within(quality).getByText('Counted in the last 24 hours.')).toBeInTheDocument()
+  })
+
+  it('says nothing was measured instead of drawing an empty chart of the connection', async () => {
+    fake.history.usage = [bucket(0)]
+    await renderApp('/past')
+
+    const quality = await screen.findByRole('region', { name: 'Connection quality' })
+    expect(within(quality).getByText(/Nothing was measured/)).toBeInTheDocument()
+    expect(within(quality).getByRole('link', { name: 'Settings' })).toBeInTheDocument()
   })
 
   it('asks again for another range when the person picks one', async () => {
     fake.history.usage = [bucket(0, { thisPcReceivedBytes: 1000, thisPcMeasuredSeconds: 3600 })]
     const user = userEvent.setup()
-    renderWithProviders(<Page />)
+    await renderApp('/past')
 
-    expect(await screen.findByRole('radio', { name: 'Day' })).toBeChecked()
-    await user.click(screen.getByRole('radio', { name: 'Week' }))
+    expect(await screen.findByRole('button', { name: 'Day' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await user.click(screen.getByRole('button', { name: 'Week' }))
 
     await waitFor(() => {
-      expect(screen.getByRole('radio', { name: 'Week' })).toBeChecked()
+      expect(screen.getByRole('button', { name: 'Week' })).toHaveAttribute('aria-pressed', 'true')
     })
-    expect(await region('This PC').findByText(/in the last 7 days\./)).toBeInTheDocument()
+    expect(await region('Data used').findByText(/in the last 7 days\./)).toBeInTheDocument()
     expect(fake.history.requestedRanges).toContain('week')
   })
 
-  it('keeps the range when the person clicks the one that is already picked', async () => {
-    fake.history.usage = [bucket(0)]
-    const user = userEvent.setup()
-    renderWithProviders(<Page />)
-
-    const day = await screen.findByRole('radio', { name: 'Day' })
-    await user.click(day)
-    expect(screen.getByRole('radio', { name: 'Day' })).toBeChecked()
-  })
-
-  it('offers only the ranges that fit in the history that is kept', async () => {
+  it('shows the ranges that are longer than the history that is kept, but cannot be picked', async () => {
     fake.settings = { ...fake.settings, historyDays: 7 }
     fake.history.usage = [bucket(0)]
-    renderWithProviders(<Page initial="year" />)
+    await renderApp('/past?range=year')
 
-    expect(await screen.findByRole('radio', { name: 'Week' })).toBeChecked()
-    expect(screen.queryByRole('radio', { name: 'Month' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('radio', { name: 'Year' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Week' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    const month = screen.getByRole('button', { name: /^Month, longer than the 1 week/ })
+    expect(month).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^Year, longer than/ })).toBeDisabled()
     expect(screen.getByText(/keeps 1 week of history/)).toBeInTheDocument()
-    expect(screen.getByText(/choose a longer time below/)).toBeInTheDocument()
     expect(fake.history.requestedRanges.every((range) => range === 'week')).toBe(true)
   })
 
-  it('shows an error with a way to try again when the history cannot be loaded', async () => {
+  it('shows an error with a way to try again when a part cannot be loaded', async () => {
     fake.history.usage = [bucket(0)]
     server.use(
       http.get(api('/api/v1/history/programs'), () => problem(500, 'SpiderRed hit a problem.')),
     )
-    renderWithProviders(<Page />)
+    await renderApp('/past')
 
     expect(await screen.findByText('SpiderRed hit a problem.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     // The other parts still work.
-    expect(screen.getByRole('region', { name: 'This PC' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Data used' })).toBeInTheDocument()
   })
 })

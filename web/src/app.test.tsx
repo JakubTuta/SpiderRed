@@ -8,7 +8,7 @@ import { server } from '@/test/server'
 import { renderApp } from '@/test/render'
 
 /**
- * The Past view loads the chart library the first time it opens. In a full test run, with
+ * The Past view's code loads the first time it opens. In a full test run, with
  * every test file competing for the CPU, that can take longer than the default second, and the
  * tests that open it longer than the default five seconds.
  */
@@ -36,7 +36,10 @@ describe('the app', () => {
       expect(screen.getByRole('link', { name: 'Programs' })).toHaveAttribute('aria-current', 'page')
 
       await user.click(screen.getByRole('link', { name: 'The past' }))
-      expect(await screen.findByRole('radio', { name: 'Day' }, SLOW_CHUNK)).toBeChecked()
+      expect(await screen.findByRole('button', { name: 'Day' }, SLOW_CHUNK)).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
       expect(screen.getByRole('link', { name: 'The past' })).toHaveAttribute('aria-current', 'page')
 
       await user.click(screen.getByRole('link', { name: 'Speed and quality' }))
@@ -95,7 +98,10 @@ describe('the app', () => {
 
   it('keeps the range when it sends /history to the Past view', async () => {
     await renderApp('/history?range=week')
-    expect(await screen.findByRole('radio', { name: 'Week' }, SLOW_CHUNK)).toBeChecked()
+    expect(await screen.findByRole('button', { name: 'Week' }, SLOW_CHUNK)).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
   })
 
   it('shows a rule that was made somewhere else when the server announces it', async () => {
@@ -137,11 +143,17 @@ describe('the app', () => {
     async () => {
       const user = userEvent.setup()
       const { client } = await renderApp('/usage/past?range=week')
-      expect(await screen.findByRole('radio', { name: 'Week' }, SLOW_CHUNK)).toBeChecked()
+      expect(await screen.findByRole('button', { name: 'Week' }, SLOW_CHUNK)).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
 
-      await user.click(screen.getByRole('radio', { name: 'Month' }))
+      await user.click(screen.getByRole('button', { name: 'Month' }))
       await waitFor(() => {
-        expect(screen.getByRole('radio', { name: 'Month' })).toBeChecked()
+        expect(screen.getByRole('button', { name: 'Month' })).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        )
       }, SLOW_CHUNK)
       expect(fake.history.requestedRanges).toContain('month')
       expect(client.getQueryData(['history', 'usage', 'month'])).toBeDefined()
@@ -151,7 +163,10 @@ describe('the app', () => {
 
   it('shows a day of history when the address asks for a range that does not exist', async () => {
     await renderApp('/usage/past?range=decade')
-    expect(await screen.findByRole('radio', { name: 'Day' }, SLOW_CHUNK)).toBeChecked()
+    expect(await screen.findByRole('button', { name: 'Day' }, SLOW_CHUNK)).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
   })
 
   it('listens for live updates while open', async () => {

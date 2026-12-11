@@ -7,11 +7,11 @@ import { api, fake, problem } from '@/test/handlers'
 import { renderWithProviders } from '@/test/render'
 import { server } from '@/test/server'
 
-import { HistoryPage } from './history-page'
+import { PastPage } from './past-page'
 
 /** The keep and delete choices sit at the bottom of the Past view of Usage. */
 function renderPast(): void {
-  renderWithProviders(<HistoryPage range="day" onRangeChange={() => undefined} />)
+  renderWithProviders(<PastPage range="day" onRangeChange={() => undefined} />)
 }
 
 describe('Keep and delete history', () => {

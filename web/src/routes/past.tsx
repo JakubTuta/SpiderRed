@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 
 import type { HistoryRange } from '@/api/generated/HistoryRange'
-import { HistoryPage } from '@/features/history/history-page'
+import { PastPage } from '@/features/history/past-page'
 import { DEFAULT_RANGE, parseRange } from '@/features/history/ranges'
 
 export const Route = createFileRoute('/past')({
@@ -20,7 +20,7 @@ function Past() {
   const { range } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
   return (
-    <HistoryPage
+    <PastPage
       range={range ?? DEFAULT_RANGE}
       onRangeChange={(next) => {
         void navigate({ search: { range: next === DEFAULT_RANGE ? undefined : next } })
