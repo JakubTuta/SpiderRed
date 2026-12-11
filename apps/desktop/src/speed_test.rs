@@ -4,6 +4,8 @@
 //! presses **Test my speed**. Nothing about the person is sent: a few requests for zeros and
 //! some zeros back. The result goes to the backend, which keeps it with the history.
 
+use std::error::Error as _;
+use std::future::Future;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -27,6 +29,9 @@ const DEBUG_ENDPOINT_VARIABLE: &str = "SPIDERRED_SPEED_ENDPOINT";
 
 /// How long one request may take.
 const REQUEST_WITHIN: Duration = Duration::from_secs(15);
+
+/// How long to wait before a request that got no answer is asked once more.
+const RETRY_AFTER: Duration = Duration::from_millis(500);
 
 /// How long the backend gets to take the result.
 const SAVE_WITHIN: Duration = Duration::from_secs(5);
@@ -163,7 +168,12 @@ fn place_of(headers: &reqwest::header::HeaderMap) -> Option<String> {
 }
 
 fn unreachable(error: &reqwest::Error) -> Failure {
-    tracing::debug!(%error, "the speed test server did not answer");
+    // The cause is in the source of the error: "error sending request" alone says nothing.
+    tracing::warn!(
+        %error,
+        cause = error.source().map(ToString::to_string),
+        "the speed test server did not answer"
+    );
     Failure::Offline
 }
 
@@ -252,11 +262,27 @@ async fn measure(
     })
 }
 
+/// Asks again, once, when a request got no answer. The first request of a test also looks up the
+/// name, finds the proxy and sets up the secure connection, and any of those can fail now and work
+/// a moment later. A refusal is never asked again (ADR-042).
+async fn again_if_lost<T, Fut>(mut ask: impl FnMut() -> Fut) -> Result<T, Failure>
+where
+    Fut: Future<Output = Result<T, Failure>>,
+{
+    match ask().await {
+        Err(Failure::Offline) => {
+            tokio::time::sleep(RETRY_AFTER).await;
+            ask().await
+        }
+        other => other,
+    }
+}
+
 /// The middle of several round trips, and where the server is. The first request opens the
-/// connection, so it is not counted. A server that is not reachable on the first request
-/// ends the test. After that, a lost request is skipped.
+/// connection, so it is not counted. A server that is not reachable on the first request, asked
+/// twice, ends the test. After that, a lost request is skipped.
 async fn latency(provider: &impl SpeedProvider) -> Result<(f64, Option<String>), Failure> {
-    let mut place = provider.latency().await?.place;
+    let mut place = again_if_lost(|| provider.latency()).await?.place;
     let mut times = Vec::with_capacity(LATENCY_ROUNDS);
     for _ in 0..LATENCY_ROUNDS {
         match provider.latency().await {
@@ -290,8 +316,8 @@ async fn ramp(
     let mut bytes = FIRST_STEP_BYTES;
     while steps.len() < MOST_STEPS && spent < DIRECTION_BUDGET {
         let took = match direction {
-            Direction::Download => provider.download(bytes).await?,
-            Direction::Upload => provider.upload(bytes).await?,
+            Direction::Download => again_if_lost(|| provider.download(bytes)).await?,
+            Direction::Upload => again_if_lost(|| provider.upload(bytes)).await?,
         };
         progress(mbps(bytes, took));
         steps.push((bytes, took));
@@ -432,6 +458,8 @@ mod tests {
         download_mbps: f64,
         upload_mbps: f64,
         refuse_download: Option<Failure>,
+        /// How many downloads fail with a lost connection before they work.
+        lose_next_downloads: Mutex<u32>,
         downloaded: Mutex<Vec<u64>>,
         uploaded: Mutex<Vec<u64>>,
     }
@@ -448,6 +476,7 @@ mod tests {
                 download_mbps,
                 upload_mbps,
                 refuse_download: None,
+                lose_next_downloads: Mutex::new(0),
                 downloaded: Mutex::default(),
                 uploaded: Mutex::default(),
             }
@@ -481,6 +510,13 @@ mod tests {
         async fn download(&self, bytes: u64) -> Result<Duration, Failure> {
             if let Some(failure) = self.refuse_download {
                 return Err(failure);
+            }
+            {
+                let mut lost = self.lose_next_downloads.lock().unwrap();
+                if *lost > 0 {
+                    *lost -= 1;
+                    return Err(Failure::Offline);
+                }
             }
             self.downloaded.lock().unwrap().push(bytes);
             Ok(Self::took(bytes, self.download_mbps))
@@ -586,10 +622,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ends_when_the_first_request_gets_no_answer() {
+    async fn asks_the_first_request_again_when_it_gets_no_answer() {
+        // The first request sets up the connection, and that fails now and then.
+        let mut latencies = vec![Err(Failure::Offline), Ok((300, Some("WAW")))];
+        latencies.extend((0..LATENCY_ROUNDS).map(|_| Ok((20, None))));
+        let fake = Fake::new(100.0, 20.0).with_latencies(latencies);
+
+        let test = measure(&fake, &|_| {}).await.unwrap();
+
+        assert!(near(test.latency_ms, 20.0), "{test:?}");
+        assert_eq!(test.server.as_deref(), Some("WAW"));
+    }
+
+    #[tokio::test]
+    async fn ends_when_the_first_request_gets_no_answer_twice() {
         let fake = Fake::new(100.0, 20.0).with_latencies(vec![
             Err(Failure::Offline),
-            Ok((10, None)),
+            Err(Failure::Offline),
             Ok((10, None)),
         ]);
 
@@ -598,9 +647,36 @@ mod tests {
         assert_eq!(outcome.unwrap_err(), Failure::Offline);
         assert_eq!(
             fake.latencies.lock().unwrap().len(),
-            2,
+            1,
             "no more were tried"
         );
+    }
+
+    #[tokio::test]
+    async fn asks_a_step_again_when_its_connection_was_lost() {
+        let fake = Fake::new(100.0, 20.0);
+        *fake.lose_next_downloads.lock().unwrap() = 1;
+
+        let test = measure(&fake, &|_| {}).await.unwrap();
+
+        assert!(near(test.download_mbps, 100.0), "{test:?}");
+        let asked = fake.downloaded.lock().unwrap().clone();
+        assert_eq!(
+            asked.first(),
+            Some(&FIRST_STEP_BYTES),
+            "the same step was asked again: {asked:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn gives_up_on_a_step_that_is_lost_twice() {
+        let fake = Fake::new(100.0, 20.0);
+        *fake.lose_next_downloads.lock().unwrap() = 2;
+
+        let outcome = measure(&fake, &|_| {}).await;
+
+        assert_eq!(outcome.unwrap_err(), Failure::Offline);
+        assert!(fake.uploaded.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
