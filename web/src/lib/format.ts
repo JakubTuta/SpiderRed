@@ -1,3 +1,5 @@
+import type { RateUnit } from '@/lib/screen-flags'
+
 const MINUTE = 60
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
@@ -15,22 +17,24 @@ export function timeAgo(isoTime: string, now: Date = new Date()): string {
   return plural(Math.round(seconds / DAY), 'day') + ' ago'
 }
 
-const RATE_UNITS = ['B/s', 'KB/s', 'MB/s', 'GB/s']
+const BYTE_RATE_UNITS = ['B/s', 'KB/s', 'MB/s', 'GB/s']
+const BIT_RATE_UNITS = ['bit/s', 'Kbit/s', 'Mbit/s', 'Gbit/s']
 
 /**
- * Plain-language speed: "850 B/s", "45.2 KB/s", "2.3 MB/s", "120 KB/s". Uses 1000 per step, as
- * internet providers do.
+ * Plain-language speed: "850 B/s", "45.2 KB/s", "2.3 MB/s" in bytes, or "6.8 Kbit/s",
+ * "18.4 Mbit/s" in bits (the way internet providers sell speed). Uses 1000 per step.
  */
-export function formatRate(bytesPerSecond: number): string {
+export function formatRate(bytesPerSecond: number, unit: RateUnit = 'bytes'): string {
   if (!Number.isFinite(bytesPerSecond) || bytesPerSecond < 0) return 'unknown'
-  let value = bytesPerSecond
-  let unit = 0
-  while (value >= 1000 && unit < RATE_UNITS.length - 1) {
+  const units = unit === 'bits' ? BIT_RATE_UNITS : BYTE_RATE_UNITS
+  let value = unit === 'bits' ? bytesPerSecond * 8 : bytesPerSecond
+  let step = 0
+  while (value >= 1000 && step < units.length - 1) {
     value /= 1000
-    unit++
+    step++
   }
-  const label = RATE_UNITS[unit] ?? 'B/s'
-  if (unit === 0) return `${Math.round(value)} ${label}`
+  const label = units[step] ?? 'B/s'
+  if (step === 0) return `${Math.round(value)} ${label}`
   return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${label}`
 }
 

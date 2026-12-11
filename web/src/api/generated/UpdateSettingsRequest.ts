@@ -33,4 +33,8 @@ checkUpdates?: boolean,
 /**
  * Turn the connection quality check on or off. Absent means unchanged.
  */
-qualityCheck?: boolean, };
+qualityCheck?: boolean, 
+/**
+ * Seconds between two speed readings: 1, 2, 5 or 10. Absent means unchanged.
+ */
+liveIntervalSecs?: number, };

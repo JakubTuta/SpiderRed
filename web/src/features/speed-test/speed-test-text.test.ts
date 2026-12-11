@@ -10,6 +10,11 @@ describe('formatMegabits', () => {
     expect(formatMegabits(940.4)).toBe('940 Mbit/s')
   })
 
+  it('writes the same speed in bytes when that is the unit chosen', () => {
+    expect(formatMegabits(94.2, 'bytes')).toBe('11.8 MB/s')
+    expect(formatMegabits(0.84, 'bytes')).toBe('105 KB/s')
+  })
+
   it('is honest about numbers that are not speeds', () => {
     expect(formatMegabits(Number.NaN)).toBe('unknown')
     expect(formatMegabits(-1)).toBe('unknown')

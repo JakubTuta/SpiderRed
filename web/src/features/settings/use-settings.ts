@@ -20,8 +20,12 @@ export function useUpdateSettings() {
     // The answer holds the settings as they are now, so no refetch is needed. The week report
     // depends on some of them (search, how long history is kept), so it is asked for again. So
     // is the home name server, whose state follows its switch.
-    onSuccess: (saved) => {
+    onSuccess: (saved, change) => {
       queryClient.setQueryData(queryKeys.settings, saved)
+      // The server starts the speed chart over when the time between readings changes.
+      if (change.liveIntervalSecs !== undefined) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.live })
+      }
       void queryClient.invalidateQueries({ queryKey: queryKeys.insights })
       void queryClient.invalidateQueries({ queryKey: queryKeys.lookups })
     },

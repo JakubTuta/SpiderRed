@@ -13,9 +13,9 @@ use axum::{Json, Router};
 use futures_util::{Stream, StreamExt, stream};
 use spiderred_core::api::{
     AlertList, ConnectionList, Device, DeviceDetail, DeviceList, DeviceSource, DnsSensorState,
-    DnsSensorStatus, FeedList, HISTORY_DAYS_CHOICES, Health, LiveSpeed, MergeDeviceRequest,
-    NetworkSummary, Quality, RemoteKind, Settings, TrafficList, UpdateDeviceRequest,
-    UpdateSettingsRequest,
+    DnsSensorStatus, FeedList, HISTORY_DAYS_CHOICES, Health, LIVE_INTERVAL_CHOICES, LiveSpeed,
+    MergeDeviceRequest, NetworkSummary, Quality, RemoteKind, Settings, TrafficList,
+    UpdateDeviceRequest, UpdateSettingsRequest,
 };
 use spiderred_core::control::changes;
 use spiderred_core::devices::display_name;
@@ -264,6 +264,13 @@ async fn update_settings(
     {
         return Err(ApiError::invalid_setting(
             "SpiderRed can keep history for 7, 30, 90 or 365 days.",
+        ));
+    }
+    if let Some(secs) = request.live_interval_secs
+        && !LIVE_INTERVAL_CHOICES.contains(&secs)
+    {
+        return Err(ApiError::invalid_setting(
+            "SpiderRed can read the speed every 1, 2, 5 or 10 seconds.",
         ));
     }
     // The home name server needs the background helper. Switching it either way changes

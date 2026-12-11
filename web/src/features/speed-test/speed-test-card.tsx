@@ -9,6 +9,7 @@ import { ErrorState, LoadingRows } from '@/components/kit/states'
 import { Section, SectionHeader } from '@/components/kit/surfaces'
 import { formatMilliseconds } from '@/features/quality/quality-text'
 import { formatDateTime, timeAgo } from '@/lib/format'
+import { useRateUnit } from '@/lib/use-rate-unit'
 
 import { STEPS, formatMegabits, stepSentence, stepState } from './speed-test-text'
 import { useSpeedTestStatus, useSpeedTests, useStartSpeedTest } from './use-speed-test'
@@ -128,6 +129,7 @@ function InApp() {
 }
 
 function Running({ state }: { state: Extract<SpeedTestStatus, { state: 'running' }> }) {
+  const { unit } = useRateUnit()
   const done = STEPS.filter(({ step }) => stepState(step, state.step) === 'done').length
   return (
     <div className="flex flex-col gap-3.5">
@@ -145,7 +147,7 @@ function Running({ state }: { state: Extract<SpeedTestStatus, { state: 'running'
               </p>
               <p className="mt-1 text-xl font-semibold tabular-nums">
                 {progress === 'now' && state.mbps !== null && step !== 'latency'
-                  ? formatMegabits(state.mbps)
+                  ? formatMegabits(state.mbps, unit)
                   : progress === 'done'
                     ? 'Done'
                     : progress === 'now'
@@ -175,13 +177,14 @@ function Running({ state }: { state: Extract<SpeedTestStatus, { state: 'running'
 
 /** What one test found, in words and in numbers. */
 function Result({ result }: { result: SpeedTestResult }) {
+  const { unit } = useRateUnit()
   return (
     <div className="flex flex-col gap-3.5">
       <p className="font-semibold">{result.summary}</p>
       <dl className="grid grid-cols-3 gap-3">
         <Figure label="Delay" value={formatMilliseconds(result.latencyMs)} />
-        <Figure label="Download" value={formatMegabits(result.downloadMbps)} />
-        <Figure label="Upload" value={formatMegabits(result.uploadMbps)} />
+        <Figure label="Download" value={formatMegabits(result.downloadMbps, unit)} />
+        <Figure label="Upload" value={formatMegabits(result.uploadMbps, unit)} />
       </dl>
       <p className="text-sm text-muted-foreground">
         Tested {timeAgo(result.at)} with a Cloudflare test server
@@ -208,6 +211,7 @@ function Earlier({
   items: readonly SpeedTestResult[]
   shown: SpeedTestResult | null
 }) {
+  const { unit } = useRateUnit()
   const earlier = items.filter((test) => test.at !== shown?.at)
   if (earlier.length === 0) return null
   return (
@@ -222,10 +226,11 @@ function Earlier({
             <span className="font-medium">{formatDateTime(test.at)}</span>
             <span className="flex gap-6 text-text2 tabular-nums">
               <span>
-                <span className="sr-only">Download </span>↓ {formatMegabits(test.downloadMbps)}
+                <span className="sr-only">Download </span>↓{' '}
+                {formatMegabits(test.downloadMbps, unit)}
               </span>
               <span>
-                <span className="sr-only">Upload </span>↑ {formatMegabits(test.uploadMbps)}
+                <span className="sr-only">Upload </span>↑ {formatMegabits(test.uploadMbps, unit)}
               </span>
               <span>
                 <span className="sr-only">Delay </span>

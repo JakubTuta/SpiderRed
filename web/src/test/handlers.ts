@@ -182,6 +182,7 @@ export function initialSettings(): Settings {
     dnsSensor: false,
     checkUpdates: true,
     qualityCheck: true,
+    liveIntervalSecs: 2,
   }
 }
 

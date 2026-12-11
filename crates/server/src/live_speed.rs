@@ -1,10 +1,10 @@
-//! Samples how fast this PC moves data every two seconds and keeps the last ten minutes in
-//! memory only (ADR-040). Needs no rights, so it runs in every backend.
+//! Samples how fast this PC moves data every few seconds (two by default, a setting) and keeps the
+//! last ten minutes in memory only (ADR-040). Needs no rights, so it runs in every backend.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use spiderred_core::api::{LivePoint, LiveSpeed, Speed};
+use spiderred_core::api::{LivePoint, LiveSpeed, Settings, Speed};
 use spiderred_core::live::LiveState;
 use spiderred_core::live_rates::{LiveRing, SpeedReader};
 use spiderred_core::net_source::{AdapterCounters, NetReader};
@@ -16,31 +16,52 @@ use crate::clock::Clock;
 use crate::config::ServerConfig;
 use crate::task::blocking;
 
-/// Ten minutes of points at two seconds each.
-const KEEP_POINTS: usize = 300;
+/// How much time the chart covers.
+const KEEP_SECONDS: u64 = 600;
 
 /// Points a slow stream may fall behind before it loses some. The chart does not mind a gap.
 const POINT_BACKLOG: usize = 16;
 
+/// The ring of points and how far apart they are. They change together when the person picks
+/// another reading time, so they sit behind one lock.
+struct Shared {
+    ring: LiveRing,
+    every: Duration,
+}
+
+impl Shared {
+    fn new(every: Duration) -> Self {
+        Self {
+            ring: LiveRing::new(points_kept(every)),
+            every,
+        }
+    }
+}
+
+/// Ten minutes of points at `every` each.
+fn points_kept(every: Duration) -> usize {
+    let secs = every.as_secs().max(1);
+    usize::try_from(KEEP_SECONDS / secs).unwrap_or(1).max(1)
+}
+
+fn interval_of(settings: &Settings) -> Duration {
+    Duration::from_secs(u64::from(settings.live_interval_secs.max(1)))
+}
+
 /// What the routes use: the points so far, and new ones as they come.
 #[derive(Clone)]
 pub(crate) struct LiveSpeedHandle {
-    ring: Arc<Mutex<LiveRing>>,
+    shared: Arc<Mutex<Shared>>,
     points: broadcast::Sender<LivePoint>,
-    every: Duration,
 }
 
 impl LiveSpeedHandle {
     /// The points kept so far, oldest first.
     pub(crate) fn snapshot(&self) -> LiveSpeed {
-        let points = self
-            .ring
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .points();
+        let shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
         LiveSpeed {
-            interval_ms: u32::try_from(self.every.as_millis()).unwrap_or(u32::MAX),
-            points,
+            interval_ms: u32::try_from(shared.every.as_millis()).unwrap_or(u32::MAX),
+            points: shared.ring.points(),
         }
     }
 
@@ -54,6 +75,7 @@ impl LiveSpeedHandle {
 pub(crate) struct LiveSampler {
     reader: Arc<dyn NetReader>,
     live: watch::Receiver<Arc<LiveState>>,
+    settings: watch::Receiver<Settings>,
     clock: Clock,
     shared: LiveSpeedHandle,
     speed: SpeedReader,
@@ -65,24 +87,39 @@ impl LiveSampler {
     pub(crate) fn new(
         reader: Arc<dyn NetReader>,
         live: watch::Receiver<Arc<LiveState>>,
+        settings: watch::Receiver<Settings>,
         config: &ServerConfig,
     ) -> (Self, LiveSpeedHandle) {
+        let every = interval_of(&settings.borrow());
         let (points, _) = broadcast::channel(POINT_BACKLOG);
         let shared = LiveSpeedHandle {
-            ring: Arc::new(Mutex::new(LiveRing::new(KEEP_POINTS))),
+            shared: Arc::new(Mutex::new(Shared::new(every))),
             points,
-            every: config.live_interval,
         };
         let sampler = Self {
             reader,
             live,
+            settings,
             clock: config.clock.clone(),
             shared: shared.clone(),
             speed: SpeedReader::new(),
-            every: config.live_interval,
+            every,
             last: None,
         };
         (sampler, shared)
+    }
+
+    /// Starts over with another time between readings: the old points were spaced differently,
+    /// so they would draw a chart with a bend in it.
+    fn change_every(&mut self, every: Duration) {
+        self.every = every;
+        self.speed = SpeedReader::new();
+        self.last = None;
+        *self
+            .shared
+            .shared
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Shared::new(every);
     }
 
     pub(crate) async fn run(mut self, shutdown: CancellationToken) {
@@ -92,6 +129,18 @@ impl LiveSampler {
             tokio::select! {
                 () = shutdown.cancelled() => break,
                 _ = tick.tick() => self.sample_once().await,
+                changed = self.settings.changed() => {
+                    if changed.is_err() {
+                        // The settings are gone: the server is shutting down.
+                        break;
+                    }
+                    let every = interval_of(&self.settings.borrow_and_update());
+                    if every != self.every {
+                        self.change_every(every);
+                        tick = interval(every);
+                        tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+                    }
+                }
             }
         }
         tracing::debug!("live speed stopped");
@@ -132,9 +181,10 @@ impl LiveSampler {
             whole_home,
         };
         self.shared
-            .ring
+            .shared
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .ring
             .push(point.clone());
         // Nobody may be listening: the window can be closed.
         let _ = self.shared.points.send(point);
@@ -161,9 +211,47 @@ mod tests {
     }
 
     fn sampler(live: LiveState) -> (LiveSampler, LiveSpeedHandle) {
+        let (sampler, handle, _) = sampler_with_settings(live);
+        (sampler, handle)
+    }
+
+    fn sampler_with_settings(
+        live: LiveState,
+    ) -> (LiveSampler, LiveSpeedHandle, watch::Sender<Settings>) {
         let config = ServerConfig::new(crate::auth::ApiToken::from_hex(&"0".repeat(64)).unwrap());
         let (_, live) = watch::channel(Arc::new(live));
-        LiveSampler::new(Arc::new(FakeNetSource::new()), live, &config)
+        let (settings, settings_rx) = watch::channel(Settings::default());
+        let (sampler, handle) =
+            LiveSampler::new(Arc::new(FakeNetSource::new()), live, settings_rx, &config);
+        (sampler, handle, settings)
+    }
+
+    #[test]
+    fn does_keep_ten_minutes_whatever_the_time_between_readings() {
+        assert_eq!(points_kept(Duration::from_secs(1)), 600);
+        assert_eq!(points_kept(Duration::from_secs(2)), 300);
+        assert_eq!(points_kept(Duration::from_secs(5)), 120);
+        assert_eq!(points_kept(Duration::from_secs(10)), 60);
+    }
+
+    #[test]
+    fn does_start_over_when_the_time_between_readings_changes() {
+        let (mut sampler, handle, settings) = sampler_with_settings(LiveState::default());
+        sampler.add(Some(counters(0)), Duration::ZERO);
+        sampler.add(Some(counters(2_000)), Duration::from_secs(2));
+        assert_eq!(handle.snapshot().points.len(), 1);
+        assert_eq!(handle.snapshot().interval_ms, 2_000);
+
+        settings.send_modify(|settings| settings.live_interval_secs = 5);
+        let every = interval_of(&sampler.settings.borrow_and_update());
+        sampler.change_every(every);
+
+        let snapshot = handle.snapshot();
+        assert_eq!(snapshot.interval_ms, 5_000);
+        assert!(
+            snapshot.points.is_empty(),
+            "points spaced 2 s apart are dropped"
+        );
     }
 
     #[test]
@@ -218,10 +306,13 @@ mod tests {
         let (mut sampler, handle) = sampler(LiveState::default());
         sampler.add(Some(counters(0)), Duration::ZERO);
 
-        for step in 1..=u64::try_from(KEEP_POINTS + 20).unwrap() {
+        for step in 1..=u64::try_from(points_kept(Duration::from_secs(2)) + 20).unwrap() {
             sampler.add(Some(counters(step * 2_000)), Duration::from_secs(2));
         }
 
-        assert_eq!(handle.snapshot().points.len(), KEEP_POINTS);
+        assert_eq!(
+            handle.snapshot().points.len(),
+            points_kept(Duration::from_secs(2))
+        );
     }
 }

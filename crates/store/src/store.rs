@@ -44,6 +44,7 @@ const MIGRATION_LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0019_quality.sql")),
     M::up(include_str!("../migrations/0020_speed_tests.sql")),
     M::up(include_str!("../migrations/0021_blocked_lookups.sql")),
+    M::up(include_str!("../migrations/0022_live_interval.sql")),
 ];
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(MIGRATION_LIST);
 
@@ -462,7 +463,8 @@ impl Store {
         let settings = connection
             .prepare_cached(
                 "SELECT discovery_enabled, notify_new_devices, history_days, weekly_digest, \
-                 dns_sensor, check_updates, quality_check FROM settings WHERE id = 1",
+                 dns_sensor, check_updates, quality_check, live_interval_secs FROM settings \
+                 WHERE id = 1",
             )?
             .query_row([], read_settings)?;
         Ok(settings)
@@ -479,9 +481,10 @@ impl Store {
                  weekly_digest = COALESCE(?4, weekly_digest), \
                  dns_sensor = COALESCE(?5, dns_sensor), \
                  check_updates = COALESCE(?6, check_updates), \
-                 quality_check = COALESCE(?7, quality_check) \
+                 quality_check = COALESCE(?7, quality_check), \
+                 live_interval_secs = COALESCE(?8, live_interval_secs) \
                  WHERE id = 1 RETURNING discovery_enabled, notify_new_devices, history_days, \
-                 weekly_digest, dns_sensor, check_updates, quality_check",
+                 weekly_digest, dns_sensor, check_updates, quality_check, live_interval_secs",
             )?
             .query_row(
                 params![
@@ -491,7 +494,8 @@ impl Store {
                     change.weekly_digest,
                     change.dns_sensor,
                     change.check_updates,
-                    change.quality_check
+                    change.quality_check,
+                    change.live_interval_secs
                 ],
                 read_settings,
             )?;
@@ -527,6 +531,7 @@ fn read_settings(row: &rusqlite::Row<'_>) -> rusqlite::Result<Settings> {
         dns_sensor: row.get(4)?,
         check_updates: row.get(5)?,
         quality_check: row.get(6)?,
+        live_interval_secs: row.get(7)?,
     })
 }
 
@@ -1233,6 +1238,26 @@ mod tests {
             ..UpdateSettingsRequest::default()
         };
         assert!(store.update_settings(&other).unwrap().weekly_digest);
+    }
+
+    #[test]
+    fn the_speed_reading_starts_at_two_seconds_and_changes_independently() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.settings().unwrap().live_interval_secs, 2);
+
+        let slower = UpdateSettingsRequest {
+            live_interval_secs: Some(5),
+            ..UpdateSettingsRequest::default()
+        };
+        let saved = store.update_settings(&slower).unwrap();
+        assert_eq!(saved.live_interval_secs, 5);
+        assert!(saved.quality_check, "the other settings are untouched");
+
+        let other = UpdateSettingsRequest {
+            history_days: Some(7),
+            ..UpdateSettingsRequest::default()
+        };
+        assert_eq!(store.update_settings(&other).unwrap().live_interval_secs, 5);
     }
 
     #[test]

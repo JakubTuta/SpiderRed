@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  rememberRateUnit,
   rememberSlimMenu,
   rememberTheme,
   rememberWelcomeSeen,
+  RATE_UNIT_KEY,
+  savedRateUnit,
   savedSlimMenu,
   savedTheme,
   THEME_KEY,
@@ -74,10 +77,22 @@ describe('the theme and menu flags', () => {
     expect(savedSlimMenu()).toBe(false)
   })
 
+  it('shows speeds in bytes until bits were chosen, and ignores anything else', () => {
+    window.localStorage.clear()
+    expect(savedRateUnit()).toBe('bytes')
+    rememberRateUnit('bits')
+    expect(savedRateUnit()).toBe('bits')
+    rememberRateUnit('bytes')
+    expect(savedRateUnit()).toBe('bytes')
+    window.localStorage.setItem(RATE_UNIT_KEY, 'furlongs')
+    expect(savedRateUnit()).toBe('bytes')
+  })
+
   it('falls back to the defaults when storage is blocked', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('storage is blocked')
     })
+    expect(savedRateUnit()).toBe('bytes')
     expect(savedTheme()).toBe('system')
     expect(savedSlimMenu()).toBeNull()
   })

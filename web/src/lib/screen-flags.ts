@@ -1,14 +1,18 @@
 /**
  * Flags about the screen, kept in browser storage: that this Windows user has seen the welcome,
- * which theme they chose, and whether the side menu is narrow. They are not data about the person.
+ * which theme they chose, whether the side menu is narrow, and whether speeds are shown in bits or bytes. They are not data about the person.
  * Never put server data, the API token or personal data in browser storage (CLAUDE.md, section 8).
  * Every function survives blocked storage.
  */
 export const WELCOME_KEY = 'spiderred.welcome.v1'
 export const THEME_KEY = 'spiderred.theme.v1'
 export const SLIM_KEY = 'spiderred.menu-slim.v1'
+export const RATE_UNIT_KEY = 'spiderred.rate-unit.v1'
 
 export type ThemeChoice = 'system' | 'light' | 'dark'
+
+/** Whether speeds are shown in bytes per second (MB/s) or bits per second (Mbit/s). */
+export type RateUnit = 'bytes' | 'bits'
 
 function read(key: string): string | null | undefined {
   try {
@@ -61,4 +65,14 @@ export function savedSlimMenu(): boolean | null {
 /** Remembers whether the side menu is narrow. */
 export function rememberSlimMenu(slim: boolean): void {
   write(SLIM_KEY, slim ? '1' : '0')
+}
+
+/** How speeds are shown. Bytes until the person picks bits. */
+export function savedRateUnit(): RateUnit {
+  return read(RATE_UNIT_KEY) === 'bits' ? 'bits' : 'bytes'
+}
+
+/** Remembers how speeds are shown. */
+export function rememberRateUnit(unit: RateUnit): void {
+  write(RATE_UNIT_KEY, unit)
 }

@@ -180,7 +180,8 @@ async fn returns_search_on_when_never_changed() {
             "weeklyDigest": false,
             "dnsSensor": false,
             "checkUpdates": true,
-            "qualityCheck": true
+            "qualityCheck": true,
+            "liveIntervalSecs": 2
         })
     );
 }
@@ -215,7 +216,8 @@ async fn saves_settings_when_patched() {
             "weeklyDigest": false,
             "dnsSensor": false,
             "checkUpdates": true,
-            "qualityCheck": true
+            "qualityCheck": true,
+            "liveIntervalSecs": 2
         })
     );
     let (_, body) = get_json(&h.router, "/api/v1/settings").await;

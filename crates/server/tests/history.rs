@@ -783,3 +783,31 @@ async fn refuses_a_number_of_days_that_is_not_a_choice() {
     let settings: Settings = get!(h, "/api/v1/settings");
     assert_eq!(settings.history_days, 30, "nothing was saved");
 }
+
+#[tokio::test]
+async fn reads_the_speed_every_two_seconds_unless_told_otherwise() {
+    let h = harness().await;
+    let settings: Settings = get!(h, "/api/v1/settings");
+    assert_eq!(settings.live_interval_secs, 2);
+
+    patch_settings(&h, &json!({ "liveIntervalSecs": 5 })).await;
+    let settings: Settings = get!(h, "/api/v1/settings");
+    assert_eq!(settings.live_interval_secs, 5);
+}
+
+#[tokio::test]
+async fn refuses_a_speed_interval_that_is_not_a_choice() {
+    let h = harness().await;
+    let request = Request::builder()
+        .method("PATCH")
+        .uri("/api/v1/settings")
+        .header(header::HOST, ADDR)
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({ "liveIntervalSecs": 3 }).to_string()))
+        .unwrap();
+    let response = h.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let settings: Settings = get!(h, "/api/v1/settings");
+    assert_eq!(settings.live_interval_secs, 2, "nothing was saved");
+}

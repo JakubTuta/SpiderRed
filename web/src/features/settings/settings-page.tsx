@@ -4,6 +4,7 @@ import type { Settings } from '@/api/generated/Settings'
 import { Button } from '@/components/kit/button'
 import { Segmented } from '@/components/kit/controls'
 import { Chip } from '@/components/kit/labels'
+import { Notice } from '@/components/kit/messages'
 import { ErrorState, LoadingRows } from '@/components/kit/states'
 import {
   Card,
@@ -22,12 +23,13 @@ import { statusSentence } from '@/features/lookups/sensor-text'
 import { SetupWizard } from '@/features/lookups/setup-wizard'
 import { useLookupSensor } from '@/features/lookups/use-lookups'
 import { UpdatesSection } from '@/features/updates/update-setting'
-import type { ThemeChoice } from '@/lib/screen-flags'
+import type { RateUnit, ThemeChoice } from '@/lib/screen-flags'
+import { useRateUnit } from '@/lib/use-rate-unit'
 import { useTheme } from '@/lib/use-theme'
 
 import { RouterSetting } from './router-setting'
 import { SettingRow, SwitchSetting } from './setting-row'
-import { useSettings } from './use-settings'
+import { useSettings, useUpdateSettings } from './use-settings'
 
 const THEMES: { value: ThemeChoice; label: string }[] = [
   { value: 'system', label: 'Match Windows' },
@@ -55,6 +57,7 @@ export function SettingsPage() {
       ) : null}
       {settings.isSuccess ? (
         <>
+          <SpeedSection settings={settings.data} />
           <WatchSection settings={settings.data} />
           <HistorySection historyDays={settings.data.historyDays} />
           <AdvancedSection settings={settings.data} />
@@ -85,6 +88,68 @@ function ThemeSection() {
           </span>
         </div>
         <Segmented label="Theme" value={choice} onChange={choose} options={THEMES} />
+      </div>
+    </Section>
+  )
+}
+
+const UNITS: { value: RateUnit; label: string }[] = [
+  { value: 'bytes', label: 'Bytes (MB/s)' },
+  { value: 'bits', label: 'Bits (Mbit/s)' },
+]
+
+const INTERVALS = [1, 2, 5, 10] as const
+
+/** How speeds are written, and how often SpiderRed reads the speed of this PC. */
+function SpeedSection({ settings }: { settings: Settings }) {
+  const { unit, choose } = useRateUnit()
+  const update = useUpdateSettings()
+  // While a change is being saved, show the new choice right away.
+  const seconds = update.isPending
+    ? (update.variables.liveIntervalSecs ?? settings.liveIntervalSecs)
+    : settings.liveIntervalSecs
+  return (
+    <Section aria-label="Speed">
+      <SectionHeader title="Speed" />
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex max-w-[480px] flex-col gap-0.5">
+          <span className="font-semibold">Show speeds in</span>
+          <span className="text-sm leading-relaxed text-muted-foreground">
+            Internet providers sell speed in bits: 100 Mbit/s is about 12 MB/s. Your files and
+            downloads are measured in bytes. This changes every speed in the app.
+          </span>
+        </div>
+        <Segmented label="Show speeds in" value={unit} onChange={choose} options={UNITS} />
+      </div>
+      <div className="flex flex-col gap-3 border-t border-line pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex max-w-[480px] flex-col gap-0.5">
+            <span className="font-semibold">Read the speed every</span>
+            <span className="text-sm leading-relaxed text-muted-foreground">
+              How often SpiderRed reads how fast this PC moves data, for the chart and the bar at
+              the bottom. A shorter time shows quick changes. It always covers the last ten minutes.
+              Changing it starts the chart again.
+            </span>
+          </div>
+          <Segmented
+            label="Read the speed every"
+            value={String(seconds)}
+            onChange={(value) => {
+              update.mutate({ liveIntervalSecs: Number(value) })
+            }}
+            options={INTERVALS.map((secs) => ({
+              value: String(secs),
+              label: `${String(secs)} s`,
+              ariaLabel: secs === 1 ? '1 second' : `${String(secs)} seconds`,
+              disabled: update.isPending,
+            }))}
+          />
+        </div>
+        {update.isError ? (
+          <Notice tone="warn" role="alert" title="We could not save this">
+            {update.error.message}
+          </Notice>
+        ) : null}
       </div>
     </Section>
   )

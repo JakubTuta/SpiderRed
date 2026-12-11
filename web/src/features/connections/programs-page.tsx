@@ -23,7 +23,8 @@ import {
   showsOriginalName,
 } from '@/features/directory/about-text'
 import { categoryInfo } from '@/features/directory/categories'
-import { formatRate, plural } from '@/lib/format'
+import { plural } from '@/lib/format'
+import { useRateUnit } from '@/lib/use-rate-unit'
 import { cn } from '@/lib/utils'
 
 import {
@@ -189,10 +190,11 @@ function ProgramRow({
   blocking: BlockingStatus | undefined
 }) {
   const [open, setOpen] = useState(false)
+  const { rate } = useRateUnit()
   const detailsId = useId()
   const title = displayTitle(activity.program, activity.about)
-  const down = speedsKnown ? formatRate(speed?.downloadBytesPerSec ?? 0) : '—'
-  const up = speedsKnown ? formatRate(speed?.uploadBytesPerSec ?? 0) : '—'
+  const down = speedsKnown ? rate(speed?.downloadBytesPerSec ?? 0) : '—'
+  const up = speedsKnown ? rate(speed?.uploadBytesPerSec ?? 0) : '—'
   const speech = speedsKnown ? `, downloading ${down}, uploading ${up}` : ''
 
   return (
@@ -358,11 +360,12 @@ function LetterTile({ name }: { name: string }) {
 
 /** Everything this PC moves right now. */
 function TotalSpeed({ speeds }: { speeds: ProgramTraffic[] }) {
+  const { rate } = useRateUnit()
   const download = speeds.reduce((total, item) => total + item.downloadBytesPerSec, 0)
   const upload = speeds.reduce((total, item) => total + item.uploadBytesPerSec, 0)
   return (
     <p className="text-sm text-text2">
-      This PC now: downloading {formatRate(download)}, uploading {formatRate(upload)}.
+      This PC now: downloading {rate(download)}, uploading {rate(upload)}.
     </p>
   )
 }

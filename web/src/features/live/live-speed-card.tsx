@@ -9,7 +9,8 @@ import { HelpTip } from '@/components/kit/help-tip'
 import { Notice } from '@/components/kit/messages'
 import { Query } from '@/components/kit/states'
 import { Section, SectionHeader } from '@/components/kit/surfaces'
-import { formatClock, formatDuration, formatRate } from '@/lib/format'
+import { formatClock, formatDuration } from '@/lib/format'
+import { useRateUnit } from '@/lib/use-rate-unit'
 
 import { useSettings } from '../settings/use-settings'
 import { peaks, rowsFor, type SpeedRow, type SpeedView } from './live-series'
@@ -30,7 +31,7 @@ export function LiveSpeedCard({ network }: { network: NetworkSummary }) {
           <span className="flex items-center gap-1.5">
             Speed right now
             <HelpTip label="Where does this come from?">
-              This PC: SpiderRed counts what your network adapter sends and receives, every two
+              This PC: SpiderRed counts what your network adapter sends and receives, every few
               seconds. Whole home: your router counts every byte for every device. SpiderRed asks it
               for the count, only while Search my network is on. Not every router shares this.
             </HelpTip>
@@ -68,6 +69,7 @@ function Body({
   network: NetworkSummary
   view: SpeedView
 }) {
+  const { rate } = useRateUnit()
   const rows = rowsFor(view, speed.points)
   const latest = rows.at(-1)
   const measured = latest?.received != null && latest.sent != null
@@ -76,8 +78,8 @@ function Body({
     <div className="flex flex-col gap-4">
       {measured ? (
         <div className="flex flex-wrap gap-x-10 gap-y-3">
-          <Figure label="Download" value={formatRate(latest.received ?? 0)} swatch="solid" />
-          <Figure label="Upload" value={formatRate(latest.sent ?? 0)} swatch="dashed" />
+          <Figure label="Download" value={rate(latest.received ?? 0)} swatch="solid" />
+          <Figure label="Upload" value={rate(latest.sent ?? 0)} swatch="dashed" />
         </div>
       ) : (
         <Missing view={view} network={network} />
@@ -120,6 +122,7 @@ function Chart({
   intervalMs: number
   view: SpeedView
 }) {
+  const { rate } = useRateUnit()
   const fastest = peaks(rows)
   const who = view === 'home' ? 'The whole home' : 'This PC'
   const seconds = ((rows.length - 1) * intervalMs) / 1000
@@ -127,13 +130,13 @@ function Chart({
   const summary =
     fastest === null
       ? `${who}: no speed was measured yet.`
-      : `In the last ${span}, ${who} downloaded at most ${formatRate(fastest.received)} and uploaded at most ${formatRate(fastest.sent)}.`
+      : `In the last ${span}, ${who} downloaded at most ${rate(fastest.received)} and uploaded at most ${rate(fastest.sent)}.`
   return (
     <div className="flex flex-col gap-2">
       <LineAreaChart
         points={rows.map((row) => ({ at: row.at, first: row.received, second: row.sent }))}
         ariaLabel={summary}
-        formatValue={formatRate}
+        formatValue={rate}
         formatTime={formatClock}
         firstLabel="Downloading"
         secondLabel="Uploading"

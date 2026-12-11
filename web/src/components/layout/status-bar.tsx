@@ -9,7 +9,7 @@ import { useLiveSpeed } from '@/features/live/use-live-speed'
 import { useNetwork } from '@/features/network/use-network'
 import { overallLevel } from '@/features/quality/overall-level'
 import { useQuality } from '@/features/quality/use-quality'
-import { formatRate } from '@/lib/format'
+import { useRateUnit } from '@/lib/use-rate-unit'
 import { useNow } from '@/lib/use-now'
 import { useTheme } from '@/lib/use-theme'
 import { cn } from '@/lib/utils'
@@ -49,6 +49,7 @@ export function StatusBar({ live }: { live: boolean }) {
   const blocking = useBlocking()
   const now = useNow()
   const { dark, choose } = useTheme()
+  const { rate } = useRateUnit()
 
   const last = speed.data?.points.at(-1)?.thisPc
   const fresh = newDevices(devices.data ?? [], now).length
@@ -63,11 +64,11 @@ export function StatusBar({ live }: { live: boolean }) {
       <BarLink to="/speed" title="This PC's speed right now">
         <Icon name="down" size={16} className="text-chart" />
         <b className="font-semibold text-foreground tabular-nums">
-          {last ? formatRate(last.downloadBytesPerSec) : '–'}
+          {last ? rate(last.downloadBytesPerSec) : '–'}
         </b>
         <Icon name="up" size={16} className="text-chart2" />
         <b className="font-semibold text-foreground tabular-nums">
-          {last ? formatRate(last.uploadBytesPerSec) : '–'}
+          {last ? rate(last.uploadBytesPerSec) : '–'}
         </b>
       </BarLink>
       <Separator />

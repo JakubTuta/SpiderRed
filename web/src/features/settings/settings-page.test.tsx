@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { api, fake, problem } from '@/test/handlers'
 import { renderWithProviders } from '@/test/render'
 import { server } from '@/test/server'
-import { savedTheme } from '@/lib/screen-flags'
+import { savedRateUnit, savedTheme } from '@/lib/screen-flags'
 
 import { SettingsPage } from './settings-page'
 
@@ -136,6 +136,71 @@ describe('SettingsPage', () => {
     expect(document.documentElement).toHaveClass('dark')
     await user.click(within(theme).getByRole('button', { name: 'Match Windows' }))
     expect(savedTheme()).toBe('system')
+  })
+
+  it('shows speeds in bytes at first, and in bits once the person picks that', async () => {
+    const user = userEvent.setup()
+    window.localStorage.clear()
+    renderWithProviders(<SettingsPage />)
+
+    const unit = await screen.findByRole('group', { name: 'Show speeds in' })
+    expect(within(unit).getByRole('button', { name: 'Bytes (MB/s)' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await user.click(within(unit).getByRole('button', { name: 'Bits (Mbit/s)' }))
+
+    expect(within(unit).getByRole('button', { name: 'Bits (Mbit/s)' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(savedRateUnit()).toBe('bits')
+  })
+
+  it('reads the speed every two seconds, and saves another time when it is picked', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<SettingsPage />)
+
+    const every = await screen.findByRole('group', { name: 'Read the speed every' })
+    expect(within(every).getByRole('button', { name: '2 seconds' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await user.click(within(every).getByRole('button', { name: '5 seconds' }))
+
+    await waitFor(() => {
+      expect(fake.settings.liveIntervalSecs).toBe(5)
+    })
+    await waitFor(() => {
+      expect(within(every).getByRole('button', { name: '5 seconds' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+    })
+    expect(within(every).getByRole('button', { name: '1 second' })).toBeInTheDocument()
+  })
+
+  it('says when the time between readings could not be saved', async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.patch(api('/api/v1/settings'), () =>
+        problem(
+          422,
+          'SpiderRed can read the speed every 1, 2, 5 or 10 seconds.',
+          'invalid-setting',
+        ),
+      ),
+    )
+    renderWithProviders(<SettingsPage />)
+
+    const every = await screen.findByRole('group', { name: 'Read the speed every' })
+    await user.click(within(every).getByRole('button', { name: '10 seconds' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/We could not save this/)
+    expect(within(every).getByRole('button', { name: '2 seconds' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
   })
 
   it('searches the network unless the person turns it off', async () => {

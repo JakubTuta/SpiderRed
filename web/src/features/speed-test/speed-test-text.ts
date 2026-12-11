@@ -1,8 +1,14 @@
 import type { SpeedTestStep } from '@/api/generated/SpeedTestStep'
+import { formatRate } from '@/lib/format'
+import type { RateUnit } from '@/lib/screen-flags'
 
-/** A speed in megabits per second, like "940 Mbit/s", "94 Mbit/s", "9.4 Mbit/s" or "0.8 Mbit/s". */
-export function formatMegabits(mbps: number): string {
+/**
+ * A speed measured in megabits per second, as "940 Mbit/s", "94 Mbit/s", "9.4 Mbit/s" or
+ * "0.8 Mbit/s". For a person who reads speeds in bytes it is "117 MB/s".
+ */
+export function formatMegabits(mbps: number, unit: RateUnit = 'bits'): string {
   if (!Number.isFinite(mbps) || mbps < 0) return 'unknown'
+  if (unit === 'bytes') return formatRate(mbps * 125_000, 'bytes')
   if (mbps >= 100) return `${Math.round(mbps)} Mbit/s`
   if (mbps >= 10) return `${mbps.toFixed(0)} Mbit/s`
   return `${mbps.toFixed(1)} Mbit/s`

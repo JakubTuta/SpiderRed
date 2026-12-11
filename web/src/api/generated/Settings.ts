@@ -37,4 +37,9 @@ checkUpdates: boolean,
  * SpiderRed sends a small echo request to the router and to the name server this PC uses
  * every few seconds, to see how good the connection is (ADR-041). On by default.
  */
-qualityCheck: boolean, };
+qualityCheck: boolean, 
+/**
+ * How many seconds pass between two readings of the speed of this PC for the live chart
+ * (ADR-040): one of [`LIVE_INTERVAL_CHOICES`]. 2 by default.
+ */
+liveIntervalSecs: number, };

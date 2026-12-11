@@ -467,8 +467,12 @@ impl Helpers {
             context.alerts.clone(),
             context.config,
         );
-        let (live_speed, live_speed_handle) =
-            LiveSampler::new(Arc::clone(&context.host.reader), live, context.config);
+        let (live_speed, live_speed_handle) = LiveSampler::new(
+            Arc::clone(&context.host.reader),
+            live,
+            context.settings.subscribe(),
+            context.config,
+        );
         let (quality, quality_handle) = QualityChecker::new(
             context.host,
             Arc::clone(context.store),

@@ -27,7 +27,7 @@ A menu on the left has every page. A bar at the bottom shows speed, how many dev
 - **The past**: how much data this PC and your whole home used over a day, a week, a month or a year, which programs and websites used it, and when each device was home.
 - **Blocking**: one switch blocks ads and trackers for the whole home. Type a website to see what blocks it, and allow it with one press. You can also stop a program on this PC, a device at home, or a website. Every rule can be watched first, paused and undone. Only a Windows administrator can block. Here you also find the advanced **Home name server**: your devices ask this PC where a website lives, which makes website blocking and block lists work for them.
 - **Learn**: how-to guides, an explanation of every word SpiderRed uses, and answers to common questions. You can see the welcome tour again there.
-- **Settings**: light or dark, what SpiderRed watches, how long it keeps history, your router, updates and what stays private.
+- **Settings**: light or dark, how speeds are shown (bytes or bits) and how often they are read, what SpiderRed watches, how long it keeps history, your router, updates and what stays private.
 
 ## What it never does
 

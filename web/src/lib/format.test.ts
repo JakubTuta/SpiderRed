@@ -138,7 +138,17 @@ describe('formatRate', () => {
     expect(formatRate(5_000_000_000_000)).toBe('5000 GB/s')
   })
 
+  it('writes the same speeds in bits when asked, the way internet plans are sold', () => {
+    expect(formatRate(0, 'bits')).toBe('0 bit/s')
+    expect(formatRate(100, 'bits')).toBe('800 bit/s')
+    expect(formatRate(850, 'bits')).toBe('6.8 Kbit/s')
+    expect(formatRate(2_300_000, 'bits')).toBe('18.4 Mbit/s')
+    expect(formatRate(12_500_000, 'bits')).toBe('100 Mbit/s')
+    expect(formatRate(125_000_000, 'bits')).toBe('1.0 Gbit/s')
+  })
+
   it('does not invent a speed for numbers that make no sense', () => {
+    expect(formatRate(Number.NaN, 'bits')).toBe('unknown')
     expect(formatRate(-1)).toBe('unknown')
     expect(formatRate(Number.NaN)).toBe('unknown')
     expect(formatRate(Number.POSITIVE_INFINITY)).toBe('unknown')

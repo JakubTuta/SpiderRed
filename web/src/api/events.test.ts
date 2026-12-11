@@ -194,6 +194,23 @@ describe('connectEvents', () => {
       expect(after?.points.at(-1)).toEqual(point(59))
     })
 
+    it('keeps ten minutes whatever the time between readings is', async () => {
+      const slow = {
+        intervalMs: 10_000,
+        points: Array.from({ length: 60 }, (_, i) => point(i % 60)),
+      }
+
+      const after = await liveAfter(JSON.stringify(point(59)), slow)
+
+      expect(after?.points).toHaveLength(60)
+      const quick = {
+        intervalMs: 1000,
+        points: Array.from({ length: 599 }, (_, i) => point(i % 60)),
+      }
+      const more = await liveAfter(JSON.stringify(point(59)), quick)
+      expect(more?.points).toHaveLength(600)
+    })
+
     it.each(['{', '{}', 'null', '{"at":"x","thisPc":{},"wholeHome":null}'])(
       'leaves the chart alone when the data is %s',
       async (data) => {

@@ -456,7 +456,16 @@ pub struct Settings {
     /// SpiderRed sends a small echo request to the router and to the name server this PC uses
     /// every few seconds, to see how good the connection is (ADR-041). On by default.
     pub quality_check: bool,
+    /// How many seconds pass between two readings of the speed of this PC for the live chart
+    /// (ADR-040): one of [`LIVE_INTERVAL_CHOICES`]. 2 by default.
+    pub live_interval_secs: u16,
 }
+
+/// The numbers of seconds between two speed readings that a person can choose.
+pub const LIVE_INTERVAL_CHOICES: [u16; 4] = [1, 2, 5, 10];
+
+/// Seconds between two speed readings until the person chooses otherwise.
+pub const DEFAULT_LIVE_INTERVAL_SECS: u16 = 2;
 
 /// The numbers of days the history can be kept for (ADR-022): a week, a month, three months, a
 /// year.
@@ -475,6 +484,7 @@ impl Default for Settings {
             dns_sensor: false,
             check_updates: true,
             quality_check: true,
+            live_interval_secs: DEFAULT_LIVE_INTERVAL_SECS,
         }
     }
 }
@@ -514,6 +524,10 @@ pub struct UpdateSettingsRequest {
     #[serde(default)]
     #[ts(optional)]
     pub quality_check: Option<bool>,
+    /// Seconds between two speed readings: 1, 2, 5 or 10. Absent means unchanged.
+    #[serde(default)]
+    #[ts(optional)]
+    pub live_interval_secs: Option<u16>,
 }
 
 /// Where the look for a new version stands.

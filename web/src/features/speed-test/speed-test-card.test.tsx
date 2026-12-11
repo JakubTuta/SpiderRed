@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { SpeedTestResult } from '@/api/generated/SpeedTestResult'
 import type { SpeedTestStatus } from '@/api/generated/SpeedTestStatus'
+import { rememberRateUnit } from '@/lib/screen-flags'
 import { api, fake, problem } from '@/test/handlers'
 import { renderApp, renderWithProviders } from '@/test/render'
 import { server } from '@/test/server'
@@ -48,6 +49,8 @@ function desktop(statuses: SpeedTestStatus[], started: SpeedTestStatus) {
 beforeEach(() => {
   tauri.invoke.mockReset()
   tauri.isTauri.mockReturnValue(true)
+  // Internet plans are sold in bits, so most of these tests read the speeds that way.
+  rememberRateUnit('bits')
 })
 
 describe('SpeedTestCard in the desktop app', () => {
@@ -104,6 +107,16 @@ describe('SpeedTestCard in the desktop app', () => {
       screen.getByText(/Tested just now with a Cloudflare test server \(WAW\)\./),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Test again' })).toBeInTheDocument()
+  })
+
+  it('writes the speeds in bytes when that is the unit the person chose', async () => {
+    rememberRateUnit('bytes')
+    desktop([{ state: 'done', result: result() }], { state: 'idle' })
+    renderWithProviders(<SpeedTestCard />)
+
+    expect(await screen.findByText('11.8 MB/s')).toBeInTheDocument()
+    expect(screen.getByText('1.4 MB/s')).toBeInTheDocument()
+    expect(screen.queryByText(/Mbit\/s/)).not.toBeInTheDocument()
   })
 
   it('shows the last saved test while no test has run in this session', async () => {

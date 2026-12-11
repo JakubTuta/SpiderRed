@@ -8,8 +8,8 @@ import type { LiveSpeed } from './generated/LiveSpeed'
 import { queryKeys } from './query-keys'
 import { SseParser, type SseEvent } from './sse'
 
-/** How many live points the chart keeps. The same as the server's ten minutes at two seconds. */
-const LIVE_POINTS_KEPT = 300
+/** How much time the chart covers. The same as the server's: ten minutes. */
+const LIVE_SECONDS_KEPT = 600
 
 /**
  * Server-sent event name → the queries it makes stale. The week report is built from devices
@@ -49,7 +49,7 @@ const DEFAULT_TIMING: StreamTiming = { shortestMs: 1000, longestMs: 30_000, sile
 /**
  * Opens the server's event stream and refetches whatever it says changed. Events carry no data:
  * the REST API stays the single source of truth. The one exception is `live.changed`, which
- * carries a new point of the speed chart, because refetching every two seconds would be
+ * carries a new point of the speed chart, because refetching every few seconds would be
  * wasteful (ADR-040).
  *
  * The stream is read with `fetch`, because `EventSource` cannot send the token (ADR-019). When
@@ -137,8 +137,13 @@ function addLivePoint(queryClient: QueryClient, data: string): void {
   queryClient.setQueryData<LiveSpeed>(queryKeys.live, (old) =>
     old === undefined
       ? undefined
-      : { ...old, points: [...old.points, point].slice(-LIVE_POINTS_KEPT) },
+      : { ...old, points: [...old.points, point].slice(-livePointsKept(old.intervalMs)) },
   )
+}
+
+/** How many points make ten minutes when they are `intervalMs` apart. */
+function livePointsKept(intervalMs: number): number {
+  return Math.max(1, Math.round((LIVE_SECONDS_KEPT * 1000) / Math.max(1, intervalMs)))
 }
 
 /** The point in `data`, or `null` when the text is not one. The text comes from the network. */
