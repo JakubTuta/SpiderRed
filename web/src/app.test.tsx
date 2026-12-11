@@ -46,7 +46,7 @@ describe('the app', () => {
       expect(await screen.findByRole('heading', { name: 'Speed and quality' })).toBeInTheDocument()
 
       await user.click(screen.getByRole('link', { name: 'Blocking' }))
-      expect(await screen.findByRole('heading', { name: 'Protection' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { level: 1, name: 'Blocking' })).toBeInTheDocument()
 
       await user.click(screen.getByRole('link', { name: 'Settings' }))
       expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
@@ -89,11 +89,11 @@ describe('the app', () => {
 
   it('sends /protection and /lookups to Blocking', async () => {
     const { unmount } = await renderApp('/protection')
-    expect(await screen.findByRole('heading', { name: 'Protection' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Blocking' })).toBeInTheDocument()
     unmount()
 
     await renderApp('/lookups')
-    expect(await screen.findByRole('heading', { name: 'Protection' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Blocking' })).toBeInTheDocument()
   })
 
   it('keeps the range when it sends /history to the Past view', async () => {
@@ -106,7 +106,7 @@ describe('the app', () => {
 
   it('shows a rule that was made somewhere else when the server announces it', async () => {
     await renderApp('/blocking')
-    await screen.findByText('Blocking is on. Nothing is blocked right now.')
+    await screen.findByRole('heading', { name: 'Blocking is on' })
     await waitFor(() => {
       expect(eventStream.controllers).toHaveLength(1)
     })
@@ -127,7 +127,9 @@ describe('the app', () => {
     ]
     emitEvent('blocking.changed')
 
-    expect(await screen.findByRole('heading', { name: 'chrome' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'Stop chrome from using the network' }),
+    ).toBeInTheDocument()
   })
 
   it('opens Learn at the word that the old Help address names', async () => {

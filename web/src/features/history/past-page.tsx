@@ -6,6 +6,8 @@ import { PresenceCard } from '@/features/history/presence-card'
 import { YourWeek } from '@/features/insights/your-week'
 import { QualityHistoryCard } from '@/features/quality/quality-history-card'
 import { useQualityHistory } from '@/features/quality/use-quality'
+import { DeviceLookupsCard } from '@/features/lookups/device-lookups'
+import { useLookupSensor } from '@/features/lookups/use-lookups'
 import { useSettings } from '@/features/settings/use-settings'
 
 import { KindCard } from './kind-card'
@@ -80,6 +82,7 @@ function PastContent({ range }: { range: HistoryRange }) {
   const websites = useWebsiteHistory(range)
   const devices = useDeviceHistory(range)
   const quality = useQualityHistory(range)
+  const sensor = useLookupSensor()
 
   if (usage.isSuccess && usage.data.items.every((bucket) => bucket.watchedSeconds === 0)) {
     return (
@@ -128,6 +131,8 @@ function PastContent({ range }: { range: HistoryRange }) {
       <YourWeek />
 
       <Query result={devices}>{(list) => <PresenceCard list={list} />}</Query>
+      {/* Names are only counted while the home name server runs. */}
+      {sensor.isSuccess && sensor.data.state !== 'off' ? <DeviceLookupsCard /> : null}
       <Query result={quality}>{(found) => <QualityHistoryCard history={found} />}</Query>
     </>
   )

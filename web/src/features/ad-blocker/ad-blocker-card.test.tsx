@@ -109,7 +109,7 @@ describe('AdBlockerCard', () => {
     renderWithProviders(<Page />)
 
     expect(await screen.findByRole('switch', SWITCH)).toBeDisabled()
-    expect(screen.getByText(/Only a Windows administrator can switch this/)).toBeInTheDocument()
+    expect(screen.getByText(/Only a Windows administrator can change this/)).toBeInTheDocument()
   })
 
   it('says the helper is missing when blocking needs it', async () => {
@@ -117,10 +117,11 @@ describe('AdBlockerCard', () => {
     renderWithProviders(<Page />)
 
     expect(await screen.findByRole('switch', SWITCH)).toBeDisabled()
-    expect(screen.getByText(/background helper, and it is not running/)).toBeInTheDocument()
+    expect(screen.getByText('Blocking needs the background helper')).toBeInTheDocument()
   })
 
   it('counts what was blocked, as a share of all lookups, and names what was blocked most', async () => {
+    const user = userEvent.setup()
     blocking()
     fake.blocked = {
       blockedLookups: 1204,
@@ -134,10 +135,12 @@ describe('AdBlockerCard', () => {
     }
     renderWithProviders(<Page />)
 
-    expect(await screen.findByText(/1204 lookups/)).toBeInTheDocument()
     expect(
-      screen.getByText(/blocked in the last 24 hours\. That is 8 % of all 15050 lookups/),
+      await screen.findByText(
+        /1204 lookups blocked in the last 30 days\. That is 8 % of all 15,050 lookups/,
+      ),
     ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Blocked most' }))
     const list = screen.getByRole('list', { name: 'Websites blocked most' })
     expect(within(list).getAllByRole('listitem')).toHaveLength(2)
     expect(within(list).getByText('ads.example.com')).toBeInTheDocument()
@@ -147,6 +150,7 @@ describe('AdBlockerCard', () => {
   })
 
   it('says what a row stands for when names of one owner are put together', async () => {
+    const user = userEvent.setup()
     blocking()
     fake.blocked = {
       blockedLookups: 30,
@@ -171,6 +175,7 @@ describe('AdBlockerCard', () => {
     }
     renderWithProviders(<Page />)
 
+    await user.click(await screen.findByRole('button', { name: 'Blocked most' }))
     const list = await screen.findByRole('list', { name: 'Websites blocked most' })
     expect(within(list).getByText('blocked 30 times')).toBeInTheDocument()
     expect(
@@ -185,22 +190,32 @@ describe('AdBlockerCard', () => {
     blocking()
     renderWithProviders(<Page />)
 
-    expect(
-      await screen.findByText(/No lookups were counted in the last 24 hours yet/),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/No lookups were counted yet/)).toBeInTheDocument()
   })
 
-  it('counts over another range when asked', async () => {
+  it('shows the last days as small bars and how many lookups were stopped today', async () => {
     blocking()
-    const user = userEvent.setup()
+    const now = Date.now()
+    const day = (ago: number) => new Date(now - ago * 86_400_000).toISOString()
+    fake.blocked = {
+      blockedLookups: 30,
+      totalLookups: 300,
+      measuredSeconds: 86_400,
+      items: [],
+      buckets: [
+        { start: day(2), blocked: 4, lookups: 40, measuredSeconds: 86_400 },
+        { start: day(1), blocked: 6, lookups: 60, measuredSeconds: 86_400 },
+        { start: day(0), blocked: 20, lookups: 200, measuredSeconds: 86_400 },
+      ],
+    }
     renderWithProviders(<Page />)
-    await screen.findByText(/No lookups were counted in the last 24 hours yet/)
 
-    await user.click(screen.getByRole('radio', { name: 'Week' }))
-
-    expect(await screen.findByText(/in the last 7 days yet/)).toBeInTheDocument()
-    expect(fake.lookups.requestedRanges.at(-1)).toBe('week')
-    expect(screen.queryByRole('radio', { name: 'Hour' })).not.toBeInTheDocument()
+    expect(await screen.findByText('lookups stopped today')).toBeInTheDocument()
+    expect(screen.getByText('20')).toBeInTheDocument()
+    expect(
+      screen.getByRole('img', { name: 'Lookups stopped each day: 4, 6, 20' }),
+    ).toBeInTheDocument()
+    expect(fake.lookups.requestedRanges.at(-1)).toBe('month')
   })
 
   it('says how many devices do not ask this PC yet', async () => {
@@ -220,9 +235,8 @@ describe('AdBlockerCard', () => {
     }
     renderWithProviders(<Page />)
 
-    expect(
-      await screen.findByText(/1 of 3 online devices ask this PC\. The other 2 still show ads/),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('1 of 3')).toBeInTheDocument()
+    expect(screen.getByText(/The other 2 are not covered yet/)).toBeInTheDocument()
   })
 
   it('is honest that the home name server has to work', async () => {
@@ -236,9 +250,10 @@ describe('AdBlockerCard', () => {
   })
 
   it('always says what it cannot do, and what it asks of Firefox and iCloud Private Relay', async () => {
+    const user = userEvent.setup()
     renderWithProviders(<Page />)
 
-    expect(await screen.findByText('Good to know')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Good to know' }))
     expect(screen.getByText(/It blocks website names, not single ads/)).toBeInTheDocument()
     expect(screen.getByText(/Firefox and iCloud Private Relay are told/)).toBeInTheDocument()
   })

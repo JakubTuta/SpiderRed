@@ -1,16 +1,16 @@
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { BlockList } from '@/api/generated/BlockList'
 import type { BlockListProblem } from '@/api/generated/BlockListProblem'
+import { Button } from '@/components/kit/button'
+import { OnOffSwitch, Segmented } from '@/components/kit/controls'
 import { HelpTip } from '@/components/kit/help-tip'
+import { Notice } from '@/components/kit/messages'
 import { Query } from '@/components/kit/states'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Switch } from '@/components/ui/switch'
+import { Section, SectionHeader } from '@/components/kit/surfaces'
 import { useLookupSensor } from '@/features/lookups/use-lookups'
-import { timeAgo } from '@/lib/format'
+import { formatDateTime } from '@/lib/format'
 
-import { licenseText, listBadge, listCopyText, listHitsText } from './list-text'
+import { licenseText, listCopyText, listHitsText } from './list-text'
 import {
   useBlockListRefresh,
   useBlockLists,
@@ -32,53 +32,58 @@ export function BlockListsCard({ status }: { status: BlockingStatus }) {
   const lastLooked = refresh.data?.lastLookedAt ?? null
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-2">
-        <div className="space-y-1">
-          <CardTitle className="flex items-center gap-1">
-            Block lists
-            <HelpTip label="What is a block list?">
-              A block list is a long list of website names that show ads or follow people around.
-              When a device asks this PC for one of them, SpiderRed says the website does not exist.
-              A list belongs to the people who make it. SpiderRed does not include any list. It
-              downloads the lists you switch on, to this PC only.
-            </HelpTip>
-          </CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Switch a list on to stop many websites at once. You can watch a list first. It then
-            counts what it would block and blocks nothing.
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!canChange || working || !(lists.data?.some((list) => list.enabled) ?? false)}
-          onClick={() => {
-            updateNow.mutate()
-          }}
+    <Section aria-label="Block lists" className="gap-3 px-0">
+      <div className="px-7">
+        <SectionHeader
+          title={
+            <span className="inline-flex items-center gap-2">
+              Block lists
+              <HelpTip label="What is a block list?">
+                A block list is a long list of website names that show ads or follow people around.
+                When a device asks this PC for one of them, SpiderRed says the website does not
+                exist. A list belongs to the people who make it. SpiderRed does not include any
+                list. It downloads the lists you switch on, to this PC only.
+              </HelpTip>
+            </span>
+          }
+          hint={
+            lastLooked === null
+              ? 'Switch a list on to stop many websites at once. You can watch a list first.'
+              : `Last looked for new copies ${formatDateTime(lastLooked)}. It looks again every few hours.`
+          }
         >
-          {working ? 'Updating…' : 'Update now'}
-        </Button>
-      </CardHeader>
-      <CardContent className="space-y-3">
+          <Button
+            icon="refresh"
+            disabled={!canChange || working || !(lists.data?.some((list) => list.enabled) ?? false)}
+            onClick={() => {
+              updateNow.mutate()
+            }}
+          >
+            {working ? 'Updating…' : 'Update now'}
+          </Button>
+        </SectionHeader>
+      </div>
+      <div className="flex flex-col gap-3">
         {nameServerOff ? (
-          <p role="note" className="text-sm text-muted-foreground">
-            The home name server is off, so a list does nothing yet. Switch it on above, under Home
-            name server.
-          </p>
+          <div className="px-7">
+            <Notice tone="warn">
+              The home name server is off, so a list does nothing yet. Switch it on under Home name
+              server.
+            </Notice>
+          </div>
         ) : null}
         {generalProblems.map((problem) => (
           <p
             key={`${problem.id ?? 'all'}:${problem.message}`}
             role="alert"
-            className="text-sm text-destructive"
+            className="px-7 text-sm font-medium text-warn"
           >
             {problem.message}
           </p>
         ))}
         <Query result={lists}>
           {(items) => (
-            <ul aria-label="Block lists" className="divide-y">
+            <ul aria-label="Block lists" className="divide-y divide-line">
               {items.map((list) => (
                 <li key={list.id}>
                   <ListRow
@@ -91,14 +96,8 @@ export function BlockListsCard({ status }: { status: BlockingStatus }) {
             </ul>
           )}
         </Query>
-        {lastLooked !== null ? (
-          <p className="text-xs text-muted-foreground">
-            SpiderRed last looked for new copies {timeAgo(lastLooked)}. It looks again every few
-            hours, and downloads a list when its copy is a week old.
-          </p>
-        ) : null}
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   )
 }
 
@@ -115,57 +114,51 @@ function ListRow({
   const hits = listHitsText(list)
 
   return (
-    <div className="space-y-2 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="font-medium">{list.title}</h3>
-          <p className="text-sm text-muted-foreground">{list.description}</p>
-          <p className="text-sm text-muted-foreground">{listCopyText(list)}</p>
-          {hits === '' ? null : <p className="text-sm text-muted-foreground">{hits}</p>}
-          <p className="text-xs text-muted-foreground">{licenseText(list)}</p>
-          <p className="text-xs break-all text-muted-foreground">
-            More about the list: {list.homepage}
+    <div className="flex flex-wrap items-start gap-x-6 gap-y-3 px-7 py-[18px]">
+      <div className="min-w-[280px] flex-1">
+        <h3 className="font-semibold">{list.title}</h3>
+        <p className="mt-0.5 text-sm text-text2">{list.description}</p>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          {listCopyText(list)}
+          {hits === '' ? '' : ` ${hits}`}
+        </p>
+        <p className="mt-0.5 text-sm text-muted-foreground">{licenseText(list)}</p>
+        <p className="text-xs break-all text-muted-foreground">
+          More about the list: {list.homepage}
+        </p>
+        {problem ? (
+          <p role="alert" className="mt-1 text-sm font-medium text-warn">
+            {problem.message}
           </p>
-        </div>
-        <Badge variant={list.enabled && !list.watchOnly ? 'default' : 'secondary'}>
-          {listBadge(list)}
-        </Badge>
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
-          <Switch
-            checked={list.enabled}
-            disabled={!canChange || update.isPending}
-            aria-label={`${list.title} is on`}
-            onCheckedChange={(enabled) => {
-              update.mutate({ id: list.id, change: { enabled } })
-            }}
-          />
-          <span className="text-sm">{list.enabled ? 'On' : 'Off'}</span>
-        </div>
-        {list.enabled ? (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!canChange || update.isPending}
-            onClick={() => {
-              update.mutate({ id: list.id, change: { watchOnly: !list.watchOnly } })
-            }}
-          >
-            {list.watchOnly ? `Start blocking with ${list.title}` : `Only watch ${list.title}`}
-          </Button>
+        ) : null}
+        {update.isError ? (
+          <p role="alert" className="mt-1 text-sm font-medium text-warn">
+            {update.error.message}
+          </p>
         ) : null}
       </div>
-      {problem ? (
-        <p role="alert" className="text-sm text-destructive">
-          {problem.message}
-        </p>
-      ) : null}
-      {update.isError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {update.error.message}
-        </p>
-      ) : null}
+      <div className="flex items-center gap-4">
+        <Segmented
+          label={`How ${list.title} works`}
+          value={list.watchOnly ? 'watch' : 'act'}
+          options={[
+            { value: 'act', label: 'Acting', ariaLabel: `Block with ${list.title}` },
+            { value: 'watch', label: 'Only watching', ariaLabel: `Only watch ${list.title}` },
+          ]}
+          onChange={(next) => {
+            if (!canChange || update.isPending) return
+            update.mutate({ id: list.id, change: { watchOnly: next === 'watch' } })
+          }}
+        />
+        <OnOffSwitch
+          checked={list.enabled}
+          label={`${list.title} is on`}
+          disabled={!canChange || update.isPending}
+          onCheckedChange={(enabled) => {
+            update.mutate({ id: list.id, change: { enabled } })
+          }}
+        />
+      </div>
     </div>
   )
 }

@@ -89,6 +89,16 @@ export function ruleStateText(
   return 'Blocking now'
 }
 
+/** Whether a rule is in its time now, for the rules list: "In effect now", "Not in effect right now". */
+export function ruleWhenText(
+  rule: Pick<Rule, 'enabled' | 'inEffect'>,
+  status: Pick<BlockingStatus, 'state'> | undefined,
+): string {
+  if (!rule.enabled) return 'Switched off'
+  if (status?.state === 'paused') return 'Paused'
+  return rule.inEffect ? 'In effect now' : 'Not in effect right now'
+}
+
 /**
  * The badge on a device card that has a rule: what the rule does to the device now. `solid` is
  * true only while the device really is cut off.
@@ -176,6 +186,26 @@ export function ruleTitle(rule: Rule, deviceName: string | null = null): string 
   if (rule.subject.kind === 'device') return `${deviceName ?? 'A device'}'s internet`
   const [first = 'websites', ...rest] = rule.subject.names
   return rest.length === 0 ? first : `${first} and ${rest.length} more`
+}
+
+/**
+ * What a rule does, as a sentence for a list: "Stop tiktok.com for the whole home", "Stop Living
+ * room TV from reaching the internet". `deviceName` is the name the devices list shows for the
+ * device the rule is about, if any.
+ */
+export function ruleSentence(
+  rule: Pick<Rule, 'subject' | 'action'>,
+  deviceName: string | null = null,
+): string {
+  const { subject } = rule
+  if (subject.kind === 'program') return `Stop ${subject.program} from using the network`
+  if (subject.kind === 'device') {
+    return `Stop ${deviceName ?? 'a device'} from reaching the internet`
+  }
+  const [first = 'websites', ...rest] = subject.names
+  const names = rest.length === 0 ? first : `${first} and ${rest.length} more`
+  const who = subject.deviceId === null ? 'the whole home' : (deviceName ?? 'one device')
+  return rule.action === 'allow' ? `Always allow ${names} for ${who}` : `Stop ${names} for ${who}`
 }
 
 /** How long a pause lasts, in words. */

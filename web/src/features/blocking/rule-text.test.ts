@@ -11,7 +11,9 @@ import {
   hitsText,
   minutesToClock,
   pauseText,
+  ruleSentence,
   ruleStateText,
+  ruleWhenText,
   ruleTitle,
   timingText,
   websitesText,
@@ -290,5 +292,42 @@ describe('blockingOnSentence', () => {
     const sentence = blockingOnSentence({ ...none, nameRulesWaiting: true }, [websites], [])
 
     expect(sentence).toContain('Nothing is blocked right now. Your device, website')
+  })
+})
+
+describe('ruleSentence', () => {
+  it('says what a rule does to a device, a program and websites', () => {
+    expect(
+      ruleSentence({ subject: { kind: 'device', deviceId: 3 }, action: 'block' }, 'Living room TV'),
+    ).toBe('Stop Living room TV from reaching the internet')
+    expect(ruleSentence({ subject: { kind: 'program', program: 'steam' }, action: 'block' })).toBe(
+      'Stop steam from using the network',
+    )
+    expect(
+      ruleSentence({
+        subject: { kind: 'websites', names: ['tiktok.com', 'a.com', 'b.com'], deviceId: null },
+        action: 'block',
+      }),
+    ).toBe('Stop tiktok.com and 2 more for the whole home')
+  })
+
+  it('says always allow for an allow rule and names the device it is for', () => {
+    expect(
+      ruleSentence(
+        { subject: { kind: 'websites', names: ['school.org'], deviceId: 4 }, action: 'allow' },
+        'Anna’s laptop',
+      ),
+    ).toBe('Always allow school.org for Anna’s laptop')
+  })
+})
+
+describe('ruleWhenText', () => {
+  it('says whether a rule is in its time, switched off or paused', () => {
+    expect(ruleWhenText({ enabled: true, inEffect: true }, { state: 'on' })).toBe('In effect now')
+    expect(ruleWhenText({ enabled: true, inEffect: false }, { state: 'on' })).toBe(
+      'Not in effect right now',
+    )
+    expect(ruleWhenText({ enabled: false, inEffect: true }, { state: 'on' })).toBe('Switched off')
+    expect(ruleWhenText({ enabled: true, inEffect: true }, { state: 'paused' })).toBe('Paused')
   })
 })

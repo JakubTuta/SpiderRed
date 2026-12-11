@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 
-import { Button } from '@/components/ui/button'
+import { Segmented } from '@/components/kit/controls'
 import { useNetwork } from '@/features/network/use-network'
 
 import { type StaticValues, staticValues } from './static-address'
@@ -113,35 +113,26 @@ export function ByHandGuide({ address, backup }: { address: string; backup: stri
   if (!guide) return null
 
   return (
-    <div className="space-y-3 rounded-md border p-3">
-      <p className="text-muted-foreground">
+    <div className="flex flex-col gap-3 rounded-2xl bg-surface2 p-[18px] text-[15px]">
+      <p className="text-text2">
         Many routers from internet providers do not allow it. You can still set the name server by
         hand on each device that you want SpiderRed to see or block. A device you do not change
         keeps asking its own name server.
       </p>
-      <div role="group" aria-label="Which device" className="flex flex-wrap gap-2">
-        {HAND_GUIDES.map((item) => (
-          <Button
-            key={item.id}
-            variant={item.id === guide.id ? 'default' : 'outline'}
-            size="sm"
-            aria-pressed={item.id === guide.id}
-            onClick={() => {
-              setPicked(item.id)
-            }}
-          >
-            {item.label}
-          </Button>
-        ))}
-      </div>
+      <Segmented
+        label="Which device"
+        value={guide.id}
+        onChange={setPicked}
+        options={HAND_GUIDES.map((item) => ({ value: item.id, label: item.label }))}
+      />
       <ol aria-label={`Steps for ${guide.label}`} className="list-decimal space-y-2 pl-5">
         {guide.steps(address, backup, fixed).map((step, index) => (
           // The steps never change order, so the position is a stable key.
           <li key={index}>{step}</li>
         ))}
       </ol>
-      {guide.note ? <p className="text-muted-foreground">{guide.note}</p> : null}
-      <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+      {guide.note ? <p className="text-text2">{guide.note}</p> : null}
+      <ul className="list-disc space-y-1 pl-5 text-text2">
         <li>
           This PC has to be on, and its network has to be private in Windows, or the device gets no
           answer and falls back to the backup.

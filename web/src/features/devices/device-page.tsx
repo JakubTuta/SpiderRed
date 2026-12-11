@@ -13,7 +13,7 @@ import { Chip, Fact, FactCard, Facts, StatusDot, Tile } from '@/components/kit/l
 import { Unavailable } from '@/components/kit/messages'
 import { EmptyState, ErrorState, LoadingRows, Query } from '@/components/kit/states'
 import { Card, PageColumn, Section, SectionHeader } from '@/components/kit/surfaces'
-import { BlockDeviceDialog } from '@/features/blocking/block-device-dialog'
+import { RuleButton } from '@/features/blocking/rule-button'
 import { deviceRuleBadge } from '@/features/blocking/rule-text'
 import { useBlocking, useRules } from '@/features/blocking/use-blocking'
 import { NamedLookupRows } from '@/features/lookups/lookup-rows'
@@ -158,7 +158,13 @@ function Header({ detail }: { detail: DeviceDetail }) {
             Stop its internet…
           </Button>
         ) : rule === null ? (
-          <BlockDeviceDialog device={device} />
+          <RuleButton
+            preset={{ kind: 'device', deviceId: device.id }}
+            label="Stop its internet…"
+            ariaLabel={`Block internet for ${device.name}`}
+            size="md"
+            icon="ban"
+          />
         ) : (
           <TextLink
             to="/blocking"

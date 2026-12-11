@@ -91,3 +91,31 @@ export function checkSentence(check: NameCheck, source: string | null): string {
       return `Nothing blocks ${check.name}.`
   }
 }
+
+/** One day of blocked lookups, for the small chart. */
+export interface BlockedDay {
+  /** When the first bucket of the day starts. */
+  start: string
+  blocked: number
+}
+
+/**
+ * The last `count` days of blocked lookups, oldest first. Buckets are an hour or a day long, so
+ * they are added up by day on this PC's clock (`timeZone` is for tests).
+ */
+export function lastDays(
+  buckets: readonly { start: string; blocked: number }[],
+  count: number,
+  timeZone?: string,
+): BlockedDay[] {
+  const days = new Map<string, BlockedDay>()
+  for (const bucket of buckets) {
+    const date = new Date(bucket.start)
+    if (Number.isNaN(date.getTime())) continue
+    const key = date.toLocaleDateString('en-CA', { timeZone })
+    const day = days.get(key)
+    if (day === undefined) days.set(key, { start: bucket.start, blocked: bucket.blocked })
+    else day.blocked += bucket.blocked
+  }
+  return [...days.values()].slice(-count)
+}

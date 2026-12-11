@@ -41,21 +41,22 @@ function withDevices(): void {
 }
 
 describe('NameServerCard', () => {
-  it('offers to set it up while it is off, and shows nothing else', async () => {
+  it('offers the setup guide while it is off, and shows nothing else', async () => {
     renderWithProviders(<NameServerCard />)
 
-    expect(await screen.findByText('Home name server')).toBeInTheDocument()
-    expect(await screen.findByText('Off. Devices ask their own name server.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Set up…' })).toBeInTheDocument()
-    expect(screen.queryByRole('switch', { name: 'Home name server' })).not.toBeInTheDocument()
-    expect(screen.getByText('Advanced')).toBeInTheDocument()
+    expect(
+      await screen.findByText(/^Off\. Devices ask their own name server\./),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open the setup guide' })).toBeInTheDocument()
+    expect(await screen.findByRole('switch', { name: 'Home name server' })).not.toBeChecked()
+    expect(screen.queryByText('Which devices ask this PC?')).not.toBeInTheDocument()
   })
 
   it('opens the setup steps instead of switching the name server on by itself', async () => {
     const user = userEvent.setup()
     renderWithProviders(<NameServerCard />)
 
-    await user.click(await screen.findByRole('button', { name: 'Set up…' }))
+    await user.click(await screen.findByRole('button', { name: 'Open the setup guide' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Before you start' })
     expect(within(dialog).getByText('Step 1 of 4')).toBeInTheDocument()
@@ -71,9 +72,28 @@ describe('NameServerCard', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('192.168.18.110')).toBeInTheDocument()
     expect(screen.getByText('192.168.18.1')).toBeInTheDocument()
-    expect(screen.getByText('42')).toBeInTheDocument()
+    expect(screen.getByText('42 lookups in the last hour')).toBeInTheDocument()
     expect(screen.getByText('5 minutes ago')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Show the setup steps' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open the setup guide' })).toBeInTheDocument()
+  })
+
+  it('lists which devices ask this PC, which do not and which may go around it', async () => {
+    withDevices()
+    const user = userEvent.setup()
+    renderWithProviders(<NameServerCard />)
+
+    await user.click(await screen.findByRole('button', { name: 'Which devices ask this PC?' }))
+
+    expect(await screen.findByText('1 of 2 online devices asked this PC.')).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('list', { name: 'Asked this PC' })).getByText('Mia phone'),
+    ).toBeVisible()
+    expect(
+      within(screen.getByRole('list', { name: 'Did not ask' })).getByText('Living room TV'),
+    ).toBeVisible()
+    expect(
+      within(screen.getByRole('list', { name: 'May go around this PC' })).getByText('Mia phone'),
+    ).toBeVisible()
   })
 
   it('says it has not heard from another device yet', async () => {
@@ -81,7 +101,7 @@ describe('NameServerCard', () => {
     fake.lookups.status = runningLookupSensor()
     renderWithProviders(<NameServerCard />)
 
-    expect(await screen.findByText('None yet')).toBeInTheDocument()
+    expect(await screen.findByText('None from another device yet')).toBeInTheDocument()
   })
 
   it('says why it is not working', async () => {
@@ -105,13 +125,12 @@ describe('NameServerCard', () => {
     fake.lookups.status = status
     renderWithProviders(<NameServerCard />)
 
-    expect(await screen.findByText('Good to know')).toBeInTheDocument()
-    expect(screen.getByText(/runs on a battery/)).toBeInTheDocument()
+    expect(await screen.findByText(/runs on a battery/)).toBeInTheDocument()
     expect(screen.getByText(/There is no backup name server/)).toBeInTheDocument()
     expect(screen.queryByText(/IPv6/)).not.toBeInTheDocument()
   })
 
-  it('switches the home name server off again and offers the setup once more', async () => {
+  it('switches the home name server off again and keeps the setup guide', async () => {
     withDevices()
     const user = userEvent.setup()
     renderWithProviders(<NameServerCard />)
@@ -122,10 +141,10 @@ describe('NameServerCard', () => {
     await user.click(home)
 
     await waitFor(() => {
-      expect(screen.queryByRole('switch', { name: 'Home name server' })).not.toBeInTheDocument()
+      expect(screen.getByRole('switch', { name: 'Home name server' })).not.toBeChecked()
     })
     expect(fake.settings.dnsSensor).toBe(false)
-    expect(screen.getByRole('button', { name: 'Set up…' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open the setup guide' })).toBeInTheDocument()
   })
 
   it('leaves the home name server to an administrator', async () => {

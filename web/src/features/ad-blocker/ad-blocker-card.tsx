@@ -1,39 +1,35 @@
-import { useId, useState } from 'react'
-
 import type { BlockedStats } from '@/api/generated/BlockedStats'
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
-import type { HistoryRange } from '@/api/generated/HistoryRange'
+import { MiniBars } from '@/components/kit/charts'
+import { OnOffSwitch } from '@/components/kit/controls'
+import { Disclosure } from '@/components/kit/disclosure'
 import { HelpTip } from '@/components/kit/help-tip'
+import { AdminLock, Notice, Unavailable } from '@/components/kit/messages'
 import { Query } from '@/components/kit/states'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Section, SectionHeader } from '@/components/kit/surfaces'
 import { useBlockLists } from '@/features/blocking/use-block-lists'
 import { AboutPopover } from '@/features/directory/about-popover'
 import { AlsoCounts } from '@/features/directory/also-counts'
 import { displayTitle, showsOriginalName } from '@/features/directory/about-text'
-import { availableRanges, fitRange, parseRange, rangePhrase } from '@/features/history/ranges'
+import { fitRange } from '@/features/history/ranges'
 import { useLookupSensor } from '@/features/lookups/use-lookups'
 import { useSettings } from '@/features/settings/use-settings'
 import { plural } from '@/lib/format'
 
-import { AD_LIST_ID, adBlockerView, shareText } from './ad-blocker-text'
+import { AD_LIST_ID, adBlockerView, lastDays, shareText } from './ad-blocker-text'
 import { useAdBlockerSwitch, useBlockedStats } from './use-ad-blocker'
-import { WhyBlocked } from './why-blocked'
 
 /**
  * One switch that blocks ads and trackers for every device that asks this PC for names (ADR-045):
  * it turns on the home name server and the list of ads and trackers. Under it: how much was
- * blocked, what was blocked most, and a way to see why a website is blocked.
+ * blocked, a week of it, and how many devices are covered.
  */
 export function AdBlockerCard({ status }: { status: BlockingStatus }) {
   const settings = useSettings()
   const lists = useBlockLists()
 
   return (
-    <Card>
+    <Section aria-label="Block ads and trackers">
       <Query result={settings}>
         {(saved) => (
           <Query result={lists}>
@@ -48,7 +44,7 @@ export function AdBlockerCard({ status }: { status: BlockingStatus }) {
           </Query>
         )}
       </Query>
-    </Card>
+    </Section>
   )
 }
 
@@ -63,7 +59,6 @@ function Panel({
   historyDays: number
   list: Parameters<typeof adBlockerView>[2]
 }) {
-  const switchId = useId()
   const sensor = useLookupSensor()
   const toggle = useAdBlockerSwitch()
   const canChange = status.canChange && status.state !== 'needsService'
@@ -71,131 +66,170 @@ function Panel({
   // While a change is being saved, show the new choice right away.
   const checked = toggle.isPending ? toggle.variables.on : view.on
   const coverage = sensor.data?.coverage
-  const notAsking =
+  const covered =
     view.on && sensor.data?.state === 'running' && coverage && coverage.devicesOnline > 0
-      ? coverage.devicesOnline - coverage.using.length
-      : 0
+      ? coverage
+      : null
 
   return (
     <>
-      <CardHeader>
-        <div className="flex items-center justify-between gap-4">
-          <CardTitle className="flex items-center gap-2">
-            <Label htmlFor={switchId} className="text-base">
-              Block ads for the whole home
-            </Label>
+      <SectionHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            Block ads and trackers for the whole home
             <HelpTip label="How does the ad blocker work?">
-              Devices at home ask this PC for website names. SpiderRed says "no such website" for
-              the names of ads and trackers, so they never load. It works for every device that asks
-              this PC, with nothing installed on them.
+              Devices at home ask this PC for website names. SpiderRed says &quot;no such
+              website&quot; for the names of ads and trackers, so they never load. It works for
+              every device that asks this PC, with nothing installed on them.
             </HelpTip>
-          </CardTitle>
-          <Switch
-            id={switchId}
-            checked={checked}
-            disabled={!canChange || toggle.isPending || list === undefined}
-            onCheckedChange={(on) => {
-              toggle.mutate({ on, nameServerOn })
-            }}
-          />
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Uses a list of websites that show ads or follow people around. You can undo it at any
-          time.
-        </p>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <p role="status" className="text-sm font-medium">
-          {view.sentence}
-        </p>
-        {toggle.isError ? (
-          <Alert variant="destructive">
-            <AlertTitle>We could not change this</AlertTitle>
-            <AlertDescription>{toggle.error.message}</AlertDescription>
-          </Alert>
-        ) : null}
-        {!canChange ? (
-          <p role="note" className="text-sm text-muted-foreground">
-            {status.state === 'needsService'
-              ? "Blocking needs SpiderRed's background helper, and it is not running right now."
-              : 'Only a Windows administrator can switch this. You can look at everything.'}
-          </p>
-        ) : null}
-        {notAsking > 0 ? (
-          <p className="text-sm">
-            {coverage?.using.length ?? 0} of {coverage?.devicesOnline ?? 0} online devices ask this
-            PC. The other {notAsking === 1 ? 'one still shows' : `${notAsking} still show`} ads. Set
-            up the home name server below to include them.
-          </p>
-        ) : null}
-        {view.on ? <Stats historyDays={historyDays} /> : null}
-        <WhyBlocked status={status} />
-        <Limits />
-      </CardContent>
+          </span>
+        }
+        hint="Uses the StevenBlack list. Only devices that ask this PC for website names are covered."
+      >
+        <OnOffSwitch
+          checked={checked}
+          showWord
+          label="Block ads for the whole home"
+          disabled={!canChange || toggle.isPending || list === undefined}
+          onCheckedChange={(on) => {
+            toggle.mutate({ on, nameServerOn })
+          }}
+        />
+      </SectionHeader>
+
+      <p role="status" className="text-sm font-medium text-text2">
+        {view.sentence}
+      </p>
+      {toggle.isError ? (
+        <Notice tone="warn" role="alert" title="We could not change this">
+          {toggle.error.message}
+        </Notice>
+      ) : null}
+      {status.state === 'needsService' ? (
+        <Unavailable title="Blocking needs the background helper">
+          It is not running right now. You can look at everything, but not change it.
+        </Unavailable>
+      ) : !status.canChange ? (
+        <AdminLock />
+      ) : null}
+      {status.nameRulesWaiting ? (
+        <Notice tone="warn" title="Rules are waiting for the home name server">
+          It is off, so device, website and list rules stop nothing yet. Switch it on under Home
+          name server.
+        </Notice>
+      ) : null}
+
+      {view.on ? <Stats historyDays={historyDays} covered={covered} /> : null}
+
+      <Disclosure title="Good to know">
+        <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
+          <li>
+            It blocks website names, not single ads. An ad that comes from the same website as the
+            page stays.
+          </li>
+          <li>
+            A device that uses its own name server, or encrypted lookups, skips it. This PC must
+            stay on while devices use it.
+          </li>
+          <li>
+            While it is on, Firefox and iCloud Private Relay are told to keep their private lookups
+            off on this network, so the blocker can see them. Other networks are not affected.
+          </li>
+          <li>
+            An app can stop working when one of its ad servers is blocked. Check the website below
+            and allow it.
+          </li>
+        </ul>
+      </Disclosure>
     </>
   )
 }
 
-function Stats({ historyDays }: { historyDays: number }) {
-  const [wanted, setWanted] = useState<HistoryRange>('day')
-  const range = fitRange(wanted, historyDays)
+function Stats({
+  historyDays,
+  covered,
+}: {
+  historyDays: number
+  covered: { devicesOnline: number; using: readonly unknown[] } | null
+}) {
+  // A month of days, or a week of hours when less is kept. Either is cut into days below.
+  const range = fitRange('month', historyDays)
   const stats = useBlockedStats(range, true)
-  // Names are kept by the hour and the day, so there is no range of minutes. A year of them is
-  // more than this card needs.
-  const choices = availableRanges(historyDays).filter(
-    (choice) => choice.value !== 'hour' && choice.value !== 'year',
-  )
-
-  return (
-    <div className="space-y-3 border-t pt-4">
-      <ToggleGroup
-        type="single"
-        variant="outline"
-        value={range}
-        aria-label="How far back to count blocked lookups"
-        onValueChange={(value) => {
-          // Clicking the choice that is already picked sends an empty value. Keep the choice.
-          if (value !== '') setWanted(parseRange(value))
-        }}
-      >
-        {choices.map((choice) => (
-          <ToggleGroupItem key={choice.value} value={choice.value}>
-            {choice.label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      <Query result={stats}>{(found) => <StatsText stats={found} range={range} />}</Query>
-    </div>
-  )
+  return <Query result={stats}>{(found) => <StatsBody stats={found} covered={covered} />}</Query>
 }
 
-function StatsText({ stats, range }: { stats: BlockedStats; range: HistoryRange }) {
-  if (stats.totalLookups === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        No lookups were counted {rangePhrase(range)} yet. They show up here a minute after a device
-        asks.
-      </p>
-    )
-  }
+function StatsBody({
+  stats,
+  covered,
+}: {
+  stats: BlockedStats
+  covered: { devicesOnline: number; using: readonly unknown[] } | null
+}) {
+  const days = lastDays(stats.buckets, 7)
+  const today = days.at(-1)?.blocked ?? 0
+  const first = days[0]
+
   return (
-    <div className="space-y-3">
-      <p className="text-sm">
-        <span className="text-lg font-semibold tabular-nums">
-          {plural(stats.blockedLookups, 'lookup')}
-        </span>{' '}
-        blocked {rangePhrase(range)}. That is {shareText(stats.blockedLookups, stats.totalLookups)}{' '}
-        of all {stats.totalLookups} lookups.
-      </p>
+    <div className="flex flex-col gap-4">
+      <div className="grid items-end gap-x-8 gap-y-5 md:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]">
+        <div>
+          <p className="text-[34px] leading-none font-semibold tracking-tight tabular-nums">
+            {today.toLocaleString('en-US')}
+          </p>
+          <p className="mt-1.5 text-sm text-muted-foreground">lookups stopped today</p>
+        </div>
+        <div>
+          <MiniBars
+            values={days.map((day) => day.blocked)}
+            ariaLabel={`Lookups stopped each day: ${days.map((day) => String(day.blocked)).join(', ')}`}
+            height={64}
+          />
+          <div
+            aria-hidden="true"
+            className="mt-1.5 flex justify-between text-[13px] text-muted-foreground"
+          >
+            <span>
+              {first === undefined
+                ? ''
+                : new Date(first.start).toLocaleDateString('en-GB', { weekday: 'short' })}
+            </span>
+            <span>Today</span>
+          </div>
+        </div>
+        {covered ? (
+          <div>
+            <p className="text-[34px] leading-none font-semibold tracking-tight tabular-nums">
+              {covered.using.length} of {covered.devicesOnline}
+            </p>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              online devices ask this PC.
+              {covered.devicesOnline > covered.using.length
+                ? ` The other ${String(covered.devicesOnline - covered.using.length)} ${covered.devicesOnline - covered.using.length === 1 ? 'is' : 'are'} not covered yet.`
+                : ''}
+            </p>
+          </div>
+        ) : null}
+      </div>
+      {stats.totalLookups > 0 ? (
+        <p className="text-sm text-text2">
+          {plural(stats.blockedLookups, 'lookup')} blocked in the last{' '}
+          {stats.range === 'week' ? '7 days' : '30 days'}. That is{' '}
+          {shareText(stats.blockedLookups, stats.totalLookups)} of all{' '}
+          {stats.totalLookups.toLocaleString('en-US')} lookups.
+        </p>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          No lookups were counted yet. They show up here a minute after a device asks.
+        </p>
+      )}
       {stats.items.length > 0 ? (
-        <div className="space-y-1">
-          <p className="text-sm font-medium">Blocked most</p>
-          <ol aria-label="Websites blocked most" className="space-y-1">
+        <Disclosure title="Blocked most">
+          <ol aria-label="Websites blocked most" className="flex flex-col gap-2.5">
             {stats.items.map((item) => (
               <li key={item.name} className="text-sm">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                    <span className="font-medium break-all">
+                    <span className="font-semibold break-all">
                       {displayTitle(item.name, item.about)}
                     </span>
                     {showsOriginalName(item.name, item.about) ? (
@@ -213,39 +247,11 @@ function StatsText({ stats, range }: { stats: BlockedStats; range: HistoryRange 
               </li>
             ))}
           </ol>
-        </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            SpiderRed keeps how often a name was blocked, not which device asked or when.
+          </p>
+        </Disclosure>
       ) : null}
-      <p className="text-xs text-muted-foreground">
-        SpiderRed keeps how often a name was blocked, not which device asked or when. Delete
-        history, under Usage and Past, removes it.
-      </p>
-    </div>
-  )
-}
-
-/** What the ad blocker cannot do, and the one thing it asks of a browser. Said plainly, always. */
-function Limits() {
-  return (
-    <div className="space-y-1 border-t pt-4">
-      <p className="text-sm font-medium">Good to know</p>
-      <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-        <li>
-          It blocks website names, not single ads. An ad that comes from the same website as the
-          page stays.
-        </li>
-        <li>
-          A device that uses its own name server, or encrypted lookups, skips it. This PC must stay
-          on while devices use it.
-        </li>
-        <li>
-          While it is on, Firefox and iCloud Private Relay are told to keep their private lookups
-          off on this network, so the blocker can see them. Other networks are not affected.
-        </li>
-        <li>
-          An app can stop working when one of its ad servers is blocked. Check the website above and
-          allow it.
-        </li>
-      </ul>
     </div>
   )
 }

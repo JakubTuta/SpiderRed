@@ -5,9 +5,8 @@ import { describe, expect, it } from 'vitest'
 
 import type { BlockList } from '@/api/generated/BlockList'
 import type { BlockListRefresh } from '@/api/generated/BlockListRefresh'
-import { ProtectionPage } from '@/features/protection/protection-page'
 import { api, fake, problem } from '@/test/handlers'
-import { renderWithProviders } from '@/test/render'
+import { renderApp } from '@/test/render'
 import { server } from '@/test/server'
 
 const STEVENBLACK = 'Ads and trackers (StevenBlack)'
@@ -29,13 +28,15 @@ async function theLists() {
   return within(await screen.findByRole('list', { name: 'Block lists' }))
 }
 
-describe('BlockListsCard', () => {
+describe('Block lists', () => {
   it('lists every list, switched off, with its license and who makes it', async () => {
-    renderWithProviders(<ProtectionPage />)
+    await renderApp('/blocking')
 
     const lists = await theLists()
     expect(lists.getAllByRole('heading', { level: 3 })).toHaveLength(3)
-    expect(lists.getAllByText('Off', { selector: '[data-slot="badge"]' })).toHaveLength(3)
+    for (const list of [STEVENBLACK, HAGEZI, 'AdGuard DNS filter']) {
+      expect(screen.getByRole('switch', { name: `${list} is on` })).not.toBeChecked()
+    }
     expect(
       lists.getByText(/License: MIT\. The list joins lists of other people/),
     ).toBeInTheDocument()
@@ -49,50 +50,59 @@ describe('BlockListsCard', () => {
   })
 
   it('says the name server must be on', async () => {
-    renderWithProviders(<ProtectionPage />)
+    await renderApp('/blocking')
 
     expect(
       await screen.findByText(
-        /The home name server is off, so a list does nothing yet\. Switch it on above, under Home name server\./,
+        /The home name server is off, so a list does nothing yet\. Switch it on under Home name server\./,
       ),
     ).toBeInTheDocument()
   })
 
   it('switches a list on and says it waits for its first copy', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<ProtectionPage />)
+    await renderApp('/blocking')
 
     await user.click(await screen.findByRole('switch', { name: `${STEVENBLACK} is on` }))
 
-    expect(await screen.findByText('Waiting for a copy')).toBeInTheDocument()
     expect(
-      screen.getByText(/No copy yet\. SpiderRed downloads it, and that can take a few minutes\./),
+      await screen.findByText(
+        /No copy yet\. SpiderRed downloads it, and that can take a few minutes\./,
+      ),
     ).toBeInTheDocument()
     expect(fake.lists.find((list) => list.title === STEVENBLACK)?.enabled).toBe(true)
   })
 
   it('leaves the first download to the service when a list is switched on', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<ProtectionPage />)
+    await renderApp('/blocking')
 
     await user.click(await screen.findByRole('switch', { name: `${HAGEZI} is on` }))
 
-    expect(await screen.findByText('Waiting for a copy')).toBeInTheDocument()
+    expect(await screen.findByText(/No copy yet/)).toBeInTheDocument()
     expect(fake.listRefreshRequests).toEqual([])
   })
 
   it('watches a list first and starts blocking later', async () => {
     const user = userEvent.setup()
     change('stevenblack', { enabled: true, state: 'ready', updatedAt: daysAgo(1), nameCount: 3 })
-    renderWithProviders(<ProtectionPage />)
+    await renderApp('/blocking')
 
-    expect(await screen.findByText('Blocking now')).toBeInTheDocument()
+    const acting = await screen.findByRole('button', { name: `Block with ${STEVENBLACK}` })
+    expect(acting).toHaveAttribute('aria-pressed', 'true')
     await user.click(screen.getByRole('button', { name: `Only watch ${STEVENBLACK}` }))
-    expect(await screen.findByText('Only watching')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: `Only watch ${STEVENBLACK}` })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+    })
     expect(fake.lists.find((list) => list.id === 'stevenblack')?.watchOnly).toBe(true)
 
-    await user.click(screen.getByRole('button', { name: `Start blocking with ${STEVENBLACK}` }))
-    expect(await screen.findByText('Blocking now')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: `Block with ${STEVENBLACK}` }))
+    await waitFor(() => {
+      expect(fake.lists.find((list) => list.id === 'stevenblack')?.watchOnly).toBe(false)
+    })
   })
 
   it('shows how big a copy is, how old it is and what the list did', async () => {
@@ -103,11 +113,14 @@ describe('BlockListsCard', () => {
       nameCount: 80_000,
       blockedLookups: 1234,
     })
-    renderWithProviders(<ProtectionPage />)
+    await renderApp('/blocking')
 
     const lists = await theLists()
-    expect(await lists.findByText('80,000 websites. Updated 3 days ago.')).toBeInTheDocument()
-    expect(lists.getByText('A website was blocked 1,234 times so far.')).toBeInTheDocument()
+    expect(
+      await lists.findByText(
+        '80,000 websites. Updated 3 days ago. A website was blocked 1,234 times so far.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('counts what a list that only watches would have blocked', async () => {
@@ -119,10 +132,10 @@ describe('BlockListsCard', () => {
       nameCount: 2,
       wouldBlockLookups: 1,
     })
-    renderWithProviders(<ProtectionPage />)
+    await renderApp('/blocking')
 
     expect(
-      await screen.findByText('It would have blocked a website 1 time so far.'),
+      await screen.findByText(/It would have blocked a website 1 time so far\./),
     ).toBeInTheDocument()
   })
 
@@ -133,7 +146,7 @@ describe('BlockListsCard', () => {
       updatedAt: daysAgo(40),
       nameCount: 5,
     })
-    renderWithProviders(<ProtectionPage />)
+    await renderApp('/blocking')
 
     expect(
       await screen.findByText(/This copy is from 40 days ago\. It is still used\./),
@@ -143,7 +156,7 @@ describe('BlockListsCard', () => {
   it('downloads every list that is on again when Update now is pressed', async () => {
     const user = userEvent.setup()
     change('stevenblack', { enabled: true, state: 'ready', updatedAt: daysAgo(1), nameCount: 3 })
-    renderWithProviders(<ProtectionPage />)
+    await renderApp('/blocking')
 
     const button = await screen.findByRole('button', { name: 'Update now' })
     await waitFor(() => {
@@ -156,7 +169,7 @@ describe('BlockListsCard', () => {
   })
 
   it('has nothing to update while every list is off', async () => {
-    renderWithProviders(<ProtectionPage />)
+    await renderApp('/blocking')
 
     expect(await screen.findByRole('button', { name: 'Update now' })).toBeDisabled()
   })
@@ -164,7 +177,7 @@ describe('BlockListsCard', () => {
   it('says it is updating while the service downloads, and stops when it is done', async () => {
     change('stevenblack', { enabled: true })
     fake.listRefresh = idle({ working: true })
-    renderWithProviders(<ProtectionPage />)
+    await renderApp('/blocking')
     expect(await screen.findByRole('button', { name: 'Updating…' })).toBeDisabled()
 
     fake.listRefresh = idle({ lastLookedAt: new Date().toISOString() })
@@ -188,18 +201,18 @@ describe('BlockListsCard', () => {
         { id: null, message: 'Something else did not work for every list.' },
       ],
     })
-    renderWithProviders(<ProtectionPage />)
+    await renderApp('/blocking')
 
     expect(
       await screen.findByText(/We could not download the list\. Your internet may be down/),
     ).toBeInTheDocument()
     expect(screen.getByText('Something else did not work for every list.')).toBeInTheDocument()
-    expect(screen.getByText(/SpiderRed last looked for new copies just now/)).toBeInTheDocument()
+    expect(screen.getByText(/Last looked for new copies/)).toBeInTheDocument()
   })
 
   it('lets an account that is not an administrator look but not change', async () => {
     fake.blocking = { ...fake.blocking, canChange: false }
-    renderWithProviders(<ProtectionPage />)
+    await renderApp('/blocking')
 
     expect(await screen.findByRole('switch', { name: `${STEVENBLACK} is on` })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Update now' })).toBeDisabled()
@@ -213,7 +226,7 @@ describe('BlockListsCard', () => {
       ),
     )
     const user = userEvent.setup()
-    renderWithProviders(<ProtectionPage />)
+    await renderApp('/blocking')
 
     await user.click(await screen.findByRole('switch', { name: `${STEVENBLACK} is on` }))
 

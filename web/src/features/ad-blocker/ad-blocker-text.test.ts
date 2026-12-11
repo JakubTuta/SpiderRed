@@ -4,7 +4,7 @@ import type { BlockList } from '@/api/generated/BlockList'
 import type { NameCheck } from '@/api/generated/NameCheck'
 import { initialBlockLists, initialLookupSensor, runningLookupSensor } from '@/test/handlers'
 
-import { adBlockerView, checkSentence, shareText } from './ad-blocker-text'
+import { adBlockerView, checkSentence, lastDays, shareText } from './ad-blocker-text'
 
 function aList(change: Partial<BlockList> = {}): BlockList {
   const [first] = initialBlockLists()
@@ -106,5 +106,23 @@ describe('checkSentence', () => {
   it('does not make up a source it does not know', () => {
     expect(checkSentence(check('blocked'), null)).toBe('ads.example.com is blocked.')
     expect(checkSentence(check('spared'), null)).toMatch(/^A rule or a list names/)
+  })
+})
+
+describe('lastDays', () => {
+  it('adds hourly buckets up by day and keeps the last days', () => {
+    const buckets = [
+      { start: '2026-12-08T10:00:00Z', blocked: 5 },
+      { start: '2026-12-09T08:00:00Z', blocked: 2 },
+      { start: '2026-12-09T09:00:00Z', blocked: 3 },
+      { start: '2026-12-10T08:00:00Z', blocked: 7 },
+    ]
+
+    expect(lastDays(buckets, 2, 'UTC').map((day) => day.blocked)).toEqual([5, 7])
+    expect(lastDays(buckets, 7, 'UTC').map((day) => day.blocked)).toEqual([5, 5, 7])
+  })
+
+  it('leaves out a bucket with a start that is not a time', () => {
+    expect(lastDays([{ start: 'soon', blocked: 1 }], 7)).toEqual([])
   })
 })

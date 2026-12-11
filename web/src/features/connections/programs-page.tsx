@@ -11,7 +11,7 @@ import { Chip } from '@/components/kit/labels'
 import { Notice, Unavailable } from '@/components/kit/messages'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/kit/states'
 import { Card, PageColumn, PageHeader } from '@/components/kit/surfaces'
-import { BlockProgramDialog } from '@/features/blocking/block-program-dialog'
+import { RuleButton } from '@/features/blocking/rule-button'
 import { isBlockable } from '@/features/blocking/blockable'
 import { ruleIsBlocking, ruleStateText } from '@/features/blocking/rule-text'
 import { useBlocking, useRules } from '@/features/blocking/use-blocking'
@@ -335,7 +335,11 @@ function StopIt({
   }
   return (
     <div>
-      <BlockProgramDialog program={activity.program} title={title} />
+      <RuleButton
+        preset={{ kind: 'program', program: activity.program, title }}
+        label="Block…"
+        ariaLabel={`Block ${title}`}
+      />
     </div>
   )
 }

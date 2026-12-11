@@ -1,16 +1,20 @@
 import { useState } from 'react'
 
-import { GlossaryTip } from '@/components/kit/help-tip'
+import type { DeviceRef } from '@/api/generated/DeviceRef'
+import type { DnsCoverage } from '@/api/generated/DnsCoverage'
+import type { DnsSensorStatus } from '@/api/generated/DnsSensorStatus'
+import { Button } from '@/components/kit/button'
+import { OnOffSwitch } from '@/components/kit/controls'
+import { Disclosure } from '@/components/kit/disclosure'
+import { GlossaryTip, HelpTip } from '@/components/kit/help-tip'
+import { Chip, Fact, Facts } from '@/components/kit/labels'
+import { AdminLock, Notice } from '@/components/kit/messages'
 import { ErrorState, Query } from '@/components/kit/states'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
+import { Section, SectionHeader } from '@/components/kit/surfaces'
 import { useBlocking } from '@/features/blocking/use-blocking'
+import { kindLabels } from '@/features/devices/device-kind'
 import { useSettings, useUpdateSettings } from '@/features/settings/use-settings'
-import { timeAgo } from '@/lib/format'
+import { formatDuration, timeAgo } from '@/lib/format'
 
 import { statusSentence, tipsFor } from './sensor-text'
 import { SetupWizard } from './setup-wizard'
@@ -23,8 +27,44 @@ import { useLookupSensor } from './use-lookups'
 export function NameServerCard() {
   const settings = useSettings()
   return (
-    <Query result={settings}>{(current) => <NameServerPanel enabled={current.dnsSensor} />}</Query>
+    <Section aria-label="Home name server">
+      <Query result={settings}>
+        {(current) => <NameServerPanel enabled={current.dnsSensor} />}
+      </Query>
+    </Section>
   )
+}
+
+function stateChip(status: DnsSensorStatus | undefined, enabled: boolean) {
+  if (!enabled) return <Chip tone="line">Off</Chip>
+  switch (status?.state) {
+    case 'running':
+      return status.answering === false || status.problem !== null ? (
+        <Chip tone="warn" icon="warn">
+          Needs a look
+        </Chip>
+      ) : (
+        <Chip tone="good" icon="check">
+          Running
+        </Chip>
+      )
+    case 'stopped':
+      return (
+        <Chip tone="warn" icon="warn">
+          Not working
+        </Chip>
+      )
+    case 'needsService':
+      return (
+        <Chip tone="warn" icon="warn">
+          Needs the helper
+        </Chip>
+      )
+    case 'starting':
+    case undefined:
+    case 'off':
+      return <Chip tone="line">Starting…</Chip>
+  }
 }
 
 function NameServerPanel({ enabled: saved }: { enabled: boolean }) {
@@ -41,103 +81,163 @@ function NameServerPanel({ enabled: saved }: { enabled: boolean }) {
   const tips = enabled && status !== undefined && status.state !== 'off' ? tipsFor(status) : []
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between gap-4">
-          <CardTitle className="flex items-center gap-2">
-            <Label htmlFor="home-name-server" className="text-base">
-              Home name server
-            </Label>
-            <Badge variant="secondary">Advanced</Badge>
+    <>
+      <SectionHeader
+        title={
+          <span className="inline-flex items-center gap-2">
+            Home name server
             <GlossaryTip term="home-name-server" />
-          </CardTitle>
-          {enabled ? (
-            <Switch
-              id="home-name-server"
-              checked
-              disabled={update.isPending || adminOnly}
-              onCheckedChange={() => {
-                update.mutate({ dnsSensor: false })
-              }}
-            />
-          ) : null}
+          </span>
+        }
+        hint="This PC answers the website-name questions of devices at home. It makes website, device and ad blocking work for them. It passes every question on and never changes an answer."
+      >
+        <div className="flex items-center gap-3">
+          {stateChip(status, enabled)}
+          <OnOffSwitch
+            checked={enabled}
+            label="Home name server"
+            disabled={update.isPending || adminOnly}
+            onCheckedChange={(on) => {
+              update.mutate({ dnsSensor: on })
+            }}
+          />
         </div>
-        <p className="text-sm text-muted-foreground">
-          Lets other devices at home ask this PC for website names. Website rules, device rules and
-          block lists need it. SpiderRed passes every question on and never changes an answer, and
-          it can show which device looked up what.
-        </p>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <p role="status" className="text-sm font-medium">
-          {enabled
-            ? status === undefined
-              ? 'On.'
-              : statusSentence(status)
-            : 'Off. Devices ask their own name server.'}
-        </p>
+      </SectionHeader>
 
-        {enabled && sensor.isError ? (
-          <ErrorState message={sensor.error.message} onRetry={() => void sensor.refetch()} />
-        ) : null}
-        {enabled && status !== undefined && status.state !== 'off' ? (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-muted-foreground">Devices ask this address</dt>
-            <dd className="font-mono">{status.address ?? 'unknown'}</dd>
-            <dt className="text-muted-foreground">Their backup is</dt>
-            <dd className="font-mono">{status.backup ?? 'unknown'}</dd>
-            <dt className="text-muted-foreground">Questions in the last hour</dt>
-            <dd>{status.lookupsLastHour}</dd>
-            <dt className="text-muted-foreground">Last question from another device</dt>
-            <dd>{status.lastLookupAt ? timeAgo(status.lastLookupAt) : 'None yet'}</dd>
-          </dl>
-        ) : null}
-        {!enabled ? (
-          <p className="text-sm text-muted-foreground">
-            It takes a few steps and a change in your router. You can undo it at any time.
-          </p>
-        ) : null}
+      <p role="status" className="text-sm font-medium text-text2">
+        {enabled
+          ? status === undefined
+            ? 'On.'
+            : statusSentence(status)
+          : 'Off. Devices ask their own name server. It takes a few steps and a change in your router to set up, and you can undo it at any time.'}
+      </p>
 
-        {tips.length > 0 ? (
-          <div className="space-y-1">
-            <p className="text-sm font-medium">Good to know</p>
-            <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-              {tips.map((tip) => (
-                <li key={tip.id}>{tip.text}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+      {enabled && sensor.isError ? (
+        <ErrorState message={sensor.error.message} onRetry={() => void sensor.refetch()} />
+      ) : null}
+      {enabled && status !== undefined && status.state !== 'off' ? (
+        <Facts>
+          <Fact label="Devices should use">
+            <span className="font-mono">{status.address ?? 'unknown'}</span>
+            {status.address === null ? '' : ' (this PC)'}
+          </Fact>
+          <Fact label="Backup">
+            <span className="font-mono">{status.backup ?? 'unknown'}</span>
+            {status.backup === null ? '' : ' (your router)'}
+          </Fact>
+          <Fact label="Passed on">
+            {status.lookupsLastHour.toLocaleString('en-US')} lookups in the last hour
+          </Fact>
+          <Fact label="Last asked">
+            {status.lastLookupAt ? timeAgo(status.lastLookupAt) : 'None from another device yet'}
+          </Fact>
+        </Facts>
+      ) : null}
 
+      {tips.map((tip) => (
+        <Notice key={tip.id} tone="warn">
+          {tip.text}
+        </Notice>
+      ))}
+
+      {adminOnly ? <AdminLock /> : null}
+      {update.isError ? (
+        <Notice tone="warn" role="alert" title="We could not save this">
+          {update.error.message}
+        </Notice>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-3">
         <Button
-          variant="outline"
-          size="sm"
           disabled={!enabled && adminOnly}
           onClick={() => {
             setSetupOpen(true)
           }}
         >
-          {enabled ? 'Show the setup steps' : 'Set up…'}
+          Open the setup guide
         </Button>
         {enabled ? (
           <p className="text-sm text-muted-foreground">
-            When you turn it off, change your router back too. Until then, devices use their backup
-            name server.
+            When you turn it off, change your router back too. Until then, devices use their backup.
           </p>
         ) : null}
-        {adminOnly ? (
-          <p className="text-sm text-muted-foreground">
-            Only a Windows administrator can change this. Open SpiderRed as one to switch it.
-          </p>
-        ) : null}
-        {update.isError ? (
-          <Alert variant="destructive">
-            <AlertTitle>We could not save this</AlertTitle>
-            <AlertDescription>{update.error.message}</AlertDescription>
-          </Alert>
-        ) : null}
-      </CardContent>
+      </div>
+
+      {enabled && status !== undefined && status.state !== 'off' ? (
+        <Disclosure title="Which devices ask this PC?" className="-mx-[22px] -mb-3">
+          <Coverage coverage={status.coverage} />
+        </Disclosure>
+      ) : null}
       <SetupWizard open={setupOpen} onOpenChange={setSetupOpen} />
-    </Card>
+    </>
+  )
+}
+
+/** Below this, devices may simply not have asked yet. */
+const ENOUGH_SECONDS = 60 * 60
+
+/** Which devices ask this PC for names, and which seem to go around it. */
+function Coverage({ coverage }: { coverage: DnsCoverage }) {
+  const asked = coverage.using.length
+  return (
+    <div className="flex flex-col gap-4">
+      {coverage.devicesOnline === 0 ? (
+        <p className="text-sm text-muted-foreground">No other devices are online right now.</p>
+      ) : (
+        <p className="font-semibold">
+          {asked} of {coverage.devicesOnline} online{' '}
+          {coverage.devicesOnline === 1 ? 'device' : 'devices'} asked this PC.
+        </p>
+      )}
+      <p className="text-sm text-muted-foreground">
+        The devices that are online now, over the last 24 hours. Your router and this PC are left
+        out.
+        {coverage.measuredSeconds < ENOUGH_SECONDS
+          ? ` The home name server has only been on for ${formatDuration(coverage.measuredSeconds)} in the last day, so a device may not have asked yet.`
+          : ''}
+      </p>
+      <DeviceGroup title="Asked this PC" devices={coverage.using} />
+      <DeviceGroup
+        title="Did not ask"
+        devices={coverage.notUsing}
+        help="These devices may use another name server, or have not reconnected since you changed your router. Turning Wi-Fi off and on again often helps."
+      />
+      <DeviceGroup
+        title="May go around this PC"
+        devices={coverage.encryptedDns}
+        help="These devices looked up the name of a service that offers encrypted lookups. They probably send most of their lookups there, and SpiderRed cannot see those."
+        glossary
+      />
+    </div>
+  )
+}
+
+function DeviceGroup({
+  title,
+  devices,
+  help,
+  glossary = false,
+}: {
+  title: string
+  devices: DeviceRef[]
+  help?: string
+  glossary?: boolean
+}) {
+  if (devices.length === 0) return null
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="flex items-center gap-1.5 text-sm font-semibold">
+        {title}
+        {help ? <HelpTip label={`About: ${title}`}>{help}</HelpTip> : null}
+        {glossary ? <GlossaryTip term="encrypted-dns" /> : null}
+      </p>
+      <ul aria-label={title} className="flex flex-col gap-1 text-sm">
+        {devices.map((device) => (
+          <li key={device.id}>
+            {device.name} <span className="text-muted-foreground">({kindLabels[device.kind]})</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }

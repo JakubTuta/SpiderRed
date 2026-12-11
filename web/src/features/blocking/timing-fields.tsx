@@ -1,19 +1,17 @@
 import { useId } from 'react'
 
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Segmented, TextField } from '@/components/kit/controls'
+import { cn } from '@/lib/utils'
 
 import { DAY_BITS } from './rule-text'
 import type { TimingDraft, TimingKind } from './timing-draft'
 
-const CHOICES: { value: TimingKind; label: string }[] = [
-  { value: 'always', label: 'Until I remove the rule' },
+const CHOICES = [
+  { value: 'always', label: 'Always' },
   { value: 'hour', label: 'For the next hour' },
   { value: 'tomorrow', label: 'Until midnight' },
-  { value: 'schedule', label: 'On a schedule' },
-]
+  { value: 'schedule', label: 'On set days and times' },
+] as const satisfies readonly { value: TimingKind; label: string }[]
 
 const DAYS = [
   { bit: DAY_BITS[0], short: 'Mon', long: 'Monday' },
@@ -37,46 +35,45 @@ export function TimingFields({
 }) {
   const id = useId()
   return (
-    <fieldset className="space-y-3" disabled={disabled}>
-      <legend className="text-sm font-medium">When should it apply?</legend>
-      <RadioGroup
+    <fieldset className="flex flex-col gap-4" disabled={disabled}>
+      <legend className="sr-only">When should it apply?</legend>
+      <Segmented
+        label="When it applies"
         value={value.kind}
-        onValueChange={(kind) => {
-          onChange({ ...value, kind: kind as TimingKind }) // The items below are the only values.
+        options={CHOICES}
+        onChange={(kind) => {
+          onChange({ ...value, kind })
         }}
-        aria-label="When it applies"
-      >
-        {CHOICES.map((choice) => (
-          <div key={choice.value} className="flex items-center gap-3">
-            <RadioGroupItem value={choice.value} id={`${id}-${choice.value}`} />
-            <Label htmlFor={`${id}-${choice.value}`} className="font-normal">
-              {choice.label}
-            </Label>
-          </div>
-        ))}
-      </RadioGroup>
+      />
 
       {value.kind === 'schedule' ? (
-        <div className="space-y-3 rounded-md border p-3">
-          <ToggleGroup
-            type="multiple"
-            variant="outline"
-            aria-label="Days of the week"
-            value={DAYS.filter((day) => (value.days & day.bit) !== 0).map((day) => String(day.bit))}
-            onValueChange={(picked) => {
-              onChange({ ...value, days: picked.reduce((bits, bit) => bits | Number(bit), 0) })
-            }}
-          >
-            {DAYS.map((day) => (
-              <ToggleGroupItem key={day.bit} value={String(day.bit)} aria-label={day.long}>
-                {day.short}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+        <>
+          <div role="group" aria-label="Days of the week" className="flex flex-wrap gap-1.5">
+            {DAYS.map((day) => {
+              const on = (value.days & day.bit) !== 0
+              return (
+                <button
+                  key={day.bit}
+                  type="button"
+                  aria-pressed={on}
+                  aria-label={day.long}
+                  onClick={() => {
+                    onChange({ ...value, days: value.days ^ day.bit })
+                  }}
+                  className={cn(
+                    'h-10 min-w-[52px] rounded-xl border-[1.5px] border-border2 bg-surface px-3 text-sm font-semibold text-text2 hover:bg-hover',
+                    on && 'border-brand-text bg-brand-tint text-brand-text',
+                  )}
+                >
+                  {day.short}
+                </button>
+              )
+            })}
+          </div>
           <div className="flex flex-wrap items-end gap-4">
-            <div className="space-y-1">
-              <Label htmlFor={`${id}-from`}>From</Label>
-              <Input
+            <label className="flex flex-col gap-1.5" htmlFor={`${id}-from`}>
+              <span className="text-sm font-semibold">From</span>
+              <TextField
                 id={`${id}-from`}
                 type="time"
                 value={value.start}
@@ -84,10 +81,10 @@ export function TimingFields({
                   onChange({ ...value, start: event.target.value })
                 }}
               />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor={`${id}-to`}>Until</Label>
-              <Input
+            </label>
+            <label className="flex flex-col gap-1.5" htmlFor={`${id}-to`}>
+              <span className="text-sm font-semibold">Until</span>
+              <TextField
                 id={`${id}-to`}
                 type="time"
                 value={value.end}
@@ -95,12 +92,12 @@ export function TimingFields({
                   onChange({ ...value, end: event.target.value })
                 }}
               />
-            </div>
+            </label>
+            <p className="pb-2.5 text-sm text-muted-foreground">
+              Times use this PC&apos;s clock and may run past midnight.
+            </p>
           </div>
-          <p className="text-sm text-muted-foreground">
-            A time earlier than the start runs over midnight. The clock of this PC is used.
-          </p>
-        </div>
+        </>
       ) : null}
     </fieldset>
   )

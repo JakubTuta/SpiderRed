@@ -24,7 +24,7 @@ describe('WhyBlocked', () => {
 
     expect(await screen.findByRole('button', { name: 'Check' })).toBeDisabled()
     expect(fake.checkedNames).toEqual([])
-    expect(screen.getByText(/Type a website, or paste its address/)).toBeInTheDocument()
+    expect(screen.getByText(/Type a website name or paste an address/)).toBeInTheDocument()
   })
 
   it('says which list blocks a website, and offers to always allow it', async () => {
@@ -60,7 +60,7 @@ describe('WhyBlocked', () => {
     })
     expect(
       await screen.findByText(
-        /ads\.example\.com is always allowed by your rule for ads\.example\.com/,
+        /ads\.example\.com is always allowed by your rule "Always allow ads\.example\.com for the whole home"/,
       ),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Always allow/ })).not.toBeInTheDocument()
@@ -88,7 +88,9 @@ describe('WhyBlocked', () => {
     await check(user, 'ads.example.com')
 
     expect(
-      await screen.findByText('ads.example.com is blocked by your rule for ads.example.com.'),
+      await screen.findByText(
+        'ads.example.com is blocked by your rule "Stop ads.example.com for the whole home".',
+      ),
     ).toBeInTheDocument()
   })
 

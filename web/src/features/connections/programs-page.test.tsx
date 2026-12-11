@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -49,9 +49,14 @@ describe('ProgramsPage', () => {
 
     await user.click(await programRow('vivaldi'))
     await user.click(await screen.findByRole('button', { name: 'Block vivaldi' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Block vivaldi?' })
-    await user.click(within(dialog).getByRole('button', { name: 'Block it' }))
-    await user.click(await within(dialog).findByRole('button', { name: 'Close' }))
+    // The program is chosen, so the rule starts at "When?".
+    const dialog = await screen.findByRole('dialog', { name: 'When?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Next' }))
+    await user.click(await within(dialog).findByRole('button', { name: /Stop it now/ }))
+    await user.click(within(dialog).getByRole('button', { name: 'Create rule' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
 
     expect(await screen.findByText('Blocking now')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Block vivaldi' })).not.toBeInTheDocument()

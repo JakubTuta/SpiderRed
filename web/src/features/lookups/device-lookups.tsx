@@ -3,16 +3,14 @@ import { useId, useState } from 'react'
 import type { DeviceLookupList } from '@/api/generated/DeviceLookupList'
 import type { DeviceLookups } from '@/api/generated/DeviceLookups'
 import type { HistoryRange } from '@/api/generated/HistoryRange'
-import { HelpTip } from '@/components/kit/help-tip'
+import { Button } from '@/components/kit/button'
+import { Segmented } from '@/components/kit/controls'
 import { Query } from '@/components/kit/states'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Section, SectionHeader } from '@/components/kit/surfaces'
+import { RuleButton } from '@/features/blocking/rule-button'
 import { AboutPopover } from '@/features/directory/about-popover'
 import { AlsoCounts } from '@/features/directory/also-counts'
 import { displayTitle, showsOriginalName } from '@/features/directory/about-text'
-import { BlockWebsitesDialog } from '@/features/blocking/block-websites-dialog'
-import { kindIcons } from '@/features/devices/device-kind'
 import { availableRanges, fitRange, parseRange, rangePhrase } from '@/features/history/ranges'
 import { useSettings } from '@/features/settings/use-settings'
 import { formatDuration, plural } from '@/lib/format'
@@ -25,18 +23,20 @@ export function DeviceLookupsCard() {
   const [wanted, setWanted] = useState<HistoryRange>('day')
 
   return (
-    <Query result={settings}>
-      {(saved) => (
-        <LookupDevices
-          range={fitRange(wanted, saved.historyDays)}
-          onRangeChange={setWanted}
-          // Names are kept by the hour and the day, so there is no range of minutes.
-          choices={availableRanges(saved.historyDays)
-            .filter((choice) => choice.value !== 'hour')
-            .map((choice) => ({ value: choice.value, label: choice.label }))}
-        />
-      )}
-    </Query>
+    <Section aria-label="What devices looked up">
+      <Query result={settings}>
+        {(saved) => (
+          <LookupDevices
+            range={fitRange(wanted, saved.historyDays)}
+            onRangeChange={setWanted}
+            // Names are kept by the hour and the day, so there is no range of minutes.
+            choices={availableRanges(saved.historyDays)
+              .filter((choice) => choice.value !== 'hour')
+              .map((choice) => ({ value: choice.value, label: choice.label }))}
+          />
+        )}
+      </Query>
+    </Section>
   )
 }
 
@@ -49,45 +49,25 @@ function LookupDevices({
   onRangeChange: (range: HistoryRange) => void
   choices: { value: HistoryRange; label: string }[]
 }) {
-  const titleId = useId()
   const devices = useLookupDevices(range)
 
   return (
-    <Card role="region" aria-labelledby={titleId}>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-1">
-          <span id={titleId}>What devices looked up</span>
-          <HelpTip label="What does SpiderRed keep?">
-            SpiderRed keeps how often each device asked for each website name. It does not keep
-            when, and it never keeps what the device did on the website. Delete history, under Usage
-            and Past, removes all of it.
-          </HelpTip>
-        </CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Tell the people you live with that SpiderRed keeps this, for as long as you choose in
-          Settings.
-        </p>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <ToggleGroup
-          type="single"
-          variant="outline"
+    <>
+      <SectionHeader
+        title="What devices looked up"
+        hint="SpiderRed keeps how often each device asked for each website name. It does not keep when, and it never keeps what the device did on the website. Tell the people you live with that SpiderRed keeps this."
+      >
+        <Segmented
+          label="How far back to look at lookups"
           value={range}
-          aria-label="How far back to look at lookups"
-          onValueChange={(value) => {
-            // Clicking the choice that is already picked sends an empty value. Keep the choice.
-            if (value !== '') onRangeChange(parseRange(value))
+          options={choices}
+          onChange={(value) => {
+            onRangeChange(parseRange(value))
           }}
-        >
-          {choices.map((choice) => (
-            <ToggleGroupItem key={choice.value} value={choice.value}>
-              {choice.label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <Query result={devices}>{(list) => <DeviceRows list={list} range={range} />}</Query>
-      </CardContent>
-    </Card>
+        />
+      </SectionHeader>
+      <Query result={devices}>{(list) => <DeviceRows list={list} range={range} />}</Query>
+    </>
   )
 }
 
@@ -105,8 +85,8 @@ function DeviceRows({ list, range }: { list: DeviceLookupList; range: HistoryRan
   }
 
   return (
-    <div className="space-y-3">
-      <ul className="space-y-3">
+    <div className="flex flex-col gap-4">
+      <ul className="flex flex-col gap-4">
         {list.items.map((device) => (
           <li key={device.deviceId}>
             <DeviceRow device={device} range={range} />
@@ -129,20 +109,17 @@ function DeviceRows({ list, range }: { list: DeviceLookupList; range: HistoryRan
 
 function DeviceRow({ device, range }: { device: DeviceLookups; range: HistoryRange }) {
   const [open, setOpen] = useState(false)
-  const Icon = kindIcons[device.kind]
   const listId = useId()
 
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="flex items-center gap-2 font-medium">
-          <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
-          {device.name}
-        </span>
+        <span className="font-semibold">{device.name}</span>
         <span className="flex items-center gap-3">
-          <span className="text-sm tabular-nums">{plural(device.lookups, 'lookup')}</span>
+          <span className="text-sm text-text2 tabular-nums">
+            {plural(device.lookups, 'lookup')}
+          </span>
           <Button
-            variant="outline"
             size="sm"
             aria-expanded={open}
             aria-controls={listId}
@@ -175,14 +152,14 @@ export function DeviceNames({
   const names = useDeviceLookups(deviceId, range, true)
 
   return (
-    <div className="mt-2 border-l-2 pl-3">
+    <div className="mt-3 border-l-2 border-border2 pl-4">
       <Query result={names}>
         {(list) =>
           list.items.length === 0 ? (
             <p className="text-sm text-muted-foreground">No names were saved for this device.</p>
           ) : (
             <>
-              <ol className="space-y-2">
+              <ol className="flex flex-col gap-2.5">
                 {list.items.map((item) => (
                   <li key={item.name}>
                     <div className="flex items-baseline justify-between gap-3">
@@ -200,13 +177,17 @@ export function DeviceNames({
                         ) : null}
                       </span>
                       <span className="flex shrink-0 items-center gap-2">
-                        <span className="text-sm tabular-nums">
+                        <span className="text-sm text-text2 tabular-nums">
                           {plural(item.lookups, 'lookup')}
                           {item.blocked > 0 ? `, ${item.blocked} blocked` : ''}
                         </span>
-                        <BlockWebsitesDialog
-                          names={item.includes.length > 0 ? item.includes : [item.name]}
-                          device={{ id: deviceId, name }}
+                        <RuleButton
+                          preset={{
+                            kind: 'websites',
+                            names: item.includes.length > 0 ? item.includes : [item.name],
+                            deviceId,
+                          }}
+                          label="Block…"
                           ariaLabel={`Block ${item.name} for ${name}`}
                         />
                       </span>
