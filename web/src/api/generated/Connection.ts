@@ -36,4 +36,9 @@ remoteKind: RemoteKind,
 /**
  * Name to show for the other side: a device name, "This PC", or "Internet".
  */
-remoteName: string, };
+remoteName: string, 
+/**
+ * What the other side's port is for, in words that finish "for …", for example
+ * "secure web pages". `None` for a port that is not well known.
+ */
+service: string | null, };

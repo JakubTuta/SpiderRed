@@ -143,6 +143,7 @@ export const sampleConnections: Connection[] = [
     remotePort: 443,
     remoteKind: 'internet',
     remoteName: 'Internet',
+    service: 'secure web pages',
   },
   {
     program: 'vivaldi',
@@ -153,6 +154,7 @@ export const sampleConnections: Connection[] = [
     remotePort: 443,
     remoteKind: 'internet',
     remoteName: 'Internet',
+    service: 'secure web pages',
   },
   {
     program: 'vivaldi',
@@ -163,6 +165,7 @@ export const sampleConnections: Connection[] = [
     remotePort: 80,
     remoteKind: 'device',
     remoteName: 'Your router',
+    service: 'web pages',
   },
 ]
 
@@ -412,7 +415,7 @@ function noQualityHistory(): QualityHistory {
 }
 
 function noBlockedStats(): Omit<BlockedStats, 'range'> {
-  return { blockedLookups: 0, totalLookups: 0, measuredSeconds: 0, items: [] }
+  return { blockedLookups: 0, totalLookups: 0, measuredSeconds: 0, items: [], buckets: [] }
 }
 
 function noSpeedTests(): SpeedTestList {

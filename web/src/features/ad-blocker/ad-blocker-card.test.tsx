@@ -126,6 +126,7 @@ describe('AdBlockerCard', () => {
       blockedLookups: 1204,
       totalLookups: 15_050,
       measuredSeconds: 86_400,
+      buckets: [],
       items: [
         { name: 'ads.example.com', lookups: 700, blocked: 690, about: null, includes: [] },
         { name: 'track.example.net', lookups: 520, blocked: 514, about: null, includes: [] },
@@ -151,6 +152,7 @@ describe('AdBlockerCard', () => {
       blockedLookups: 30,
       totalLookups: 100,
       measuredSeconds: 86_400,
+      buckets: [],
       items: [
         {
           name: 'tracker.test',

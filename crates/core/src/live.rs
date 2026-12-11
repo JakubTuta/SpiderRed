@@ -104,6 +104,7 @@ mod tests {
             remote_port: 443,
             remote_kind: RemoteKind::Internet,
             remote_name: "Internet".into(),
+            service: None,
         }
     }
 

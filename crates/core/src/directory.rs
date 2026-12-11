@@ -710,6 +710,7 @@ mod tests {
             remote_port: 443,
             remote_kind: kind,
             remote_name: remote.to_owned(),
+            service: None,
         }
     }
 

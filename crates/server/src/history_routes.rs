@@ -506,6 +506,7 @@ async fn blocked(
         total_lookups: sum(|row| row.lookups),
         measured_seconds: measured_seconds(&sensor),
         items,
+        buckets: history::blocked_buckets(&window.starts, &sensor),
     }))
 }
 

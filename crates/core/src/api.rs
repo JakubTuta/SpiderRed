@@ -797,6 +797,9 @@ pub struct Connection {
     pub remote_kind: RemoteKind,
     /// Name to show for the other side: a device name, "This PC", or "Internet".
     pub remote_name: String,
+    /// What the other side's port is for, in words that finish "for …", for example
+    /// "secure web pages". `None` for a port that is not well known.
+    pub service: Option<String>,
 }
 
 /// Answer of `GET /api/v1/connections`.
@@ -1151,6 +1154,24 @@ pub struct BlockedStats {
     /// The names that were blocked most, most first. `lookups` is how often the name was asked
     /// for and `blocked` how often of that it was blocked.
     pub items: Vec<NamedLookup>,
+    /// One entry for each bucket of the range, oldest first, like [`UsageHistory::items`]. A
+    /// bucket the name server did not listen in has zeros.
+    pub buckets: Vec<BlockedBucket>,
+}
+
+/// How many lookups the name server saw and blocked in one bucket of time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BlockedBucket {
+    /// When the bucket starts.
+    pub start: Timestamp,
+    /// How many lookups a rule or a block list answered with "no".
+    pub blocked: u64,
+    /// How many lookups the name server saw, all together.
+    pub lookups: u64,
+    /// How many seconds of the bucket the name server was on. Zero means it was not measured.
+    pub measured_seconds: u32,
 }
 
 /// What kind of program or website something is. A guess from the directory, see

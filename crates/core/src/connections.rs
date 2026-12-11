@@ -8,6 +8,7 @@ use jiff::Timestamp;
 use crate::api::{Connection, Device, RemoteKind};
 use crate::devices::clients_by_address;
 use crate::dns_cache::DnsCache;
+use crate::feed::port_words;
 use crate::model::{DeviceId, IpScope, ip_scope};
 use crate::net_source::{RawConnection, RawNetwork, TcpState};
 
@@ -45,6 +46,7 @@ pub fn build_connections(
                 remote_port: c.remote_port,
                 remote_kind,
                 remote_name,
+                service: port_words(c.remote_port).map(str::to_owned),
             }
         })
         .collect();
@@ -188,6 +190,25 @@ mod tests {
             dns_servers: vec![],
             ipv6_prefixes: Vec::new(),
         }
+    }
+
+    #[test]
+    fn says_what_a_well_known_port_is_for_and_nothing_for_another() {
+        let mut known = raw("a", "8.8.8.8", TcpState::Established);
+        known.remote_port = 443;
+        let mut unknown = raw("b", "8.8.8.8", TcpState::Established);
+        unknown.remote_port = 49_999;
+
+        let result = build_connections(
+            &[known, unknown],
+            &[],
+            None,
+            &DnsCache::new(),
+            Timestamp::MIN,
+        );
+
+        assert_eq!(result[0].service.as_deref(), Some("secure web pages"));
+        assert_eq!(result[1].service, None);
     }
 
     #[test]

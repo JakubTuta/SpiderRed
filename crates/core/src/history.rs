@@ -12,7 +12,7 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use jiff::{RoundMode, Span, Timestamp, Unit, ZonedRound};
 
-use crate::api::{HistoryRange, HistoryResolution, UsageBucket};
+use crate::api::{BlockedBucket, HistoryRange, HistoryResolution, UsageBucket};
 use crate::model::DeviceId;
 use crate::program_files::ProgramFileRow;
 
@@ -717,6 +717,24 @@ pub fn week_start(at: Timestamp, zone: &TimeZone) -> Timestamp {
     )
 }
 
+/// One [`BlockedBucket`] for each start in `starts`, filled from the rows of the name server
+/// sensor. A start with no row has zeros everywhere, including the measuring time.
+pub fn blocked_buckets(starts: &[Timestamp], rows: &[SensorRow]) -> Vec<BlockedBucket> {
+    let by_start: HashMap<i64, &SensorRow> = rows.iter().map(|row| (row.bucket_ms, row)).collect();
+    starts
+        .iter()
+        .map(|start| {
+            let row = by_start.get(&start.as_millisecond());
+            BlockedBucket {
+                start: *start,
+                blocked: row.map_or(0, |row| row.blocked),
+                lookups: row.map_or(0, |row| row.lookups),
+                measured_seconds: row.map_or(0, |row| seconds(row.measured_ms)),
+            }
+        })
+        .collect()
+}
+
 /// One [`UsageBucket`] for each start in `starts`, filled from `rows`. A start with no row has
 /// zeros everywhere, including the measuring time.
 pub fn usage_buckets(starts: &[Timestamp], rows: &[UsageRow]) -> Vec<UsageBucket> {
@@ -1392,6 +1410,39 @@ mod tests {
         assert_eq!(
             week_start(at("2026-10-25T11:00:00Z"), &berlin()),
             at("2026-10-18T22:00:00Z")
+        );
+    }
+
+    #[test]
+    fn blocked_buckets_fill_gaps_with_zeros_and_keep_what_the_name_server_counted() {
+        let starts = window(HistoryRange::Day, at("2026-12-02T10:30:00Z"), &utc());
+        let row = |bucket: &str, lookups, blocked, measured_ms| SensorRow {
+            resolution: HistoryResolution::Hour,
+            bucket_ms: at(bucket).as_millisecond(),
+            measured_ms,
+            lookups,
+            blocked,
+        };
+        let buckets = blocked_buckets(
+            &starts,
+            &[
+                row("2026-12-02T10:00:00Z", 40, 7, 3_600_000),
+                row("2020-01-01T00:00:00Z", 5, 5, 5),
+            ],
+        );
+        assert_eq!(buckets.len(), 24);
+        let last = &buckets[23];
+        assert_eq!(last.start, at("2026-12-02T10:00:00Z"));
+        assert_eq!((last.lookups, last.blocked), (40, 7));
+        assert_eq!(last.measured_seconds, 3_600);
+        assert_eq!(
+            (
+                buckets[0].lookups,
+                buckets[0].blocked,
+                buckets[0].measured_seconds
+            ),
+            (0, 0, 0),
+            "a bucket nothing listened in is zeros, so it can be drawn as not measured"
         );
     }
 

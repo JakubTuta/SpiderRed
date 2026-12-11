@@ -256,6 +256,17 @@ async fn counts_blocked_lookups_in_the_history_and_names_the_ones_blocked_most()
     assert_eq!(totals["range"], "day");
     assert_eq!(totals["blockedLookups"], 4);
     assert_eq!(totals["totalLookups"], 7);
+    // One bucket per hour of the day, oldest first. What was counted is in the newest ones.
+    let buckets = totals["buckets"].as_array().unwrap();
+    assert_eq!(buckets.len(), 24);
+    let sum = |field: &str| {
+        buckets
+            .iter()
+            .map(|b| b[field].as_u64().unwrap())
+            .sum::<u64>()
+    };
+    assert_eq!(sum("blocked"), 4);
+    assert_eq!(sum("lookups"), 7);
     let items = totals["items"].as_array().unwrap();
     assert_eq!(
         items.len(),

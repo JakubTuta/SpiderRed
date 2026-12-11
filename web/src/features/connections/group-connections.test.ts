@@ -26,6 +26,7 @@ function connection(
     remotePort: 443,
     remoteKind,
     remoteName,
+    service: null,
   }
 }
 
