@@ -99,13 +99,35 @@ function needsVcRuntime(path: string): boolean {
   return /VCRUNTIME140/i.test(readFileSync(path).toString('latin1'))
 }
 
-/** The owner and permissions of `path` as SDDL text, which does not depend on the Windows language. */
+/**
+ * The environment without `PSModulePath`. Windows PowerShell started from PowerShell 7 (the shell of
+ * the CI steps) inherits the module path of PowerShell 7, finds its copy of
+ * `Microsoft.PowerShell.Security` first and cannot load it, so `Get-Acl` fails. Without the
+ * variable it uses its own.
+ */
+function environmentForWindowsPowerShell(): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [name, value] of Object.entries(process.env)) {
+    if (value !== undefined && name.toUpperCase() !== 'PSMODULEPATH') env[name] = value
+  }
+  return env
+}
+
+/**
+ * The owner and permissions of `path` as SDDL text, which does not depend on the Windows language.
+ * Records a failure when PowerShell gives nothing: an empty text would let every "is not open to"
+ * check pass. It does not throw, so the run still reaches the uninstall.
+ */
 function sddl(path: string): string {
   const result = Bun.spawnSync(
     ['powershell', '-NoProfile', '-Command', `(Get-Acl -LiteralPath '${path}').Sddl`],
-    { stdout: 'pipe', stderr: 'pipe' },
+    { stdout: 'pipe', stderr: 'pipe', env: environmentForWindowsPowerShell() },
   )
-  return result.stdout.toString().trim()
+  const text = result.stdout.toString().trim()
+  if (text === '') {
+    check(false, '', `could not read the permissions of ${path}: ${result.stderr.toString().trim()}`)
+  }
+  return text
 }
 
 /** The permission list part of `sddl`, from `D:` on. */
