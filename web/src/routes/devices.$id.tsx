@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 
-import { DeviceDetailPage } from '@/features/devices/device-detail-page'
+import { DevicePage } from '@/features/devices/device-page'
 import { parseDeviceSearch } from '@/features/devices/search-params'
 
 export const Route = createFileRoute('/devices/$id')({
@@ -10,5 +10,5 @@ export const Route = createFileRoute('/devices/$id')({
 
 function DeviceRoute() {
   const { id } = Route.useParams()
-  return <DeviceDetailPage id={id} />
+  return <DevicePage id={id} />
 }

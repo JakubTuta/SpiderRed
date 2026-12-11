@@ -1,3 +1,8 @@
+import type { Device } from '@/api/generated/Device'
+import { timeAgo } from '@/lib/format'
+
+import { kindLabels } from './device-kind'
+import { linkSentence } from './link-text'
 import type { NameSource } from '@/api/generated/NameSource'
 
 /** Who said it, in plain words, and how that source finds out. */
@@ -70,4 +75,51 @@ export function saidText(said: { name: string | null; model: string | null }): s
 /** Reads a device id from the address. Anything that is not a whole number is no device. */
 export function parseDeviceId(text: string): number | null {
   return /^\d{1,15}$/.test(text) ? Number(text) : null
+}
+
+/** "Online · seen just now" or "Away · seen 3 hours ago". */
+export function statusText(device: Device, now: Date = new Date()): string {
+  return `${device.online ? 'Online' : 'Away'} · seen ${timeAgo(device.lastSeen, now)}`
+}
+
+/** What the device probably is: "Your router", "Probably a phone" or "We can't tell yet". */
+export function kindText(device: Device): string {
+  if (device.isRouter) return 'Your router'
+  if (device.isThisPc) return 'This PC'
+  if (device.kind === 'unknown') return "We can't tell yet"
+  return `Probably a ${kindLabels[device.kind]}`
+}
+
+/** Who made it, and when we do not know, why not. */
+export function makerText(device: Device): string {
+  if (device.vendor !== null) return device.vendor
+  return device.usesPrivateAddress
+    ? 'Unknown: it uses a private address'
+    : "Unknown: we don't know this maker"
+}
+
+/** How it is connected, or "We can't tell" when the router does not say. */
+export function connectionText(device: Device): string {
+  return device.link === null ? "We can't tell" : linkSentence(device.link)
+}
+
+/** A short line under a name in a list: "Phone · Apple". */
+export function kindAndMaker(device: Device): string {
+  if (device.isRouter) return device.vendor === null ? 'Router' : `Router · ${device.vendor}`
+  const kind = device.kind === 'unknown' ? 'Unknown kind' : capital(kindLabels[device.kind])
+  return `${kind} · ${device.vendor ?? 'maker unknown'}`
+}
+
+function capital(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/** When SpiderRed first saw a device: "Today, 12:58" for a new one, else "2 March 2026". */
+export function firstSeenText(isoTime: string, now: Date = new Date()): string {
+  const at = new Date(isoTime)
+  if (Number.isNaN(at.getTime())) return 'at an unknown time'
+  if (now.getTime() - at.getTime() < 24 * 60 * 60 * 1000 && at.getDate() === now.getDate()) {
+    return `Today, ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
+  }
+  return at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 }

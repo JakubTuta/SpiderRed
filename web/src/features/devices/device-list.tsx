@@ -1,202 +1,143 @@
-import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
-
 import type { Device } from '@/api/generated/Device'
-import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { Rule } from '@/api/generated/Rule'
-import { GlossaryTip } from '@/components/kit/help-tip'
-import { HelpTip } from '@/components/kit/help-tip'
-import { EmptyState, ErrorState, LoadingRows } from '@/components/kit/states'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Chip, Tile } from '@/components/kit/labels'
+import { SearchField, Segmented } from '@/components/kit/controls'
+import { EmptyState } from '@/components/kit/states'
 import { deviceRuleBadge } from '@/features/blocking/rule-text'
 import { useBlocking, useRules } from '@/features/blocking/use-blocking'
 import { timeAgo } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
-import { DeviceActions, deviceRuleOf, DeviceIcon, KindLine } from './device-parts'
-import { type DeviceFilter, type DeviceSort, filterDevices } from './filter-devices'
-import { linkSentence } from './link-text'
-import { SearchCard } from './search-card'
-import { useDevices } from './use-devices'
+import { kindIconNames } from './device-kind'
+import { connectionText, kindAndMaker } from './device-text'
+import { deviceRuleOf } from './device-rule'
+import { filterDevices } from './filter-devices'
+import { isNewDevice } from './new-devices'
+import type { DevicesFilter } from './search-params'
 
-/** Everything SpiderRed has seen on the network. */
-export function DeviceList() {
-  const devices = useDevices()
+const FILTER_OPTIONS = [
+  { value: 'all', label: 'All' },
+  { value: 'online', label: 'Online' },
+  { value: 'away', label: 'Away' },
+  { value: 'new', label: 'New' },
+] as const satisfies readonly { value: DevicesFilter; label: string }[]
+
+/** Search, the four choices (All, Online, Away, New) and one row for every device that fits. */
+export function DeviceRows({
+  devices,
+  filter,
+  onFilter,
+  search,
+  onSearch,
+  selectedId,
+  now,
+  onSelect,
+}: {
+  devices: readonly Device[]
+  filter: DevicesFilter
+  onFilter: (filter: DevicesFilter) => void
+  search: string
+  onSearch: (search: string) => void
+  selectedId: number | null
+  now: Date
+  onSelect: (device: Device) => void
+}) {
   const rules = useRules()
   const blocking = useBlocking()
-  const [search, setSearch] = useState('')
-  const [show, setShow] = useState<DeviceFilter>('all')
-  const [sort, setSort] = useState<DeviceSort>('online')
-  const shown = filterDevices(devices.data ?? [], { search, show, sort })
+  const shown = filterDevices(devices, { search, show: filter, now })
 
   return (
-    <section aria-labelledby="devices-heading" className="space-y-4">
-      <div>
-        <h2 id="devices-heading" className="text-2xl font-semibold tracking-tight">
-          Devices
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Phones, TVs, computers and other things connected to your network.
-        </p>
+    <div className="flex flex-col gap-3.5">
+      <div className="flex flex-wrap items-center gap-3">
+        <SearchField
+          label="Search devices"
+          placeholder="Find by name, maker or kind"
+          className="min-w-[220px] flex-1"
+          value={search}
+          onChange={(event) => {
+            onSearch(event.target.value)
+          }}
+        />
+        <Segmented label="Show" value={filter} onChange={onFilter} options={FILTER_OPTIONS} />
       </div>
-
-      <SearchCard />
-
-      {devices.isPending ? <LoadingRows /> : null}
-      {devices.isError ? (
-        <ErrorState message={devices.error.message} onRetry={() => void devices.refetch()} />
-      ) : null}
-      {devices.isSuccess && devices.data.length === 0 ? (
-        <EmptyState title="No devices yet">
-          Devices appear here as soon as this PC connects to your network.
+      {shown.length === 0 ? (
+        <EmptyState title="No device matches">
+          Try a shorter word, or choose All to see everything.
         </EmptyState>
-      ) : null}
-      {devices.isSuccess && devices.data.length > 0 ? (
-        <>
-          <div className="flex flex-wrap items-center gap-3">
-            <Input
-              type="search"
-              aria-label="Search devices"
-              placeholder="Search by name, maker or address"
-              className="max-w-xs"
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value)
-              }}
-            />
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              size="sm"
-              value={show}
-              aria-label="Show"
-              onValueChange={(value) => {
-                // Clicking the choice that is already picked sends an empty value. Keep the choice.
-                if (value === 'all' || value === 'online' || value === 'offline') setShow(value)
-              }}
-            >
-              <ToggleGroupItem value="all">All</ToggleGroupItem>
-              <ToggleGroupItem value="online">Online</ToggleGroupItem>
-              <ToggleGroupItem value="offline">Not online</ToggleGroupItem>
-            </ToggleGroup>
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              size="sm"
-              value={sort}
-              aria-label="Sort by"
-              onValueChange={(value) => {
-                if (value === 'online' || value === 'name') setSort(value)
-              }}
-            >
-              <ToggleGroupItem value="online">Online first</ToggleGroupItem>
-              <ToggleGroupItem value="name">Name</ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-          {shown.length === 0 ? (
-            <EmptyState title="No device matches">
-              Try a shorter word, or choose All to see everything.
-            </EmptyState>
-          ) : (
-            <ul className="space-y-3">
-              {shown.map((device) => (
-                <li key={device.id}>
-                  <DeviceCard
-                    device={device}
-                    rule={deviceRuleOf(rules.data, device.id)}
-                    blocking={blocking.data}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      ) : null}
-    </section>
+      ) : (
+        <ul className="flex flex-col">
+          {shown.map((device) => (
+            <li key={device.id}>
+              <DeviceRow
+                device={device}
+                rule={deviceRuleOf(rules.data, device.id)}
+                blockingState={blocking.data}
+                selected={device.id === selectedId}
+                now={now}
+                onSelect={() => {
+                  onSelect(device)
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
-function DeviceCard({
+function DeviceRow({
   device,
   rule,
-  blocking,
+  blockingState,
+  selected,
+  now,
+  onSelect,
 }: {
   device: Device
   rule: Rule | null
-  blocking: BlockingStatus | undefined
+  blockingState: Parameters<typeof deviceRuleBadge>[1]
+  selected: boolean
+  now: Date
+  onSelect: () => void
 }) {
-  const badge = rule === null ? null : deviceRuleBadge(rule, blocking)
+  const badge = rule === null ? null : deviceRuleBadge(rule, blockingState)
   return (
-    <Card>
-      <CardContent className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <DeviceIcon device={device} />
-            <h3 className="font-medium">{device.name}</h3>
-            {device.userName === null &&
-            !device.isRouter &&
-            !device.isThisPc &&
-            device.discoveredName !== null ? (
-              <HelpTip label="Where does this name come from?">
-                The device told SpiderRed its own name. You can rename it any time.
-              </HelpTip>
-            ) : null}
-            {device.isRouter ? <Badge variant="secondary">Router</Badge> : null}
-            {device.isThisPc ? <Badge variant="secondary">This PC</Badge> : null}
-            {badge === null ? null : (
-              <Badge variant={badge.solid ? 'default' : 'secondary'}>{badge.text}</Badge>
-            )}
-            {device.usesPrivateAddress ? (
-              <Badge variant="outline">
-                Private address
-                <GlossaryTip term="private-address" />
-              </Badge>
-            ) : null}
-          </div>
-          <p className="text-sm">
-            <span className="font-medium">{device.online ? 'Online' : 'Not seen right now'}</span>
-            <span className="text-muted-foreground">
-              {device.online ? '' : `, last seen ${timeAgo(device.lastSeen)}`}
-            </span>{' '}
-            <GlossaryTip term="online" />
-          </p>
-          <KindLine device={device} />
-          {device.link === null ? null : (
-            <p className="text-sm">
-              {linkSentence(device.link)} <GlossaryTip term="wifi-band" />
-            </p>
+    <button
+      type="button"
+      aria-pressed={selected}
+      aria-label={`${device.name}, ${device.online ? 'online' : 'away'}`}
+      onClick={onSelect}
+      className={cn(
+        'grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-2xl px-3 py-3 text-left hover:bg-hover sm:grid-cols-[auto_minmax(0,1.2fr)_minmax(0,1fr)_auto]',
+        selected && 'bg-brand-tint',
+      )}
+    >
+      <Tile icon={kindIconNames[device.kind]} size={44} />
+      <span className="min-w-0">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold break-words">{device.name}</span>
+          {isNewDevice(device, now) ? <Chip tone="new">New</Chip> : null}
+          {badge === null ? null : (
+            <Chip tone={badge.solid ? 'warn' : 'neutral'} icon={badge.solid ? 'ban' : undefined}>
+              {badge.text}
+            </Chip>
           )}
-          {device.model !== null ? (
-            <p className="text-sm text-muted-foreground">Model: {device.model}</p>
-          ) : null}
-          <p className="text-sm break-all text-muted-foreground">
-            {device.ips.length > 0 ? device.ips.join(', ') : 'No address known'}
-          </p>
-          <p className="text-xs break-all text-muted-foreground">
-            Hardware address: {device.mac} <GlossaryTip term="hardware-address" />
-          </p>
-          {device.otherMacs.length > 0 ? (
-            <p className="text-xs break-all text-muted-foreground">
-              Also seen as: {device.otherMacs.join(', ')}
-            </p>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" asChild>
-            <Link
-              to="/devices/$id"
-              params={{ id: String(device.id) }}
-              aria-label={`Details of ${device.name}`}
-            >
-              Details
-            </Link>
-          </Button>
-          <DeviceActions device={device} rule={rule} />
-        </div>
-      </CardContent>
-    </Card>
+        </span>
+        <span className="block text-[13px] text-muted-foreground">{kindAndMaker(device)}</span>
+      </span>
+      <span className="hidden text-sm text-text2 sm:block">
+        {device.isRouter ? 'The middle of your network' : connectionText(device)}
+      </span>
+      <span>
+        {device.online ? (
+          <Chip tone="good" icon="check">
+            Online
+          </Chip>
+        ) : (
+          <Chip>Away, {timeAgo(device.lastSeen, now)}</Chip>
+        )}
+      </span>
+    </button>
   )
 }

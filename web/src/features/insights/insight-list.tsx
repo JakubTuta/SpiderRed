@@ -17,7 +17,7 @@ const PAGE_PATHS = {
 /** What the label says, so the tone is never only a colour. */
 const TONES = {
   news: { label: 'News', tone: 'news' },
-  tip: { label: 'Tip', tone: 'brand' },
+  tip: { label: 'Tip', tone: 'good' },
 } as const satisfies Record<InsightTone, { label: string; tone: ChipTone }>
 
 /** The things on the network that are worth a look this week. */

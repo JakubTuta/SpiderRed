@@ -8,23 +8,23 @@ import { api, connectedNetwork, fake, problem } from '@/test/handlers'
 import { renderWithProviders } from '@/test/render'
 import { server } from '@/test/server'
 
-import { SearchCard } from './search-card'
+import { NetworkSearch } from './network-search'
 
 /** A new install searches the network. These tests start from a person who turned it off. */
 function searchOff(): void {
   fake.settings = { ...fake.settings, discoveryEnabled: false }
 }
 
-describe('SearchCard', () => {
+describe('NetworkSearch', () => {
   it('searches the network on a new install', async () => {
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     expect(await screen.findByRole('switch', { name: 'Search my network' })).toBeChecked()
   })
 
   it('shows that searching is off until the person turns it on', async () => {
     searchOff()
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     expect(await screen.findByRole('switch', { name: 'Search my network' })).not.toBeChecked()
     expect(
@@ -35,7 +35,7 @@ describe('SearchCard', () => {
   it('saves the choice when the switch is turned on', async () => {
     searchOff()
     const user = userEvent.setup()
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     await user.click(await screen.findByRole('switch', { name: 'Search my network' }))
 
@@ -48,7 +48,7 @@ describe('SearchCard', () => {
 
   it('turns searching off again and leaves the other choices alone', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     await user.click(await screen.findByRole('switch', { name: 'Search my network' }))
 
@@ -63,7 +63,7 @@ describe('SearchCard', () => {
     searchOff()
     server.use(http.patch(api('/api/v1/settings'), () => problem(500, 'The database is busy.')))
     const user = userEvent.setup()
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     await user.click(await screen.findByRole('switch', { name: 'Search my network' }))
 
@@ -73,7 +73,7 @@ describe('SearchCard', () => {
 
   it('says when a search is running', async () => {
     fake.network = { ...connectedNetwork, searching: true }
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     expect(await screen.findByText('Searching your network now…')).toBeInTheDocument()
   })
@@ -83,14 +83,14 @@ describe('SearchCard', () => {
       ...connectedNetwork,
       lastSearchAt: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
     }
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     expect(await screen.findByText('Last search finished 2 minutes ago.')).toBeInTheDocument()
   })
 
   it('says when the network is bigger than a search covers', async () => {
     fake.network = { ...connectedNetwork, subnet: '10.20.0.0/16', searchLimited: true }
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     expect(
       await screen.findByText(/Your network is very big\. A search asks only the 254 addresses/),
@@ -98,7 +98,7 @@ describe('SearchCard', () => {
   })
 
   it('says nothing about the size of the network when a search covers it all', async () => {
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     await screen.findByText('On. The first search starts in a moment.')
     expect(screen.queryByText(/Your network is very big/)).not.toBeInTheDocument()
@@ -106,7 +106,7 @@ describe('SearchCard', () => {
 
   it('says the search is paused on a network that is not the home network', async () => {
     fake.network = { ...connectedNetwork, otherNetwork: true }
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     expect(await screen.findByText('Paused. This is not your home network.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'This is my network' })).toBeInTheDocument()
@@ -114,7 +114,7 @@ describe('SearchCard', () => {
 
   it('starts a search at once when the person asks for one', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     await user.click(await screen.findByRole('button', { name: 'Search now' }))
 
@@ -126,7 +126,7 @@ describe('SearchCard', () => {
 
   it('shows the search that follows when the network says it is running', async () => {
     const user = userEvent.setup()
-    const { client } = renderWithProviders(<SearchCard />)
+    const { client } = renderWithProviders(<NetworkSearch />)
     await user.click(await screen.findByRole('button', { name: 'Search now' }))
     await waitFor(() => {
       expect(fake.searchesStarted).toBe(1)
@@ -137,20 +137,20 @@ describe('SearchCard', () => {
     await act(() => client.invalidateQueries({ queryKey: queryKeys.network }))
 
     expect(await screen.findByText('Searching your network now…')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Search now' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Searching…' })).toBeDisabled()
   })
 
   it('does not offer a search while a search is running', async () => {
     fake.network = { ...connectedNetwork, searching: true }
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     await screen.findByText('Searching your network now…')
-    expect(screen.getByRole('button', { name: 'Search now' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Searching…' })).toBeDisabled()
   })
 
   it('does not offer a search while searching is off or on another network', async () => {
     searchOff()
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     await screen.findByText('Off. Only devices this PC has talked to are listed.')
     expect(screen.queryByRole('button', { name: 'Search now' })).not.toBeInTheDocument()
@@ -158,7 +158,7 @@ describe('SearchCard', () => {
 
   it('does not offer a search on a network that is not the home network', async () => {
     fake.network = { ...connectedNetwork, otherNetwork: true }
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     await screen.findByText('Paused. This is not your home network.')
     expect(screen.queryByRole('button', { name: 'Search now' })).not.toBeInTheDocument()
@@ -175,7 +175,7 @@ describe('SearchCard', () => {
       ),
     )
     const user = userEvent.setup()
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     await user.click(await screen.findByRole('button', { name: 'Search now' }))
 
@@ -185,7 +185,7 @@ describe('SearchCard', () => {
   })
 
   it('explains what searching sends', async () => {
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     const help = await screen.findByRole('button', { name: 'What does searching send?' })
     // Keyboard focus opens the tip without a delay.
@@ -198,7 +198,7 @@ describe('SearchCard', () => {
 
   it('shows an error when the settings cannot be loaded', async () => {
     server.use(http.get(api('/api/v1/settings'), () => problem(500, 'SpiderRed hit a problem.')))
-    renderWithProviders(<SearchCard />)
+    renderWithProviders(<NetworkSearch />)
 
     expect(await screen.findByText('SpiderRed hit a problem.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()

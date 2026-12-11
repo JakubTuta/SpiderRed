@@ -163,7 +163,7 @@ describe('the app', () => {
 
   it('refetches the device list when the server announces a change', async () => {
     await renderApp('/devices')
-    await screen.findByRole('heading', { name: 'This PC' })
+    await screen.findByRole('button', { name: 'This PC, computer, online' })
     await waitFor(() => {
       expect(eventStream.controllers).toHaveLength(1)
     })
@@ -171,7 +171,9 @@ describe('the app', () => {
     fake.devices = fake.devices.map((d) => (d.id === 3 ? { ...d, name: 'Fresh name' } : d))
     emitEvent('devices.changed')
 
-    expect(await screen.findByRole('heading', { name: 'Fresh name' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: 'Fresh name, device, away' }),
+    ).toBeInTheDocument()
   })
 
   it('shows a friendly page for unknown addresses', async () => {

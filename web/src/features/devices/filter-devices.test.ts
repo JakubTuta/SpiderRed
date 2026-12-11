@@ -32,8 +32,8 @@ const devices = [
   device(2, { name: 'Living room TV', kind: 'tv', online: false, model: 'Bravia' }),
   device(3, { name: 'Anna laptop', kind: 'computer', otherMacs: ['11:22:33:44:55:66'] }),
 ]
-
-const all = { search: '', show: 'all', sort: 'online' } as const
+const now = new Date('2026-12-02T10:00:00Z')
+const all = { search: '', show: 'all', now } as const
 
 describe('filterDevices', () => {
   it('keeps every device in the order it was given when nothing is asked', () => {
@@ -56,14 +56,22 @@ describe('filterDevices', () => {
     expect(filterDevices(devices, { ...all, search: '  mia ' }).map((d) => d.id)).toEqual([1])
   })
 
-  it('shows only devices that are online, or only those that are not', () => {
+  it('shows only devices that are online, or only those that are away', () => {
     expect(filterDevices(devices, { ...all, show: 'online' }).map((d) => d.id)).toEqual([1, 3])
-    expect(filterDevices(devices, { ...all, show: 'offline' }).map((d) => d.id)).toEqual([2])
+    expect(filterDevices(devices, { ...all, show: 'away' }).map((d) => d.id)).toEqual([2])
   })
 
-  it('sorts by name without touching the list it was given', () => {
-    const sorted = filterDevices(devices, { ...all, sort: 'name' }).map((d) => d.name)
-    expect(sorted).toEqual(['Anna laptop', 'Living room TV', 'Mia phone'])
+  it('shows devices first seen this week and not named yet as new', () => {
+    const list = [
+      device(1, { firstSeen: '2026-12-01T10:00:00Z' }),
+      device(2, { firstSeen: '2026-12-01T10:00:00Z', userName: 'Kitchen radio' }),
+      device(3, { firstSeen: '2026-10-01T10:00:00Z' }),
+    ]
+    expect(filterDevices(list, { ...all, show: 'new' }).map((d) => d.id)).toEqual([1])
+  })
+
+  it('does not touch the list it was given', () => {
+    filterDevices(devices, { ...all, show: 'online' })
     expect(devices.map((d) => d.id)).toEqual([1, 2, 3])
   })
 })

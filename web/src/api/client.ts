@@ -65,6 +65,7 @@ export const PROBLEM = {
   routerRefused: 'urn:spiderred:problem:router-refused',
   routerUnreachable: 'urn:spiderred:problem:router-unreachable',
   cannotUndo: 'urn:spiderred:problem:cannot-undo',
+  tooSoon: 'urn:spiderred:problem:too-soon',
 } as const
 
 const UNREACHABLE = "SpiderRed's background service is not answering. Please try again in a moment."

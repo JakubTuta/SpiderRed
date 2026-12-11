@@ -1,12 +1,8 @@
 import type { Device } from '@/api/generated/Device'
 
 import { kindLabels } from './device-kind'
-
-/** Which devices to list. */
-export type DeviceFilter = 'all' | 'online' | 'offline'
-
-/** The order of the list: as the helper sends it (online first), or by name. */
-export type DeviceSort = 'online' | 'name'
+import { isNewDevice, NEW_THIS_WEEK_MS } from './new-devices'
+import type { DevicesFilter } from './search-params'
 
 /** Whether the typed words appear in anything the person can see about the device. */
 function matches(device: Device, search: string): boolean {
@@ -24,14 +20,18 @@ function matches(device: Device, search: string): boolean {
   return seen.some((text) => text?.toLowerCase().includes(words) === true)
 }
 
-/** The devices to show for what the person typed, picked and chose to sort by. */
+/** Whether a device belongs to one of the choices All, Online, Away and New. */
+export function inFilter(device: Device, show: DevicesFilter, now: Date): boolean {
+  if (show === 'all') return true
+  if (show === 'online') return device.online
+  if (show === 'away') return !device.online
+  return isNewDevice(device, now, NEW_THIS_WEEK_MS)
+}
+
+/** The devices to show for what the person typed and picked. The order stays as it was sent. */
 export function filterDevices(
-  devices: Device[],
-  { search, show, sort }: { search: string; show: DeviceFilter; sort: DeviceSort },
+  devices: readonly Device[],
+  { search, show, now }: { search: string; show: DevicesFilter; now: Date },
 ): Device[] {
-  const shown = devices.filter(
-    (device) =>
-      matches(device, search) && (show === 'all' || (show === 'online') === device.online),
-  )
-  return sort === 'name' ? shown.sort((a, b) => a.name.localeCompare(b.name)) : shown
+  return devices.filter((device) => matches(device, search) && inFilter(device, show, now))
 }

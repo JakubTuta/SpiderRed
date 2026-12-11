@@ -46,7 +46,9 @@ describe('OtherNetworkNotice', () => {
     fake.settings = { ...fake.settings, discoveryEnabled: true }
     await renderApp('/devices')
 
-    expect(await screen.findByRole('heading', { name: 'This PC' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: 'This PC, computer, online' }),
+    ).toBeInTheDocument()
     expect(screen.queryByText('This is not your home network')).not.toBeInTheDocument()
   })
 
@@ -55,7 +57,9 @@ describe('OtherNetworkNotice', () => {
     fake.network = { ...connectedNetwork, otherNetwork: true }
     await renderApp('/devices')
 
-    expect(await screen.findByRole('heading', { name: 'This PC' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: 'This PC, computer, online' }),
+    ).toBeInTheDocument()
     expect(screen.queryByText('This is not your home network')).not.toBeInTheDocument()
   })
 })

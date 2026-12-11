@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { renderApp } from '@/test/render'
 
-vi.mock('@/features/devices/device-list', () => ({
-  DeviceList: () => {
+vi.mock('@/features/devices/devices-page', () => ({
+  DevicesPage: () => {
     throw new Error('the page broke')
   },
 }))
