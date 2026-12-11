@@ -4,6 +4,8 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-11
+
 ### Added
 
 - **Settings › Speed**: show every speed in bytes (MB/s) or in bits (Mbit/s), and choose how often SpiderRed reads the speed of this PC (every 1, 2, 5 or 10 seconds). The speed chart still covers the last ten minutes.
@@ -15,6 +17,7 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 - The window opens at 1280 by 720, in the middle of the screen, and smaller only if the screen is.
 - **Collapse menu** is now at the top of the menu.
+- The list of device makers and the list of website endings were refreshed, so more devices and websites get the right name.
 
 ### Fixed
 
