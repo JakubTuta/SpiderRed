@@ -107,15 +107,15 @@ describe('QualityCard', () => {
       summary: 'The connection check is switched off.',
       everySeconds: 5,
     }
-    await renderApp('/')
+    await renderApp('/speed')
 
     expect(await screen.findByText(/The connection check is switched off/)).toBeInTheDocument()
     const card = within(screen.getByRole('region', { name: 'Connection quality' }))
     expect(card.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings')
   })
 
-  it('shows the card on Home', async () => {
-    await renderApp('/')
+  it('shows the card on the Speed and quality page', async () => {
+    await renderApp('/speed')
 
     expect(await screen.findByRole('region', { name: 'Connection quality' })).toBeInTheDocument()
   })

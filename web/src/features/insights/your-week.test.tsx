@@ -158,8 +158,8 @@ describe('YourWeek', () => {
     fake.insights.items = [newDevices, searchTip]
     await renderApp('/')
 
-    const list = await screen.findByRole('region', { name: 'Worth a look' })
-    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    const list = await screen.findByRole('region', { name: 'Worth a look this week' })
+    expect(await within(list).findAllByRole('listitem')).toHaveLength(2)
     expect(within(list).getByText('News')).toBeInTheDocument()
     expect(within(list).getByText('Tip')).toBeInTheDocument()
     expect(
@@ -186,13 +186,5 @@ describe('YourWeek', () => {
     expect(await screen.findByText('SpiderRed hit a problem.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(screen.queryByText('Your week fills in while SpiderRed runs.')).not.toBeInTheDocument()
-  })
-
-  it('comes after how the network is doing on Home', async () => {
-    await renderApp('/')
-
-    const week = await screen.findByRole('heading', { name: 'Your week' })
-    const network = await screen.findByRole('heading', { name: 'Your network' })
-    expect(network.compareDocumentPosition(week) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

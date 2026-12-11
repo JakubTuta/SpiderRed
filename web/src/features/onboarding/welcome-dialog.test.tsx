@@ -33,7 +33,9 @@ describe('the welcome', () => {
   it('stays out of the way for a person who has seen it', async () => {
     await renderApp('/')
 
-    expect(await screen.findByRole('heading', { name: 'Your week' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'All calm at home.' }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
@@ -177,7 +179,9 @@ describe('the welcome', () => {
 
     // The next time SpiderRed opens.
     await renderApp('/')
-    expect(await screen.findByRole('heading', { name: 'Your week' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'All calm at home.' }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 

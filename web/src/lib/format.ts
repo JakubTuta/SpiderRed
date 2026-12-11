@@ -135,3 +135,15 @@ export function formatChange(percent: number): string {
 export function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`
 }
+
+/** "Friday, 13:10": the day of the week and the time, for the line above a page title. */
+export function formatWeekdayTime(now: Date, timeZone?: string): string {
+  const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', timeZone }).format(now)
+  const time = new Intl.DateTimeFormat(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone,
+  }).format(now)
+  return `${day}, ${time}`
+}

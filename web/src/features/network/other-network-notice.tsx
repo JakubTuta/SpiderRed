@@ -1,7 +1,5 @@
-import { ShieldQuestionMark } from 'lucide-react'
-
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
+import { Button } from '@/components/kit/button'
+import { Notice } from '@/components/kit/messages'
 import { useSettings } from '@/features/settings/use-settings'
 
 import { useAcceptNetwork, useNetwork } from './use-network'
@@ -17,26 +15,22 @@ export function OtherNetworkNotice() {
   if (!settings.data?.discoveryEnabled || !network.data?.otherNetwork) return null
 
   return (
-    <Alert>
-      <ShieldQuestionMark />
-      <AlertTitle>This is not your home network</AlertTitle>
-      <AlertDescription>
-        <p>
-          SpiderRed does not search a network it does not know, in case it belongs to somebody else.
-          If this network is yours too, tell SpiderRed and it will search here as well.
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={accept.isPending}
-          onClick={() => {
-            accept.mutate()
-          }}
-        >
-          This is my network
-        </Button>
-        {accept.isError ? <p>{accept.error.message}</p> : null}
-      </AlertDescription>
-    </Alert>
+    <Notice tone="info" icon="info" title="This is not your home network">
+      <p>
+        SpiderRed does not search a network it does not know, in case it belongs to somebody else.
+        If this network is yours too, tell SpiderRed and it will search here as well.
+      </p>
+      <Button
+        size="sm"
+        className="mt-3"
+        disabled={accept.isPending}
+        onClick={() => {
+          accept.mutate()
+        }}
+      >
+        This is my network
+      </Button>
+      {accept.isError ? <p className="mt-2">{accept.error.message}</p> : null}
+    </Notice>
   )
 }

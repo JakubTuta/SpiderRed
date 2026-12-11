@@ -21,7 +21,9 @@ describe('the app', () => {
       const user = userEvent.setup()
       await renderApp('/')
 
-      expect(await screen.findByRole('heading', { name: 'Your network' })).toBeInTheDocument()
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'All calm at home.' }),
+      ).toBeInTheDocument()
       expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
 
       await user.click(screen.getByRole('link', { name: 'Devices' }))
@@ -57,7 +59,9 @@ describe('the app', () => {
     server.use(http.get(api('/api/v1/settings'), () => problem(500, 'Something went wrong.')))
     await renderApp('/')
 
-    expect(await screen.findByRole('heading', { name: 'Your network' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'All calm at home.' }),
+    ).toBeInTheDocument()
     for (const name of [
       'Home',
       'Devices',

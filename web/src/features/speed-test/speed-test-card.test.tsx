@@ -198,8 +198,8 @@ describe('SpeedTestCard in a browser', () => {
     })
   })
 
-  it('shows the card on Home', async () => {
-    await renderApp('/')
+  it('shows the card on the Speed and quality page', async () => {
+    await renderApp('/speed')
 
     expect(await screen.findByRole('region', { name: 'Internet speed' })).toBeInTheDocument()
   })
