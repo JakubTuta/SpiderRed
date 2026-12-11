@@ -159,6 +159,10 @@ With no setting, the installer is **unsigned** and SmartScreen warns. Two option
 
 The build writes what it adds to `tauri.conf.json` into `target/build-overlay.json`, so secrets never reach a commit.
 
+### Changing the app icon
+
+`apps/desktop/app-icon.png` (1024 px) is the one source. The sidebar logo (`web/src/assets/icon-rounded.png`, 128 px) and the web favicon use the same picture. To change it, replace the source, then run `bunx tauri icon apps/desktop/app-icon.png -o <empty folder>` and copy only `32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.icns`, `icon.ico` and `icon.png` into `apps/desktop/icons/` (the other files it writes are for Android, iOS and the Store, which SpiderRed does not ship). The window, the tray and the installer all read these files.
+
 ### Trying the installer
 
 ```powershell

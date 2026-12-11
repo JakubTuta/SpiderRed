@@ -20,7 +20,7 @@ use std::time::Duration;
 use backend::{Backend, HelperStopped};
 use speed_test::SpeedTests;
 use spiderred_core::api::{DesktopConnection, HelperStatus, SpeedTestStatus, UpdateStatus};
-use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Manager, PhysicalSize, RunEvent, WindowEvent};
 use tracing_subscriber::EnvFilter;
 use updates::Updates;
 
@@ -107,6 +107,30 @@ pub(crate) fn show_main_window(app: &AppHandle) {
     }
 }
 
+/// Keeps the window on the screen. It opens at 1280 by 720, which is more than the free part of
+/// a small or zoomed screen: then it takes what fits. It always opens in the middle.
+fn fit_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if let (Ok(Some(monitor)), Ok(outer), Ok(inner)) = (
+        window.current_monitor(),
+        window.outer_size(),
+        window.inner_size(),
+    ) {
+        let free = monitor.work_area().size;
+        let too_wide = outer.width.saturating_sub(free.width);
+        let too_tall = outer.height.saturating_sub(free.height);
+        if too_wide > 0 || too_tall > 0 {
+            let _ = window.set_size(PhysicalSize::new(
+                inner.width.saturating_sub(too_wide),
+                inner.height.saturating_sub(too_tall),
+            ));
+        }
+    }
+    let _ = window.center();
+}
+
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -141,6 +165,7 @@ fn main() -> anyhow::Result<()> {
             updates::watch(app.handle().clone(), backend.shutdown_token());
             app.manage(backend);
             tray::create(app.handle())?;
+            fit_main_window(app.handle());
             // Started by Windows at sign-in: stay in the tray instead of opening the window.
             if !std::env::args().any(|arg| arg == START_MINIMIZED_FLAG) {
                 show_main_window(app.handle());
