@@ -185,12 +185,18 @@ A release is a tag. The workflow (`.github/workflows/release.yml`) builds, tests
 2. Raise the version in `[workspace.package]` of `Cargo.toml` (the only place). Run `cargo check` so `Cargo.lock` follows.
 3. In `CHANGELOG.md`, turn the `Unreleased` lines into `## [x.y.z] - YYYY-MM-DD` and leave a new empty `Unreleased` above. The workflow refuses a tag with no such section and uses it as the release notes and as the text the app shows in Settings, so write it for users.
 4. `bun run check` must be green. Commit as `chore: release x.y.z` (or `chore: release vx.y.z`; the subject is the trigger, see step 6).
-5. **Dry run, before you push that commit:** GitHub, Actions, Release, **Run workflow** on `main`. It does everything except make a release. It builds `main` without the version bump, which is the only difference.
+5. **Dry run, before you push that commit:** GitHub, Actions, Release, **Run workflow** on `main`, or `gh workflow run release.yml --ref main` and `gh run watch <id> --exit-status` (about 25 minutes). It does everything except make a release. It builds `main` without the version bump, which is the only difference. It needs the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (see **The update key**); check with `gh secret list`.
 6. `git push origin main`. The workflow `.github/workflows/release-on-commit.yml` sees the subject `chore: release x.y.z`, runs the tag check of `release.yml` (version equals `Cargo.toml`, `CHANGELOG.md` has the section), tags the commit `vx.y.z` and starts `release.yml` on the tag. Any other subject does nothing. A wrong version or an existing tag fails that run with a message and leaves no tag. By hand it still works: `git tag vX.Y.Z` and `git push origin vX.Y.Z`. A tag with a dash (`v0.3.0-beta.1`) makes a pre-release that the app never offers.
    - If `release.yml` fails after the tag exists, fix the cause, then re-run its failed jobs. If the fix needs a new commit, delete the tag (`git push origin :refs/tags/vX.Y.Z`) and push the release commit again.
-7. Open the draft. It must hold the installer, its `.sig` and `latest.json`. Do the **antivirus submissions** with the installer.
-8. Press **Publish release**. `releases/latest/download/latest.json` then names this version and installed apps offer it within a day.
+7. Open the draft (`gh release view vX.Y.Z`). It must hold `SpiderRed_X.Y.Z_x64-setup.exe`, its `.sig` and `latest.json`. Read `latest.json`: `version` is X.Y.Z, the installer URL is `https://github.com/JakubTuta/SpiderRed/releases/download/vX.Y.Z/SpiderRed_X.Y.Z_x64-setup.exe` and `signature` is not empty (`gh release download vX.Y.Z -p latest.json -O -`). Do the **antivirus submissions** with the installer.
+8. Press **Publish release**, or `gh release edit vX.Y.Z --draft=false --latest` (leave out `--latest` for a pre-release). Then check that `https://github.com/JakubTuta/SpiderRed/releases/latest/download/latest.json` names this version and that the installer URL answers 200 (PowerShell `Invoke-RestMethod`, `Invoke-WebRequest -Method Head`). Installed apps offer it within a day. Publishing is public and cannot be fully undone, so it is a person's decision.
 9. The first time, and after any installer change: install the previous release, press **Check now** in Settings. It must offer the new version, install it and open again with the service running and **Start SpiderRed when I sign in** still set.
+
+Learned from the first release (1.0.0):
+
+- CI steps run in PowerShell 7. Windows PowerShell 5.1 started from there inherits its `PSModulePath` and cannot load `Microsoft.PowerShell.Security`, so `Get-Acl` fails and gives nothing. `scripts/smoke-install.ts` drops the variable for the child; do the same in any script that starts `powershell` in CI. A check that reads an empty text must fail, not pass.
+- A failed run shows only the step name. Read the cause with `gh run view <id> --log-failed`. To see a command's real error on a runner, push a temporary `workflow_dispatch` workflow, run it, delete it.
+- The tag of `release-on-commit.yml` is made with the workflow's token, so it cannot start other workflows. That is why it starts `release.yml` itself with `gh workflow run --ref <tag>`.
 
 ## Signing
 

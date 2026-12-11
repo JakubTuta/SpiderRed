@@ -11,7 +11,7 @@ SpiderRed is a Windows desktop app that shows ordinary people what happens on th
 | `README.md` | What the app is and does | Non-technical users |
 | `docs/ROADMAP.md` | Milestones and what is out of scope | Everyone |
 | `docs/DECISIONS.md` | Why things are the way they are (ADRs) | Developers |
-| `docs/DEVELOPMENT.md` | Setup, commands, troubleshooting | Developers |
+| `docs/DEVELOPMENT.md` | Setup, commands, troubleshooting, **how to release** | Developers |
 | `CHANGELOG.md` | What changed per release | Everyone |
 | `SECURITY.md` | How to report a problem, the security design and its limits | Everyone |
 | `CLAUDE.md` (this file) | Standards | Developers and AI |
@@ -156,6 +156,7 @@ The rules for user text:
 - User-visible change → add a line to `CHANGELOG.md` (Keep a Changelog format, under `Unreleased`).
 - Finishing a roadmap item → tick its checkbox in `docs/ROADMAP.md`.
 - Changing a decision → new ADR in `docs/DECISIONS.md`. Do not rewrite an accepted ADR except to mark it superseded or to add a short amendment under it. Keep each ADR short: what is decided and why, in technical terms (ADR-036).
+- **Releasing:** follow `docs/DEVELOPMENT.md`, section **Releasing**. A commit on `main` whose subject starts with `chore: release` plus a space tags that commit and starts the release build (`.github/workflows/release-on-commit.yml`), so never use that subject for anything else. The build makes a **draft**; publishing it is public. Do not push a release commit, push a tag or publish a release unless the user asked for that release.
 - **Definition of done:** code, tests, `bun run check` green, docs/CHANGELOG updated, no `TODO` without a roadmap link, copy follows section 9.
 
 ## 11. Instructions for Claude
