@@ -3,55 +3,124 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Design tokens (ADR-047). Light is the default, `.dark` swaps the values.
+ * Use these through the Tailwind names below, never as raw colours.
+ */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.505 0.213 27.5);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.45 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.505 0.213 27.5);
-  /* Downloaded and uploaded in charts. Both are at least 3:1 against the card. */
-  --chart-1: oklch(0.52 0.17 255);
-  --chart-2: oklch(0.62 0.16 55);
+  --bg: #fbf7f6;
+  --surface: #ffffff;
+  --surface2: #f6efee;
+  --border: #efe4e3;
+  --border2: #e6d8d6;
+  --line: #f3eae9;
+  --text: #2a1e20;
+  --text2: #4a3b3e;
+  --muted: #6b5b5e;
+  --brand: #f78b8b;
+  --brand-hover: #f47c7c;
+  --on-brand: #3a1020;
+  --brand-tint: #fde7e5;
+  --brand-text: #b4373f;
+  --brand-ring: rgba(247, 139, 139, 0.32);
+  --hover: #f4eae9;
+  --good: #1e6b5a;
+  --good-bg: #e6f4ef;
+  --warn: #8a5a00;
+  --warn-bg: #fff1d6;
+  --new: #f2c94c;
+  --on-new: #3a1020;
+  --news: #7e2d49;
+  --news-bg: #f6e4ec;
+  --chart: #d9545a;
+  --chart-fill: #fde7e5;
+  --chart2: #8e3451;
+  --track: #f3eae9;
+  --hatch: #a68b90;
+  --overlay: rgba(42, 30, 32, 0.38);
+  --shadow: 0 16px 48px rgba(58, 16, 32, 0.18);
+  --bar: #ffffff;
+  --sw-on: #b4373f;
+  --sw-knob: #ffffff;
+  --toast: #2a1e20;
+  --on-toast: #fbf7f6;
+  /* Kinds of data, for the share bar. Each has an icon-free label next to it, so colour is never alone. */
+  --kind-1: #d9545a;
+  --kind-2: #8e3451;
+  --kind-3: #c98a1b;
+  --kind-4: #2f7f6e;
+  --kind-5: #5b6fa8;
+  --kind-6: #a68b90;
+
+  --radius: 0.75rem;
+  /* shadcn names, pointed at the tokens above so every shadcn part follows the design. */
+  --background: var(--bg);
+  --foreground: var(--text);
+  --card: var(--surface);
+  --card-foreground: var(--text);
+  --popover: var(--surface);
+  --popover-foreground: var(--text);
+  --primary: var(--brand);
+  --primary-foreground: var(--on-brand);
+  --secondary: var(--surface2);
+  --secondary-foreground: var(--text);
+  --muted-foreground: var(--muted);
+  --accent: var(--hover);
+  --accent-foreground: var(--text);
+  --destructive: var(--warn);
+  --input: var(--border2);
+  --ring: var(--brand-text);
+  --chart-1: var(--chart);
+  --chart-2: var(--chart2);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.637 0.237 25.331);
-  --primary-foreground: oklch(0.145 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.637 0.237 25.331);
-  --chart-1: oklch(0.72 0.14 250);
-  --chart-2: oklch(0.78 0.15 70);
+  --bg: #1a1215;
+  --surface: #241a1e;
+  --surface2: #2d2126;
+  --border: #33262b;
+  --border2: #4a383f;
+  --line: #33262b;
+  --text: #f6ecec;
+  --text2: #e2d4d6;
+  --muted: #c2b0b3;
+  --brand: #f78b8b;
+  --brand-hover: #ffa3a0;
+  --on-brand: #3a1020;
+  --brand-tint: #3a2329;
+  --brand-text: #f78b8b;
+  --brand-ring: rgba(247, 139, 139, 0.22);
+  --hover: #2d2126;
+  --good: #7fd3c4;
+  --good-bg: #173b36;
+  --warn: #f2c94c;
+  --warn-bg: #3d2e10;
+  --new: #f2c94c;
+  --on-new: #3a1020;
+  --news: #f0a8c4;
+  --news-bg: #3a2330;
+  --chart: #f78b8b;
+  --chart-fill: #3a2329;
+  --chart2: #d88bb0;
+  --track: #33262b;
+  --hatch: #8c7479;
+  --overlay: rgba(0, 0, 0, 0.58);
+  --shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+  --bar: #241a1e;
+  --sw-on: #f78b8b;
+  --sw-knob: #3a1020;
+  --toast: #f6ecec;
+  --on-toast: #1a1215;
+  --kind-1: #f78b8b;
+  --kind-2: #d88bb0;
+  --kind-3: #f2c94c;
+  --kind-4: #7fd3c4;
+  --kind-5: #9fb0e8;
+  --kind-6: #8c7479;
 }
 
 @theme inline {
+  --font-sans: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -66,7 +135,7 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
+  --color-muted: var(--surface2);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
@@ -76,6 +145,54 @@
   --color-ring: var(--ring);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
+
+  --color-surface: var(--surface);
+  --color-surface2: var(--surface2);
+  --color-border2: var(--border2);
+  --color-line: var(--line);
+  --color-text2: var(--text2);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-on-brand: var(--on-brand);
+  --color-brand-tint: var(--brand-tint);
+  --color-brand-text: var(--brand-text);
+  --color-brand-ring: var(--brand-ring);
+  --color-hover: var(--hover);
+  --color-good: var(--good);
+  --color-good-bg: var(--good-bg);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-new: var(--new);
+  --color-on-new: var(--on-new);
+  --color-news: var(--news);
+  --color-news-bg: var(--news-bg);
+  --color-chart: var(--chart);
+  --color-chart-fill: var(--chart-fill);
+  --color-chart2: var(--chart2);
+  --color-track: var(--track);
+  --color-hatch: var(--hatch);
+  --color-overlay: var(--overlay);
+  --color-bar: var(--bar);
+  --color-sw-on: var(--sw-on);
+  --color-sw-knob: var(--sw-knob);
+  --color-toast: var(--toast);
+  --color-on-toast: var(--on-toast);
+  --color-kind-1: var(--kind-1);
+  --color-kind-2: var(--kind-2);
+  --color-kind-3: var(--kind-3);
+  --color-kind-4: var(--kind-4);
+  --color-kind-5: var(--kind-5);
+  --color-kind-6: var(--kind-6);
+  --shadow-pop: var(--shadow);
+}
+
+/* "Not measured" stripes. Striped means no data, which is not the same as zero. */
+@utility hatch {
+  background-image: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 6px);
+}
+
+@utility hatch-fine {
+  background-image: repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, transparent 1.5px 5px);
 }
 
 @layer base {
@@ -83,6 +200,17 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground antialiased;
+    @apply bg-background font-sans text-[15px] text-foreground antialiased;
+  }
+  button,
+  [role='button'] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 3px solid var(--brand-text);
+    outline-offset: 2px;
   }
 }

@@ -1,4 +1,4 @@
-import { ErrorState, LoadingRows } from '@/components/layout/state-views'
+import { ErrorState, LoadingRows } from '@/components/kit/states'
 import { formatDayRange } from '@/lib/format'
 
 import { InsightList } from './insight-list'

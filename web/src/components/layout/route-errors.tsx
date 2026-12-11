@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 
-import { ErrorState } from '@/components/layout/state-views'
+import { ErrorState } from '@/components/kit/states'
 
 /** Shown when a page crashes. Never shows technical details to the user. */
 export function RouteError({ reset }: { reset: () => void }) {

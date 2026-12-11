@@ -124,10 +124,10 @@ web/                               React app.
 - TypeScript: `strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`. (`exactOptionalPropertyTypes` stays off: it breaks shadcn/Radix generated code.)
 - No `any`. No non-null `!`. `as` only at a validated boundary, with a comment.
 - File names kebab-case (`device-list.tsx`). Components PascalCase, named exports only (no default exports, except where a tool requires it). Route files follow TanStack Router conventions.
-- Structure: `routes/` (thin, composition only), `features/<name>/` (components + query hooks), `components/ui/` (shadcn), `components/layout/`, `api/` (client, keys, SSE), `lib/` (pure helpers).
+- Structure: `routes/` (thin, composition only), `features/<name>/` (components + query hooks), `components/ui/` (shadcn), `components/kit/` (the app's own reusable parts, ADR-047), `components/layout/`, `api/` (client, keys, SSE), `lib/` (pure helpers).
 - **Server state only through TanStack Query hooks** in `features/*/`. No `fetch` inside components. Query keys come from `api/query-keys.ts`.
 - Local UI state with `useState`/`useReducer`. No global state library without an ADR.
-- Browser storage (`localStorage`) only for flags about the screen, such as "the welcome was seen", and only through one helper in `lib/` (`welcome.ts`) that survives blocked storage. Never server data, the API token or personal data.
+- Browser storage (`localStorage`) only for flags about the screen, such as "the welcome was seen", and only through one helper in `lib/` (`screen-flags.ts`: welcome seen, theme, narrow menu) that survives blocked storage. Never server data, the API token or personal data.
 - React Compiler is on: do not write `useMemo`/`useCallback`/`React.memo` by hand unless a profiler shows a need, with a comment.
 - Styling: Tailwind classes only, merge with `cn()`. No CSS files except the Tailwind entry. shadcn components live in `components/ui/`; add or update them with the shadcn CLI (`bunx --bun shadcn@latest add <name>`), do not hand-edit. Known CLI quirk: it may write `from "cn"`; the correct import is `from "@/lib/utils"`, fix it right after adding.
 - Every query-driven view renders **loading, empty and error** states. Each route has an error boundary.

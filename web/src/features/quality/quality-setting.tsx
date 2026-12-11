@@ -1,5 +1,5 @@
 import type { Settings } from '@/api/generated/Settings'
-import { HelpTip } from '@/components/layout/help-tip'
+import { HelpTip } from '@/components/kit/help-tip'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'

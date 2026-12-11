@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
 
 import type { DnsSensorStatus } from '@/api/generated/DnsSensorStatus'
-import { GlossaryTip } from '@/components/layout/glossary-tip'
-import { ErrorState, LoadingRows } from '@/components/layout/state-views'
+import { GlossaryTip } from '@/components/kit/help-tip'
+import { ErrorState, LoadingRows } from '@/components/kit/states'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {

@@ -2,7 +2,7 @@ import { useId } from 'react'
 
 import type { DevicePresence } from '@/api/generated/DevicePresence'
 import type { DevicePresenceList } from '@/api/generated/DevicePresenceList'
-import { HelpTip } from '@/components/layout/help-tip'
+import { HelpTip } from '@/components/kit/help-tip'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import { formatBucket, formatDuration } from '@/lib/format'

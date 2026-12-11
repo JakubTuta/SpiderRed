@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 
-import { ErrorState, LoadingRows } from '@/components/layout/state-views'
+import { ErrorState, LoadingRows } from '@/components/kit/states'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {

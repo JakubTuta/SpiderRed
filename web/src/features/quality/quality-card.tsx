@@ -5,8 +5,8 @@ import { CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts'
 
 import type { LinkQuality } from '@/api/generated/LinkQuality'
 import type { Quality } from '@/api/generated/Quality'
-import { HelpTip } from '@/components/layout/help-tip'
-import { Query } from '@/components/layout/state-views'
+import { HelpTip } from '@/components/kit/help-tip'
+import { Query } from '@/components/kit/states'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   ChartContainer,

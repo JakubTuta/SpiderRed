@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
-import { GlossaryTip } from '@/components/layout/glossary-tip'
-import { ErrorState, Query } from '@/components/layout/state-views'
+import { GlossaryTip } from '@/components/kit/help-tip'
+import { ErrorState, Query } from '@/components/kit/states'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'

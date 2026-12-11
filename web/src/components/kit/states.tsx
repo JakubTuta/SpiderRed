@@ -1,17 +1,16 @@
 import type { UseQueryResult } from '@tanstack/react-query'
-import { AlertCircle } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from './button'
+import { Icon } from './icon'
+import { Notice } from './messages'
 
 /** Placeholder rows shown while data loads. */
 export function LoadingRows({ count = 3 }: { count?: number }) {
   return (
     <div role="status" aria-label="Loading" className="space-y-3">
       {Array.from({ length: count }, (_, index) => (
-        <Skeleton key={index} className="h-16 w-full" />
+        <div key={index} className="h-16 w-full animate-pulse rounded-2xl bg-surface2" />
       ))}
     </div>
   )
@@ -20,18 +19,14 @@ export function LoadingRows({ count = 3 }: { count?: number }) {
 /** Friendly error box with a retry button. */
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <Alert variant="destructive">
-      <AlertCircle />
-      <AlertTitle>We could not load this</AlertTitle>
-      <AlertDescription>
-        <p>{message}</p>
-        {onRetry ? (
-          <Button variant="outline" size="sm" className="mt-2" onClick={onRetry}>
-            Try again
-          </Button>
-        ) : null}
-      </AlertDescription>
-    </Alert>
+    <Notice tone="warn" role="alert" title="We could not load this">
+      <p>{message}</p>
+      {onRetry ? (
+        <Button size="sm" className="mt-2.5" onClick={onRetry}>
+          Try again
+        </Button>
+      ) : null}
+    </Notice>
   )
 }
 
@@ -51,11 +46,21 @@ export function Query<T>({
 }
 
 /** Shown when a list has nothing to show. */
-export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+export function EmptyState({
+  title,
+  children,
+  action,
+}: {
+  title: string
+  children?: ReactNode
+  action?: ReactNode
+}) {
   return (
-    <div className="rounded-lg border border-dashed p-8 text-center">
-      <p className="font-medium">{title}</p>
-      {children ? <p className="mt-1 text-sm text-muted-foreground">{children}</p> : null}
+    <div className="flex flex-col items-center gap-1 rounded-2xl border border-dashed border-border2 px-6 py-9 text-center">
+      <Icon name="sparkle" size={22} className="mb-1 text-muted-foreground" />
+      <p className="font-semibold">{title}</p>
+      {children ? <p className="max-w-md text-sm text-muted-foreground">{children}</p> : null}
+      {action ? <div className="mt-2">{action}</div> : null}
     </div>
   )
 }

@@ -1,7 +1,9 @@
-import { CircleHelp } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { GLOSSARY, type GlossaryId } from '@/lib/glossary'
+
+import { Icon } from './icon'
 
 /**
  * A small "?" button that explains a technical word in plain language.
@@ -14,12 +16,18 @@ export function HelpTip({ label, children }: { label: string; children: ReactNod
         <button
           type="button"
           aria-label={label}
-          className="inline-flex rounded-full align-middle text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="inline-flex rounded-full align-middle text-muted-foreground hover:text-foreground"
         >
-          <CircleHelp className="size-4" aria-hidden="true" />
+          <Icon name="unknown" size={16} />
         </button>
       </TooltipTrigger>
       <TooltipContent className="max-w-64">{children}</TooltipContent>
     </Tooltip>
   )
+}
+
+/** A "?" button that explains one glossary word. The text comes from `lib/glossary.ts`. */
+export function GlossaryTip({ term }: { term: GlossaryId }) {
+  const entry = GLOSSARY[term]
+  return <HelpTip label={entry.question}>{entry.short}</HelpTip>
 }

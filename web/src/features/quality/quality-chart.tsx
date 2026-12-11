@@ -5,7 +5,7 @@ import type { HistoryRange } from '@/api/generated/HistoryRange'
 import type { HistoryResolution } from '@/api/generated/HistoryResolution'
 import type { QualityBucket } from '@/api/generated/QualityBucket'
 import type { QualityHistory } from '@/api/generated/QualityHistory'
-import { HelpTip } from '@/components/layout/help-tip'
+import { HelpTip } from '@/components/kit/help-tip'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   ChartContainer,

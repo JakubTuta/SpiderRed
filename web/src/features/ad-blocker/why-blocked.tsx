@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 
 import type { BlockingStatus } from '@/api/generated/BlockingStatus'
 import type { NameCheck } from '@/api/generated/NameCheck'
-import { ErrorState } from '@/components/layout/state-views'
+import { ErrorState } from '@/components/kit/states'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'

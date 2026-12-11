@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 
 import type { Device } from '@/api/generated/Device'
 import type { Rule } from '@/api/generated/Rule'
-import { HelpTip } from '@/components/layout/help-tip'
+import { HelpTip } from '@/components/kit/help-tip'
 import { Button } from '@/components/ui/button'
 import { BlockDeviceDialog } from '@/features/blocking/block-device-dialog'
 

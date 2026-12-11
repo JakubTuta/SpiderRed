@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { EmptyState } from '@/components/layout/state-views'
+import { EmptyState } from '@/components/kit/states'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label'
 import { WelcomeDialog } from '@/features/onboarding/welcome-dialog'
 import { plural } from '@/lib/format'
 import { GLOSSARY, searchGlossary } from '@/lib/glossary'
-import { rememberWelcomeSeen } from '@/lib/welcome'
+import { rememberWelcomeSeen } from '@/lib/screen-flags'
 
 import { HOW_TOS, QUESTIONS } from './questions'
 

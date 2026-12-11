@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import { rememberWelcomeSeen, welcomeSeen } from '@/lib/welcome'
+import { rememberWelcomeSeen, welcomeSeen } from '@/lib/screen-flags'
 
 import { WelcomeDialog } from './welcome-dialog'
 

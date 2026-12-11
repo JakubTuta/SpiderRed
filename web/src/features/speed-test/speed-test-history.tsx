@@ -1,7 +1,7 @@
 import { useId } from 'react'
 
 import type { SpeedTestList } from '@/api/generated/SpeedTestList'
-import { HelpTip } from '@/components/layout/help-tip'
+import { HelpTip } from '@/components/kit/help-tip'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { formatMilliseconds } from '@/features/quality/quality-text'
 import { formatDateTime } from '@/lib/format'

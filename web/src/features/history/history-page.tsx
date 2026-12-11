@@ -1,5 +1,5 @@
 import type { HistoryRange } from '@/api/generated/HistoryRange'
-import { EmptyState, ErrorState, LoadingRows, Query } from '@/components/layout/state-views'
+import { EmptyState, ErrorState, LoadingRows, Query } from '@/components/kit/states'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useSettings } from '@/features/settings/use-settings'
 

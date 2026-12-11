@@ -4,7 +4,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import './index.css'
-import { followSystemTheme } from '@/lib/theme'
+import { startTheme } from '@/lib/theme'
 
 import { createAppRouter } from './router'
 
@@ -14,7 +14,7 @@ const queryClient = new QueryClient({
 
 const router = createAppRouter()
 
-followSystemTheme()
+startTheme()
 
 const rootElement = document.getElementById('root')
 if (!rootElement) throw new Error('The page has no #root element.')

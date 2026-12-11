@@ -2,7 +2,7 @@ import { useId } from 'react'
 
 import type { About } from '@/api/generated/About'
 import type { NamedUsageList } from '@/api/generated/NamedUsageList'
-import { HelpTip } from '@/components/layout/help-tip'
+import { HelpTip } from '@/components/kit/help-tip'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { AboutPopover } from '@/features/directory/about-popover'
 import { AlsoCounts } from '@/features/directory/also-counts'

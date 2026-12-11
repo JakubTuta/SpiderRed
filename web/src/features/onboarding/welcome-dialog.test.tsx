@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { api, fake, problem } from '@/test/handlers'
 import { renderApp } from '@/test/render'
 import { server } from '@/test/server'
-import { welcomeSeen } from '@/lib/welcome'
+import { welcomeSeen } from '@/lib/screen-flags'
 
 /** The person has never opened SpiderRed before. */
 function firstTime(): void {

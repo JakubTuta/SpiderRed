@@ -1,6 +1,6 @@
 import type { NetworkSummary } from '@/api/generated/NetworkSummary'
-import { HelpTip } from '@/components/layout/help-tip'
-import { Query } from '@/components/layout/state-views'
+import { HelpTip } from '@/components/kit/help-tip'
+import { Query } from '@/components/kit/states'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
