@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { FeedEntry } from '@/api/generated/FeedEntry'
 
-import { detailsOf, filterFeed, isFeedFilter, linesSince } from './feed-text'
+import { detailLine, filterFeed, isFeedFilter, linesSince } from './feed-text'
 
 function line(id: number, patch: Partial<FeedEntry> = {}): FeedEntry {
   return {
@@ -89,29 +89,20 @@ describe('linesSince', () => {
   })
 })
 
-describe('detailsOf', () => {
+describe('detailLine', () => {
   it('tells the other side, the port and what it is used for', () => {
-    expect(detailsOf(line(1))).toEqual([
-      { label: 'Other side', value: '93.184.216.34' },
-      { label: 'Port', value: '443' },
-      { label: 'Used for', value: 'secure web pages' },
-    ])
+    expect(detailLine(line(1))).toBe('93.184.216.34 : 443 · secure web pages')
   })
 
-  it('says a device asked, for a lookup', () => {
-    const details = detailsOf(
-      line(1, { kind: 'lookup', address: '192.168.1.20', port: null, service: null }),
-    )
-
-    expect(details).toEqual([{ label: 'Asked from', value: '192.168.1.20' }])
+  it('leaves out what it does not know', () => {
+    expect(detailLine(line(1, { service: null }))).toBe('93.184.216.34 : 443')
+    expect(detailLine(line(1, { port: null, service: null }))).toBe('93.184.216.34')
   })
 
-  it('says how much data moved in words', () => {
-    const details = detailsOf(
-      line(1, { kind: 'data', bytes: 3_020_000, port: null, service: null }),
-    )
-
-    expect(details.at(-1)).toEqual({ label: 'Amount', value: '3.0 MB' })
+  it('says a device asked, for a lookup or a block', () => {
+    const asked = { address: '192.168.1.20', port: null, service: null }
+    expect(detailLine(line(1, { kind: 'lookup', ...asked }))).toBe('Asked from 192.168.1.20')
+    expect(detailLine(line(1, { kind: 'blocked', ...asked }))).toBe('Asked from 192.168.1.20')
   })
 
   it('has nothing to say about a device that joined', () => {
@@ -123,7 +114,6 @@ describe('detailsOf', () => {
       port: null,
       service: null,
     })
-
-    expect(detailsOf(joined)).toEqual([])
+    expect(detailLine(joined)).toBeNull()
   })
 })

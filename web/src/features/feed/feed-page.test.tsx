@@ -63,20 +63,14 @@ describe('FeedPage', () => {
     expect(screen.getAllByText(/^\d\d:\d\d:\d\d$/)).toHaveLength(2)
   })
 
-  it('shows the address and the port in the details of a line', async () => {
-    const user = userEvent.setup()
+  it('shows the address, the port and what it is used for under a line', async () => {
     setFeed([line(1)])
     await renderApp('/live')
 
-    await user.click(await screen.findByText('Details'))
-
-    expect(screen.getByText('Other side')).toBeInTheDocument()
-    expect(screen.getByText('93.184.216.34')).toBeVisible()
-    expect(screen.getByText('443')).toBeVisible()
-    expect(screen.getByText('secure web pages')).toBeVisible()
+    expect(await screen.findByText('93.184.216.34 : 443 · secure web pages')).toBeVisible()
   })
 
-  it('has no details for a device that joined', async () => {
+  it('has no second line for a device that joined', async () => {
     setFeed([
       line(1, {
         kind: 'device',
@@ -91,7 +85,7 @@ describe('FeedPage', () => {
     await renderApp('/live')
 
     expect(await screen.findByText('Anna’s phone joined the network.')).toBeInTheDocument()
-    expect(screen.queryByText('Details')).not.toBeInTheDocument()
+    expect(screen.queryByText(/ : /)).not.toBeInTheDocument()
   })
 
   it('says what a program is, from the words that came with the lines', async () => {
@@ -125,7 +119,7 @@ describe('FeedPage', () => {
     await renderApp('/live')
     await findLines()
 
-    await user.click(screen.getByRole('radio', { name: 'Blocked' }))
+    await user.click(screen.getByRole('button', { name: 'Blocked' }))
 
     const rows = lines()
     expect(rows).toHaveLength(1)
@@ -209,6 +203,6 @@ describe('FeedPage', () => {
 
     await user.click(await screen.findByRole('link', { name: 'Live feed' }))
 
-    expect(await screen.findByRole('heading', { name: 'Live' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Live feed', level: 1 })).toBeInTheDocument()
   })
 })

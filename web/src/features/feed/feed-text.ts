@@ -1,12 +1,11 @@
 import type { FeedEntry } from '@/api/generated/FeedEntry'
 import type { FeedKind } from '@/api/generated/FeedKind'
-import { formatBytes } from '@/lib/format'
 
 /** What the Live page shows: every line, or one kind of line. */
 export type FeedFilter = 'all' | FeedKind
 
 export const FILTERS: readonly { value: FeedFilter; label: string }[] = [
-  { value: 'all', label: 'Everything' },
+  { value: 'all', label: 'All' },
   { value: 'connection', label: 'Connections' },
   { value: 'lookup', label: 'Lookups' },
   { value: 'blocked', label: 'Blocked' },
@@ -51,16 +50,14 @@ export function linesSince(pausedAt: number, latestId: number): number {
   return Math.max(0, latestId - pausedAt)
 }
 
-/** The facts behind a line, for its details. Empty when there is nothing more to say. */
-export function detailsOf(entry: FeedEntry): { label: string; value: string }[] {
-  const details: { label: string; value: string }[] = []
-  if (entry.address !== null) {
-    // A lookup or a block came from a device at home. For the rest it is the other side.
-    const fromDevice = entry.kind === 'lookup' || entry.kind === 'blocked'
-    details.push({ label: fromDevice ? 'Asked from' : 'Other side', value: entry.address })
-  }
-  if (entry.port !== null) details.push({ label: 'Port', value: String(entry.port) })
-  if (entry.service !== null) details.push({ label: 'Used for', value: entry.service })
-  if (entry.bytes !== null) details.push({ label: 'Amount', value: formatBytes(entry.bytes) })
-  return details
+/**
+ * The small grey line under a sentence: where it went or who asked. `null` when there is nothing
+ * more to say, as for a device that joined.
+ */
+export function detailLine(entry: FeedEntry): string | null {
+  if (entry.address === null) return null
+  // A lookup or a block came from a device at home. For the rest it is the other side.
+  if (entry.kind === 'lookup' || entry.kind === 'blocked') return `Asked from ${entry.address}`
+  const place = entry.port === null ? entry.address : `${entry.address} : ${String(entry.port)}`
+  return entry.service === null ? place : `${place} · ${entry.service}`
 }

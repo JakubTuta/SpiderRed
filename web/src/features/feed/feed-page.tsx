@@ -1,57 +1,64 @@
-import { Link } from '@tanstack/react-router'
-import { Pause, Play } from 'lucide-react'
 import { useState } from 'react'
 
 import type { ConnectionAbout } from '@/api/generated/ConnectionAbout'
 import type { FeedEntry } from '@/api/generated/FeedEntry'
+import type { FeedKind } from '@/api/generated/FeedKind'
 import type { FeedList } from '@/api/generated/FeedList'
+import { Button, TextLink } from '@/components/kit/button'
+import { Segmented, SearchField } from '@/components/kit/controls'
+import type { IconName } from '@/components/kit/icon'
+import { Chip, type ChipTone } from '@/components/kit/labels'
+import { Notice } from '@/components/kit/messages'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/kit/states'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Card, PageColumn, PageHeader } from '@/components/kit/surfaces'
 import { AboutPopover } from '@/features/directory/about-popover'
+import { useLookupSensor } from '@/features/lookups/use-lookups'
 import { formatClock } from '@/lib/format'
 
 import {
-  detailsOf,
+  detailLine,
   type FeedFilter,
   FILTERS,
   filterFeed,
-  isFeedFilter,
   KIND_WORDS,
   linesSince,
 } from './feed-text'
 import { useFeed } from './use-feed'
 
+/** How each kind of line looks. The word is always there, so colour is never the only signal. */
+const KIND_LOOK: Record<FeedKind, { tone: ChipTone; icon: IconName }> = {
+  lookup: { tone: 'brand', icon: 'globe' },
+  blocked: { tone: 'warn', icon: 'ban' },
+  data: { tone: 'news', icon: 'data' },
+  connection: { tone: 'neutral', icon: 'link' },
+  device: { tone: 'good', icon: 'devices' },
+}
+
 /** What is happening on the network, line by line, as it happens. Nothing here is saved. */
 export function FeedPage() {
   const feed = useFeed()
+  const sensor = useLookupSensor()
   const [show, setShow] = useState<FeedFilter>('all')
   const [search, setSearch] = useState('')
   // The page as it was when it was paused. `null` while it follows the feed.
   const [paused, setPaused] = useState<FeedList | null>(null)
   const shownList = paused ?? feed.data
+  const nameServerOff = sensor.isSuccess && sensor.data.state === 'off'
 
   return (
-    <section aria-labelledby="live-heading" className="space-y-4">
-      <div className="space-y-1">
-        <h2 id="live-heading" className="text-2xl font-semibold tracking-tight">
-          Live
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          What is happening on your network, as it happens. SpiderRed keeps only the latest lines,
-          in memory. Nothing is saved, and it is all gone when SpiderRed restarts.
-        </p>
-        <p className="text-sm text-muted-foreground">
-          Websites that other devices look up show here when the home name server is on. You can
-          switch it on under{' '}
-          <Link to="/blocking" className="font-medium underline underline-offset-4">
-            Protection
-          </Link>
-          .
-        </p>
-      </div>
+    <PageColumn>
+      <PageHeader title="Live feed" subtitle="What's happening, line by line. Kept in memory only.">
+        {feed.isSuccess ? (
+          <Button
+            icon={paused ? 'play' : 'pause'}
+            onClick={() => {
+              setPaused(paused ? null : feed.data)
+            }}
+          >
+            {paused ? 'Resume' : 'Pause'}
+          </Button>
+        ) : null}
+      </PageHeader>
 
       {feed.isPending ? <LoadingRows /> : null}
       {feed.isError ? (
@@ -60,53 +67,42 @@ export function FeedPage() {
       {feed.isSuccess && shownList ? (
         <>
           <div className="flex flex-wrap items-center gap-3">
-            <Input
-              type="search"
-              aria-label="Search the live feed"
-              placeholder="Search programs, websites and addresses"
-              className="max-w-xs"
+            <Segmented
+              label="Show"
+              value={show}
+              onChange={setShow}
+              options={FILTERS.map((filter) => ({ value: filter.value, label: filter.label }))}
+            />
+            <SearchField
+              label="Search the live feed"
+              placeholder="Program, website or device"
+              className="min-w-[220px] flex-1"
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value)
               }}
             />
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              size="sm"
-              value={show}
-              aria-label="Show"
-              onValueChange={(value) => {
-                // Clicking the choice that is already picked sends an empty value. Keep the choice.
-                if (isFeedFilter(value)) setShow(value)
-              }}
-            >
-              {FILTERS.map((filter) => (
-                <ToggleGroupItem key={filter.value} value={filter.value}>
-                  {filter.label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setPaused(paused ? null : feed.data)
-              }}
-            >
-              {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
-              {paused ? 'Resume' : 'Pause'}
-            </Button>
           </div>
           {paused ? (
-            <p role="status" className="text-sm text-muted-foreground">
+            <Notice tone="neutral" icon="pause" role="status">
               {pausedText(linesSince(paused.latestId, feed.data.latestId))}
-            </p>
+            </Notice>
           ) : null}
           <Lines list={shownList} show={show} search={search} />
+          <p className="text-sm text-muted-foreground">
+            Shows the newest 2,000 lines. Nothing is saved: it is all gone when SpiderRed restarts.{' '}
+            {nameServerOff ? (
+              <>
+                Lines about other devices need the home name server, which is off. You can switch it
+                on under <TextLink to="/blocking">Blocking</TextLink>.
+              </>
+            ) : sensor.isSuccess ? (
+              'Lines about other devices come from the home name server, which is running.'
+            ) : null}
+          </p>
         </>
       ) : null}
-    </section>
+    </PageColumn>
   )
 }
 
@@ -127,63 +123,58 @@ function Lines({ list, show, search }: { list: FeedList; show: FeedFilter; searc
   if (shown.length === 0) {
     return (
       <EmptyState title="No line matches">
-        Try a shorter word, or choose Everything to see all lines.
+        Try a shorter word, or choose All to see every line.
       </EmptyState>
     )
   }
   return (
-    <ul aria-label="Lines of the live feed" className="divide-y rounded-lg border">
-      {shown.map((entry) => (
-        <li key={entry.id}>
-          <Line entry={entry} about={list.about} />
-        </li>
-      ))}
-    </ul>
+    <Card className="overflow-hidden">
+      <ul aria-label="Lines of the live feed" className="divide-y divide-line">
+        {shown.map((entry) => (
+          <li key={entry.id}>
+            <Line entry={entry} about={list.about} />
+          </li>
+        ))}
+      </ul>
+    </Card>
   )
 }
 
 function Line({ entry, about }: { entry: FeedEntry; about: ConnectionAbout }) {
   const program = entry.program === null ? undefined : about.programs[entry.program]
   const website = entry.website === null ? undefined : about.websites[entry.website]
-  const details = detailsOf(entry)
+  const detail = detailLine(entry)
+  const look = KIND_LOOK[entry.kind]
   return (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2 text-sm">
-      <time dateTime={entry.at} className="w-16 shrink-0 text-muted-foreground tabular-nums">
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5 px-[22px] py-3 sm:grid-cols-[70px_112px_minmax(0,1fr)]">
+      <time dateTime={entry.at} className="text-sm text-muted-foreground tabular-nums">
         {formatClock(entry.at)}
       </time>
-      <Badge variant={entry.kind === 'blocked' ? 'default' : 'outline'} className="w-24 shrink-0">
-        {KIND_WORDS[entry.kind]}
-      </Badge>
-      <span className="min-w-0 flex-1 break-words">
-        {entry.text}
-        {program && entry.program !== null ? (
-          <>
-            {' '}
-            <AboutPopover name={entry.program} about={program} kind="program" />
-          </>
-        ) : null}
-        {website && entry.website !== null ? (
-          <>
-            {' '}
-            <AboutPopover name={entry.website} about={website} kind="website" />
-          </>
-        ) : null}
+      <span>
+        <Chip tone={look.tone} icon={look.icon}>
+          {KIND_WORDS[entry.kind]}
+        </Chip>
       </span>
-      {details.length > 0 ? (
-        <details className="w-full pl-[7.5rem] text-muted-foreground">
-          <summary className="w-fit cursor-pointer rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-            Details
-          </summary>
-          <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3">
-            {details.map((detail) => (
-              <div key={detail.label} className="contents">
-                <dt>{detail.label}</dt>
-                <dd className="break-all text-foreground">{detail.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </details>
-      ) : null}
+      <div className="col-span-2 min-w-0 sm:col-span-1">
+        <p className="break-words">
+          {entry.text}
+          {program && entry.program !== null ? (
+            <>
+              {' '}
+              <AboutPopover name={entry.program} about={program} kind="program" />
+            </>
+          ) : null}
+          {website && entry.website !== null ? (
+            <>
+              {' '}
+              <AboutPopover name={entry.website} about={website} kind="website" />
+            </>
+          ) : null}
+        </p>
+        {detail === null ? null : (
+          <p className="mt-0.5 text-[13px] break-all text-muted-foreground">{detail}</p>
+        )}
+      </div>
     </div>
   )
 }
