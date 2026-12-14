@@ -18,6 +18,8 @@ export const queryKeys = {
   router: ['router'] as const,
   live: ['live'] as const,
   feed: ['feed'] as const,
+  /** Starts with `feed`, so a `feed.changed` event makes it stale too. */
+  feedOpen: ['feed', 'open'] as const,
   quality: ['quality'] as const,
   speedTests: ['speed-tests'] as const,
   speedTestStatus: ['speed-test-status'] as const,

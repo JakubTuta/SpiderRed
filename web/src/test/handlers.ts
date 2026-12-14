@@ -22,6 +22,7 @@ import type { HistorySize } from '@/api/generated/HistorySize'
 import type { HistoryResolution } from '@/api/generated/HistoryResolution'
 import type { InsightReport } from '@/api/generated/InsightReport'
 import type { LiveSpeed } from '@/api/generated/LiveSpeed'
+import type { OpenConnectionList } from '@/api/generated/OpenConnectionList'
 import type { Quality } from '@/api/generated/Quality'
 import type { QualityHistory } from '@/api/generated/QualityHistory'
 import type { SpeedTestList } from '@/api/generated/SpeedTestList'
@@ -432,6 +433,10 @@ function noFeed(): FeedList {
   return { items: [], latestId: 0, about: noWords() }
 }
 
+function noOpenConnections(): OpenConnectionList {
+  return { items: [], usageMeasured: true, about: noWords() }
+}
+
 function noLiveSpeed(): LiveSpeed {
   return { intervalMs: 2000, points: [] }
 }
@@ -470,6 +475,8 @@ export const fake = {
   searchesStarted: 0,
   /** The lines of the live feed. Empty: nothing happened yet. */
   feed: noFeed(),
+  /** The connections that are open now. Empty: nothing is connected. */
+  openConnections: noOpenConnections(),
   /** What the echo requests to the router and the name server showed. */
   quality: noQuality(),
   /** The connection quality history. Empty items: nothing was measured. */
@@ -529,6 +536,7 @@ export function resetFake(): void {
   fake.routerRequests = []
   fake.live = noLiveSpeed()
   fake.feed = noFeed()
+  fake.openConnections = noOpenConnections()
   fake.deviceSaid = {}
   fake.searchesStarted = 0
   fake.quality = noQuality()
@@ -623,6 +631,7 @@ export const handlers = [
   http.get(api('/api/v1/network'), () => HttpResponse.json(fake.network)),
   http.get(api('/api/v1/live'), () => HttpResponse.json(fake.live)),
   http.get(api('/api/v1/feed'), () => HttpResponse.json(fake.feed)),
+  http.get(api('/api/v1/feed/open'), () => HttpResponse.json(fake.openConnections)),
   http.get(api('/api/v1/quality'), () => HttpResponse.json(fake.quality)),
   http.get(api('/api/v1/speed-tests'), () => HttpResponse.json(fake.speedTests)),
   http.get(api('/api/v1/history/quality'), ({ request }) => {

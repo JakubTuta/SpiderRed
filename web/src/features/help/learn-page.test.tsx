@@ -103,6 +103,17 @@ describe('the Learn page', () => {
     expect(screen.getByRole('heading', { name: 'Delivery network (CDN)' })).toHaveFocus()
   })
 
+  it('opens the question that the address names, and leaves the others closed', () => {
+    renderWithProviders(<LearnPage focus="question-no-website-name" />)
+
+    const question = 'Why does a program show only an address and no website name?'
+    expect(screen.getByRole('button', { name: question })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText(/HTTPS is not the reason/)).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'How does SpiderRed know the website names?' }),
+    ).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('is the page that the menu calls Learn', async () => {
     await renderApp('/learn')
     expect(await screen.findByRole('heading', { level: 1, name: 'Learn' })).toBeInTheDocument()

@@ -171,6 +171,15 @@ export const QUESTIONS: readonly Question[] = [
     ],
   },
   {
+    id: 'no-website-name',
+    question: 'Why does a program show only an address and no website name?',
+    answer: [
+      'SpiderRed learns website names from lookups, not from your traffic. Before a program opens a website, it asks Windows "where is this name?". SpiderRed sees that question and remembers the answer. When the program connects to that address, it shows the name.',
+      'Some programs ask in their own way, and Windows never hears the question. Browsers such as Chrome, Edge, Brave and Vivaldi do this, and so do apps built on them. SpiderRed then knows only the address. HTTPS is not the reason: it hides the page and what you type, not who you connect to. To name those websites SpiderRed would have to read your traffic, and it never does.',
+      'Programs that ask Windows, such as most other programs on your PC, get names by themselves. A name is also missing for a connection that was open before SpiderRed started, or whose lookup was more than an hour ago.',
+    ],
+  },
+  {
     id: 'website-names',
     question: 'How does SpiderRed know the website names?',
     answer: [

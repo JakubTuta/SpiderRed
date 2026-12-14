@@ -12,19 +12,21 @@ import { GLOSSARY, searchGlossary } from '@/lib/glossary'
 import { rememberWelcomeSeen } from '@/lib/screen-flags'
 
 import { HOW_TOS, QUESTIONS } from './questions'
-import { wordAnchor } from './word-anchor'
+import { questionAnchor, wordAnchor } from './word-anchor'
 
 /**
  * Answers to the questions people ask, and the words SpiderRed uses.
- * `focus` is the part of the address after `#`: when it names a word, that word is shown.
+ * `focus` is the part of the address after `#`: when it names a word, that word is shown, and
+ * when it names a question (`question-<id>`), that question is open.
  */
 export function LearnPage({ focus }: { focus?: string }) {
   const [query, setQuery] = useState('')
   const [welcomeOpen, setWelcomeOpen] = useState(false)
   const found = searchGlossary(query)
+  const openQuestion = focus?.startsWith('question-') === true ? focus : undefined
 
   useEffect(() => {
-    if (!focus?.startsWith('word-')) return
+    if (!focus?.startsWith('word-') && !focus?.startsWith('question-')) return
     const heading = document.getElementById(focus)
     heading?.scrollIntoView()
     heading?.focus()
@@ -126,17 +128,22 @@ export function LearnPage({ focus }: { focus?: string }) {
         <SectionHeader title="Common questions" />
         <Card className="overflow-hidden">
           {QUESTIONS.map((item, index) => (
-            <Disclosure
+            <div
               key={item.id}
-              title={item.question}
+              id={questionAnchor(item.id)}
               className={index > 0 ? 'border-t border-border' : undefined}
             >
-              <div className="flex max-w-[760px] flex-col gap-2 text-sm leading-normal text-text2">
-                {item.answer.map((paragraph) => (
-                  <p key={paragraph}>{paragraph}</p>
-                ))}
-              </div>
-            </Disclosure>
+              <Disclosure
+                title={item.question}
+                defaultOpen={openQuestion === questionAnchor(item.id)}
+              >
+                <div className="flex max-w-[760px] flex-col gap-2 text-sm leading-normal text-text2">
+                  {item.answer.map((paragraph) => (
+                    <p key={paragraph}>{paragraph}</p>
+                  ))}
+                </div>
+              </Disclosure>
+            </div>
           ))}
         </Card>
       </section>

@@ -231,6 +231,93 @@ async fn tells_what_a_program_moved_once_ten_seconds_are_over() {
 }
 
 #[tokio::test]
+async fn lists_the_connections_that_are_open_with_when_they_opened_and_what_they_moved() {
+    let mut h = harness(BackendMode::InProcess).await;
+    h.source.set_program_traffic(Some(moved(0, 0)));
+    h.app.poll_now().await;
+    h.source
+        .set_dns_answers(vec![looked_up("example.com", SERVER)]);
+    h.source
+        .set_connections(vec![chrome(SERVER, 50_000), chrome(SERVER, 50_001)]);
+    h.source.set_program_traffic(Some(moved(3_000, 400)));
+    h.app.poll_now().await;
+
+    let (status, body) = get_json(&h.router, "/api/v1/feed/open").await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["usageMeasured"], true);
+    let rows = body["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "two connections to one place are one row");
+    let row = &rows[0];
+    assert_eq!(row["program"], "chrome");
+    assert_eq!(row["remoteKind"], "website");
+    assert_eq!(row["remoteName"], "example.com");
+    assert_eq!(row["address"], SERVER);
+    assert_eq!(row["port"], 443);
+    assert_eq!(row["connections"], 2);
+    assert_eq!(row["openedBeforeStart"], false);
+    assert_eq!(row["receivedBytes"], 3_000);
+    assert_eq!(row["sentBytes"], 400);
+    assert!(row["openedAt"].as_str().unwrap().ends_with('Z'), "{row}");
+}
+
+#[tokio::test]
+async fn says_a_connection_was_open_before_it_looked_and_forgets_it_when_it_closes() {
+    let source = Arc::new(FakeNetSource::new());
+    source.set_connections(vec![chrome(SERVER, 50_000)]);
+    let mut app = App::new(
+        harness_support::ADDR.parse().unwrap(),
+        ServerConfig::new(ApiToken::from_hex(harness_support::TOKEN).unwrap()),
+        Host::in_process(Arc::clone(&source)),
+        Arc::new(Store::open_in_memory().unwrap()),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    let router = app.router();
+    app.poll_now().await;
+
+    let rows = items(&router, "/api/v1/feed/open").await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["openedBeforeStart"], true);
+    assert_eq!(rows[0]["remoteKind"], "internet");
+
+    source.set_connections(vec![]);
+    app.poll_now().await;
+
+    assert!(items(&router, "/api/v1/feed/open").await.is_empty());
+}
+
+#[tokio::test]
+async fn leaves_the_bytes_out_when_data_per_program_is_not_measured() {
+    let mut h = harness(BackendMode::InProcess).await;
+    h.source.set_connections(vec![chrome(SERVER, 50_000)]);
+    h.app.poll_now().await;
+
+    let (_, body) = get_json(&h.router, "/api/v1/feed/open").await;
+
+    assert_eq!(body["usageMeasured"], false);
+    assert_eq!(body["items"][0]["receivedBytes"], Value::Null);
+    assert_eq!(body["items"][0]["sentBytes"], Value::Null);
+}
+
+#[tokio::test]
+async fn asks_for_the_token_on_the_open_connections() {
+    let h = harness(BackendMode::InProcess).await;
+    let response = send(
+        &h.router,
+        axum::http::Request::builder()
+            .uri("/api/v1/feed/open")
+            .header(header::HOST, harness_support::ADDR)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn leaves_out_small_amounts_of_data() {
     let mut h = harness(BackendMode::InProcess).await;
     h.source.set_program_traffic(Some(moved(0, 0)));

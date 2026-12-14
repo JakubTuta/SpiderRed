@@ -31,6 +31,7 @@ pub mod live_rates;
 pub mod model;
 pub mod net_source;
 pub mod network;
+pub mod open_connections;
 pub mod oui;
 pub mod plain;
 pub mod presence;

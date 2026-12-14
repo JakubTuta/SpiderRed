@@ -4,13 +4,14 @@ import type { ConnectionAbout } from '@/api/generated/ConnectionAbout'
 import type { FeedEntry } from '@/api/generated/FeedEntry'
 import type { FeedKind } from '@/api/generated/FeedKind'
 import type { FeedList } from '@/api/generated/FeedList'
+import type { OpenConnectionList } from '@/api/generated/OpenConnectionList'
 import { Button, TextLink } from '@/components/kit/button'
 import { Segmented, SearchField } from '@/components/kit/controls'
 import type { IconName } from '@/components/kit/icon'
 import { Chip, type ChipTone } from '@/components/kit/labels'
 import { Notice } from '@/components/kit/messages'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/kit/states'
-import { Card, PageColumn, PageHeader } from '@/components/kit/surfaces'
+import { Card, PageColumn, PageHeader, SectionHeader } from '@/components/kit/surfaces'
 import { AboutPopover } from '@/features/directory/about-popover'
 import { useLookupSensor } from '@/features/lookups/use-lookups'
 import { formatClock } from '@/lib/format'
@@ -23,7 +24,9 @@ import {
   KIND_WORDS,
   linesSince,
 } from './feed-text'
+import { OpenConnections } from './open-connections'
 import { useFeed } from './use-feed'
+import { useOpenConnections } from './use-open-connections'
 
 /** How each kind of line looks. The word is always there, so colour is never the only signal. */
 const KIND_LOOK: Record<FeedKind, { tone: ChipTone; icon: IconName }> = {
@@ -37,22 +40,29 @@ const KIND_LOOK: Record<FeedKind, { tone: ChipTone; icon: IconName }> = {
 /** What is happening on the network, line by line, as it happens. Nothing here is saved. */
 export function FeedPage() {
   const feed = useFeed()
+  const open = useOpenConnections()
   const sensor = useLookupSensor()
   const [show, setShow] = useState<FeedFilter>('all')
   const [search, setSearch] = useState('')
   // The page as it was when it was paused. `null` while it follows the feed.
   const [paused, setPaused] = useState<FeedList | null>(null)
+  // The open connections as they were then, so what is being read does not move.
+  const [pausedOpen, setPausedOpen] = useState<OpenConnectionList | null>(null)
   const shownList = paused ?? feed.data
   const nameServerOff = sensor.isSuccess && sensor.data.state === 'off'
 
   return (
     <PageColumn>
-      <PageHeader title="Live feed" subtitle="What's happening, line by line. Kept in memory only.">
+      <PageHeader
+        title="Live feed"
+        subtitle="What is connected now, and what is happening, line by line. Kept in memory only."
+      >
         {feed.isSuccess ? (
           <Button
             icon={paused ? 'play' : 'pause'}
             onClick={() => {
               setPaused(paused ? null : feed.data)
+              setPausedOpen(paused ? null : (open.data ?? null))
             }}
           >
             {paused ? 'Resume' : 'Pause'}
@@ -60,12 +70,15 @@ export function FeedPage() {
         ) : null}
       </PageHeader>
 
+      <OpenConnections result={open} frozen={pausedOpen} />
+
       {feed.isPending ? <LoadingRows /> : null}
       {feed.isError ? (
         <ErrorState message={feed.error.message} onRetry={() => void feed.refetch()} />
       ) : null}
       {feed.isSuccess && shownList ? (
         <>
+          <SectionHeader title="What happened" hint="Line by line, newest first." />
           <div className="flex flex-wrap items-center gap-3">
             <Segmented
               label="Show"

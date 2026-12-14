@@ -5,7 +5,7 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use jiff::{SignedDuration, Timestamp};
-use spiderred_core::api::{Connection, Device, FeedEntry};
+use spiderred_core::api::{Connection, Device, FeedEntry, OpenConnection};
 use spiderred_core::feed::{Feed, Remote};
 use spiderred_core::live::Resource;
 use tokio::sync::broadcast;
@@ -109,6 +109,11 @@ impl FeedLog {
         let mut inner = self.lock();
         let added = inner.feed.settle(now) > 0;
         self.announce(&mut inner, added, now);
+    }
+
+    /// The connections that are open now (ADR-048).
+    pub(crate) fn open_connections(&self, usage_measured: bool) -> Vec<OpenConnection> {
+        self.lock().feed.open_connections(usage_measured)
     }
 
     /// Forgets every line, because the history was deleted.

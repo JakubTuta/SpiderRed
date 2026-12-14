@@ -338,6 +338,52 @@ pub struct FeedList {
     pub about: ConnectionAbout,
 }
 
+/// One program and one place it is connected to right now. Several connections of the same
+/// program to the same address are one row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OpenConnection {
+    /// Program name to show, the same as in [`Connection::program`].
+    pub program: String,
+    /// What the other side is.
+    pub remote_kind: RemoteKind,
+    /// Name to show for the other side: a website, a device, "This PC" or "Internet".
+    pub remote_name: String,
+    /// The address of the other side.
+    pub address: String,
+    /// The port on the other side. When the program uses several, the one of its oldest
+    /// connection.
+    pub port: u16,
+    /// What the port is for, in words. `None` when it is not a well known one.
+    pub service: Option<String>,
+    /// How many connections the row holds.
+    pub connections: u32,
+    /// When SpiderRed first saw the oldest of them open.
+    pub opened_at: Timestamp,
+    /// The oldest was already open when SpiderRed first looked, so it was opened earlier than
+    /// `opened_at` says.
+    pub opened_before_start: bool,
+    /// Bytes that came in with this place since SpiderRed saw the row open. `None` when data per
+    /// program is not measured, as without the background helper.
+    pub received_bytes: Option<u64>,
+    /// Bytes that went out, as `received_bytes`.
+    pub sent_bytes: Option<u64>,
+}
+
+/// Answer of `GET /api/v1/feed/open`: what is connected right now (ADR-048).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OpenConnectionList {
+    /// The rows, the ones that moved the most data first.
+    pub items: Vec<OpenConnection>,
+    /// `false` when data per program cannot be measured right now. The rows have no bytes then.
+    pub usage_measured: bool,
+    /// Plain words for the programs and websites in `items`, said once per name.
+    pub about: ConnectionAbout,
+}
+
 /// What the desktop app sends to `POST /api/v1/speed-tests` after a speed test (ADR-042).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

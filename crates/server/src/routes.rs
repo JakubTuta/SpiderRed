@@ -14,8 +14,8 @@ use futures_util::{Stream, StreamExt, stream};
 use spiderred_core::api::{
     AlertList, ConnectionList, Device, DeviceDetail, DeviceList, DeviceSource, DnsSensorState,
     DnsSensorStatus, FeedList, HISTORY_DAYS_CHOICES, Health, LIVE_INTERVAL_CHOICES, LiveSpeed,
-    MergeDeviceRequest, NetworkSummary, Quality, RemoteKind, Settings, TrafficList,
-    UpdateDeviceRequest, UpdateSettingsRequest,
+    MergeDeviceRequest, NetworkSummary, OpenConnectionList, Quality, RemoteKind, Settings,
+    TrafficList, UpdateDeviceRequest, UpdateSettingsRequest,
 };
 use spiderred_core::control::changes;
 use spiderred_core::devices::display_name;
@@ -59,6 +59,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/live", get(live_speed))
         .route("/api/v1/quality", get(quality))
         .route("/api/v1/feed", get(feed))
+        .route("/api/v1/feed/open", get(open_connections))
         .route("/api/v1/alerts", get(alerts))
         .route("/api/v1/settings", get(settings).patch(update_settings))
         .route("/api/v1/lookups", get(lookups))
@@ -473,6 +474,37 @@ async fn feed(
     Ok(Json(FeedList {
         items,
         latest_id,
+        about,
+    }))
+}
+
+/// The connections that are open now, with when each opened and how much data it moved (ADR-048).
+async fn open_connections(
+    State(state): State<AppState>,
+) -> Result<Json<OpenConnectionList>, ApiError> {
+    let usage_measured = state.live.borrow().traffic.available;
+    let items = state.feed.open_connections(usage_measured);
+    let files = with_store(&state.store, |store| {
+        Ok(ProgramFiles::from_saved(store.program_files()?))
+    })
+    .await?;
+    let websites: Vec<&str> = items
+        .iter()
+        .filter(|row| row.remote_kind == RemoteKind::Website)
+        .map(|row| row.remote_name.as_str())
+        .collect();
+    let mut about = about_names(
+        items.iter().map(|row| row.program.as_str()),
+        websites.iter().copied(),
+        &files,
+    );
+    let filter = state.blocking.filter.current();
+    mark_listed(&mut about, websites.iter().copied(), &|name| {
+        filter.is_listed(name)
+    });
+    Ok(Json(OpenConnectionList {
+        items,
+        usage_measured,
         about,
     }))
 }

@@ -10,8 +10,9 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 
-use crate::api::{Connection, Device, FeedEntry, FeedKind, RemoteKind};
+use crate::api::{Connection, Device, FeedEntry, FeedKind, OpenConnection, RemoteKind};
 use crate::devices::clients_by_address;
+use crate::open_connections::OpenTracker;
 use crate::plain;
 
 /// How many lines are kept. Older ones are forgotten.
@@ -298,6 +299,7 @@ pub struct Feed {
     gate: Gate,
     tally: Tally,
     observer: Observer,
+    open: OpenTracker,
 }
 
 impl Feed {
@@ -320,6 +322,9 @@ impl Feed {
         connections: Option<&[Connection]>,
         devices: &[Device],
     ) -> usize {
+        if let Some(connections) = connections {
+            self.open.observe(now, connections);
+        }
         let mut added = 0;
         for event in self.observer.observe(connections, devices) {
             if let Event::Opened {
@@ -400,7 +405,14 @@ impl Feed {
         received: u64,
         sent: u64,
     ) {
+        self.open.add_bytes(program, remote.address, received, sent);
         self.tally.add(now, program, remote, received, sent);
+    }
+
+    /// The connections that are open now, the ones that moved the most data first (ADR-048).
+    /// `usage_measured` is `false` when data per program is not measured.
+    pub fn open_connections(&self, usage_measured: bool) -> Vec<OpenConnection> {
+        self.open.rows(usage_measured)
     }
 
     /// Makes lines of what was added up, when the window is over. Returns how many were added.

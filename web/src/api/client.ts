@@ -19,6 +19,7 @@ import type { InsightReport } from './generated/InsightReport'
 import type { HistoryRange } from './generated/HistoryRange'
 import type { HistorySize } from './generated/HistorySize'
 import type { LiveSpeed } from './generated/LiveSpeed'
+import type { OpenConnectionList } from './generated/OpenConnectionList'
 import type { Quality } from './generated/Quality'
 import type { QualityHistory } from './generated/QualityHistory'
 import type { SpeedTestList } from './generated/SpeedTestList'
@@ -134,6 +135,11 @@ export function getSpeedTests(): Promise<SpeedTestList> {
 /** What happened on the network lately, in plain words. Kept in memory by the backend. */
 export function getFeed(): Promise<FeedList> {
   return request('/api/v1/feed')
+}
+
+/** The connections that are open now, with when each opened and what it moved (ADR-048). */
+export function getOpenConnections(): Promise<OpenConnectionList> {
+  return request('/api/v1/feed/open')
 }
 
 /** The last ten minutes of how fast this PC and the whole home moved data. */
