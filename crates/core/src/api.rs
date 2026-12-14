@@ -1150,6 +1150,17 @@ pub struct NamedLookupList {
     pub other_lookups: u64,
 }
 
+/// Answer of `GET /api/v1/history/size`: how much room the saved data takes on this PC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HistorySize {
+    /// Bytes of the database that hold data, without the free pages in it. History is nearly
+    /// all of it; the devices, rules and settings are small. About, not exact: the file on disk
+    /// can be a little bigger.
+    pub used_bytes: u64,
+}
+
 /// Answer of `GET /api/v1/history/blocked`: how many lookups were answered with "no" over a
 /// range, and for which names (ADR-045). Names only: no device.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

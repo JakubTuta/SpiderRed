@@ -17,8 +17,8 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 use spiderred_core::api::{
-    AdapterKind, DevicePresenceList, HistoryRange, HistoryResolution, NamedUsageList, Settings,
-    UsageHistory,
+    AdapterKind, DevicePresenceList, HistoryRange, HistoryResolution, HistorySize, NamedUsageList,
+    Settings, UsageHistory,
 };
 use spiderred_core::devices::Sighting;
 use spiderred_core::etw::dns_client::DnsAnswer;
@@ -677,6 +677,19 @@ async fn refuses_a_range_it_does_not_know() {
 }
 
 #[tokio::test]
+async fn answers_how_many_bytes_the_saved_data_uses() {
+    let mut h = harness().await;
+    record_some_use(&mut h).await;
+
+    let size: HistorySize = get!(h, "/api/v1/history/size");
+
+    assert!(size.used_bytes > 0, "an open database is never empty");
+    assert_eq!(size.used_bytes, h.store.used_bytes().unwrap());
+    let body: Value = serde_json::from_slice(&get_body(&h, "/api/v1/history/size").await).unwrap();
+    assert!(body["usedBytes"].is_u64(), "{body}");
+}
+
+#[tokio::test]
 async fn asks_for_the_token_on_every_history_address() {
     let h = harness().await;
     for (method, uri) in [
@@ -684,6 +697,7 @@ async fn asks_for_the_token_on_every_history_address() {
         ("GET", "/api/v1/history/programs"),
         ("GET", "/api/v1/history/websites"),
         ("GET", "/api/v1/history/devices"),
+        ("GET", "/api/v1/history/size"),
         ("DELETE", "/api/v1/history"),
     ] {
         let (status, _) = send(&h, method, uri, false).await;

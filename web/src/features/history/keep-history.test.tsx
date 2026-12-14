@@ -108,6 +108,28 @@ describe('Keep and delete history', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('says about how big the history file is, and how big it is after a delete', async () => {
+    const user = userEvent.setup()
+    renderPast()
+
+    expect(await screen.findByText('The history file is about 4.3 MB.')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Delete all history…' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete all history?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Delete all history' }))
+
+    expect(await screen.findByText('The history file is about 120 KB.')).toBeInTheDocument()
+  })
+
+  it('says so when it cannot tell how big the history file is', async () => {
+    server.use(http.get(api('/api/v1/history/size'), () => problem(500, 'No size.')))
+    renderPast()
+
+    expect(
+      await screen.findByText('We can’t tell how big the history file is.'),
+    ).toBeInTheDocument()
+  })
+
   it('does not delete the history when the person changes their mind', async () => {
     const user = userEvent.setup()
     renderPast()

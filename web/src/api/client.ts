@@ -17,6 +17,7 @@ import type { FeedList } from './generated/FeedList'
 import type { Health } from './generated/Health'
 import type { InsightReport } from './generated/InsightReport'
 import type { HistoryRange } from './generated/HistoryRange'
+import type { HistorySize } from './generated/HistorySize'
 import type { LiveSpeed } from './generated/LiveSpeed'
 import type { Quality } from './generated/Quality'
 import type { QualityHistory } from './generated/QualityHistory'
@@ -245,6 +246,11 @@ export function getBlockedStats(range: HistoryRange): Promise<BlockedStats> {
  */
 export function checkName(name: string): Promise<NameCheck> {
   return request(`/api/v1/rules/check?name=${encodeURIComponent(name)}`)
+}
+
+/** How many bytes the saved data takes on this PC, about. */
+export function getHistorySize(): Promise<HistorySize> {
+  return request('/api/v1/history/size')
 }
 
 /** Deletes all history. Devices and settings stay. */

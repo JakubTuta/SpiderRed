@@ -9,8 +9,8 @@ use axum::{Json, Router};
 use jiff::Timestamp;
 use spiderred_core::api::{
     BlockedStats, DeviceLookupList, DeviceLookups, DevicePresence, DevicePresenceList, DnsCoverage,
-    HistoryRange, HistoryResolution, NamedLookup, NamedLookupList, NamedUsage, NamedUsageList,
-    NewSpeedTest, QualityHistory, SpeedTestList, SpeedTestResult, UsageHistory,
+    HistoryRange, HistoryResolution, HistorySize, NamedLookup, NamedLookupList, NamedUsage,
+    NamedUsageList, NewSpeedTest, QualityHistory, SpeedTestList, SpeedTestResult, UsageHistory,
 };
 use spiderred_core::directory::{group_websites, kinds_of};
 use spiderred_core::dns_sensor::{coverage, is_encrypted_dns_name};
@@ -58,6 +58,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/v1/history/lookup-devices", get(lookup_devices))
         .route("/api/v1/history/lookups", get(lookups))
         .route("/api/v1/history/blocked", get(blocked))
+        .route("/api/v1/history/size", get(size))
 }
 
 /// What a query string asks for: a range, and for one view also a device.
@@ -546,6 +547,12 @@ fn measured_seconds(rows: &[spiderred_core::history::SensorRow]) -> u64 {
     rows.iter()
         .fold(0_u64, |sum, row| sum.saturating_add(row.measured_ms))
         / 1000
+}
+
+/// How much room the saved data takes. Reading is open to every user, as for the rest of the history.
+async fn size(State(state): State<AppState>) -> Result<Json<HistorySize>, ApiError> {
+    let used_bytes = with_store(&state.store, spiderred_store::Store::used_bytes).await?;
+    Ok(Json(HistorySize { used_bytes }))
 }
 
 /// Deletes all history. Devices and settings stay.

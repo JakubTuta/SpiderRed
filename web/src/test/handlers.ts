@@ -18,6 +18,7 @@ import type { DevicePresenceList } from '@/api/generated/DevicePresenceList'
 import type { DnsSensorStatus } from '@/api/generated/DnsSensorStatus'
 import type { FeedList } from '@/api/generated/FeedList'
 import type { HistoryRange } from '@/api/generated/HistoryRange'
+import type { HistorySize } from '@/api/generated/HistorySize'
 import type { HistoryResolution } from '@/api/generated/HistoryResolution'
 import type { InsightReport } from '@/api/generated/InsightReport'
 import type { LiveSpeed } from '@/api/generated/LiveSpeed'
@@ -216,6 +217,8 @@ export interface FakeHistory {
   requestedRanges: string[]
   /** How many times "Delete history" was asked for. */
   deletions: number
+  /** What `GET /api/v1/history/size` answers. */
+  usedBytes: number
 }
 
 export function initialHistory(): FakeHistory {
@@ -226,6 +229,7 @@ export function initialHistory(): FakeHistory {
     devices: { starts: [], watchedSeconds: [], items: [] },
     requestedRanges: [],
     deletions: 0,
+    usedBytes: 4_300_000,
   }
 }
 
@@ -734,9 +738,13 @@ export const handlers = [
   }),
   http.delete(api('/api/v1/history'), () => {
     const deletions = fake.history.deletions + 1
-    fake.history = { ...initialHistory(), deletions }
+    // What is left after a delete: the devices, the rules and the empty tables.
+    fake.history = { ...initialHistory(), deletions, usedBytes: 120_000 }
     return new HttpResponse(null, { status: 204 })
   }),
+  http.get(api('/api/v1/history/size'), () =>
+    HttpResponse.json({ usedBytes: fake.history.usedBytes } satisfies HistorySize),
+  ),
   http.get(api('/api/v1/blocking'), () => HttpResponse.json(fake.blocking)),
   http.patch(api('/api/v1/blocking'), async ({ request }) => {
     const change = (await request.json()) as UpdateBlockingRequest

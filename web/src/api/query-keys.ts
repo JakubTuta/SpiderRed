@@ -39,6 +39,7 @@ export const historyKeys = {
   deviceLookups: (deviceId: number, range: HistoryRange) =>
     [...queryKeys.history, 'lookups', deviceId, range] as const,
   blocked: (range: HistoryRange) => [...queryKeys.history, 'blocked', range] as const,
+  size: [...queryKeys.history, 'size'] as const,
 }
 
 /** The blocking queries. All start with `queryKeys.blocking`, so one event makes them all stale. */

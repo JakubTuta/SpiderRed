@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   deleteHistory,
   getDeviceHistory,
+  getHistorySize,
   getProgramHistory,
   getUsageHistory,
   getWebsiteHistory,
@@ -36,6 +37,15 @@ export function useDeviceHistory(range: HistoryRange) {
   return useQuery({
     queryKey: historyKeys.devices(range),
     queryFn: () => getDeviceHistory(range),
+  })
+}
+
+/** How much room the saved data takes. Asked again once a minute, because history grows. */
+export function useHistorySize() {
+  return useQuery({
+    queryKey: historyKeys.size,
+    queryFn: getHistorySize,
+    refetchInterval: 60_000,
   })
 }
 

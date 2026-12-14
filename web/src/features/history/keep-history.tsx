@@ -6,9 +6,10 @@ import { HelpTip } from '@/components/kit/help-tip'
 import { Notice } from '@/components/kit/messages'
 import { ConfirmDialog } from '@/components/kit/modal'
 import { useUpdateSettings } from '@/features/settings/use-settings'
+import { formatBytes } from '@/lib/format'
 
 import { RETENTION_CHOICES, retentionLabel } from './ranges'
-import { useDeleteHistory } from './use-history'
+import { useDeleteHistory, useHistorySize } from './use-history'
 
 /** How long SpiderRed remembers how much data was used and when devices were online. */
 export function KeepHistorySetting({ historyDays }: { historyDays: number }) {
@@ -76,6 +77,7 @@ export function KeepHistorySetting({ historyDays }: { historyDays: number }) {
 export function DeleteHistorySetting() {
   const [open, setOpen] = useState(false)
   const remove = useDeleteHistory()
+  const size = useHistorySize()
 
   return (
     <div className="flex flex-col gap-3 border-t border-line pt-4">
@@ -84,6 +86,13 @@ export function DeleteHistorySetting() {
           <span className="font-semibold">Delete all history</span>
           <span className="text-sm text-muted-foreground">
             Removes what SpiderRed saved about the past. Devices and their names stay.
+          </span>
+          <span className="text-sm text-muted-foreground">
+            {size.data
+              ? `The history file is about ${formatBytes(size.data.usedBytes)}.`
+              : size.isError
+                ? 'We can’t tell how big the history file is.'
+                : 'Checking how big the history file is…'}
           </span>
         </div>
         <Button

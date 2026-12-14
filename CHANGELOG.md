@@ -4,6 +4,10 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- **Settings › History** says about how big the history file is, next to **Delete all history**.
+
 ## [1.1.2] - 2026-12-11
 
 ### Changed
