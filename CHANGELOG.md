@@ -4,6 +4,8 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-14
+
 ### Added
 
 - **Live feed › Open now**: a list above the lines of what is connected right now, one row for each program and place. It says when SpiderRed saw it open, how long it has been open and how much data moved, updates by itself, can be searched, and stops when you press **Pause**. A connection that was already open when SpiderRed started says "Before" and "At least", because it opened earlier.
