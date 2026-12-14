@@ -1,8 +1,12 @@
 //! The tray notification for devices that just joined the network.
 
+use crate::api::AlertLink;
+
 /// One device that just joined.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlertDevice {
+    /// The device, as in `Device::id`.
+    pub id: i64,
     /// The name the device gave itself, if it did.
     pub name: Option<String>,
     /// Who made its network chip, if known.
@@ -26,6 +30,15 @@ pub struct ToastText {
 }
 
 impl NewDeviceAlert {
+    /// Where a click on the notification leads: the page of the device when there is one, the
+    /// list of devices when there are several.
+    pub fn link(&self) -> AlertLink {
+        match self.devices.as_slice() {
+            [only] => AlertLink::Device { id: only.id },
+            _ => AlertLink::Devices,
+        }
+    }
+
     /// The words for the notification, in plain language. `None` when there is nothing to say.
     pub fn toast_text(&self) -> Option<ToastText> {
         let body = match self.devices.as_slice() {
@@ -58,6 +71,7 @@ mod tests {
 
     fn device(name: Option<&str>, vendor: Option<&str>) -> AlertDevice {
         AlertDevice {
+            id: 7,
             name: name.map(str::to_owned),
             vendor: vendor.map(str::to_owned),
         }
@@ -109,6 +123,22 @@ mod tests {
             ]),
             "3 new devices just joined. Open SpiderRed to see them."
         );
+    }
+
+    #[test]
+    fn leads_to_the_page_of_the_device_when_one_joined() {
+        let alert = NewDeviceAlert {
+            devices: vec![device(None, None)],
+        };
+        assert_eq!(alert.link(), AlertLink::Device { id: 7 });
+    }
+
+    #[test]
+    fn leads_to_the_list_when_several_joined() {
+        let alert = NewDeviceAlert {
+            devices: vec![device(None, None), device(Some("Galaxy"), None)],
+        };
+        assert_eq!(alert.link(), AlertLink::Devices);
     }
 
     #[test]

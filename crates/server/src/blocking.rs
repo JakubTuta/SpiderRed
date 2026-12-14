@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp};
-use spiderred_core::api::{PauseReason, Rule};
+use spiderred_core::api::{AlertLink, PauseReason, Rule};
 use spiderred_core::blocklists;
 use spiderred_core::control::desired::{DesiredPrograms, desired_programs};
 use spiderred_core::control::known_paths::KnownPaths;
@@ -229,6 +229,7 @@ impl Blocker {
                     "SpiderRed stopped without warning twice in a short time, so blocking \
                      started paused. You can switch it on again on the Blocking page."
                         .to_owned(),
+                    Some(AlertLink::Blocking),
                 );
                 let _ = self.events.send(Resource::Blocking);
             }

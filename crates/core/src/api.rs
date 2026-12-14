@@ -928,6 +928,27 @@ pub struct Alert {
     pub body: String,
     /// When it happened.
     pub created_at: Timestamp,
+    /// The page of the app that says more, for when the person clicks the notification.
+    /// `None` when the alert has none.
+    pub link: Option<AlertLink>,
+}
+
+/// Where a click on an alert leads in the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", tag = "page")]
+#[ts(export)]
+pub enum AlertLink {
+    /// The page of one device.
+    Device {
+        /// The device, as in [`Device::id`].
+        id: i64,
+    },
+    /// The list of devices.
+    Devices,
+    /// The Blocking page.
+    Blocking,
+    /// The page about the past, where the weekly summary is.
+    Past,
 }
 
 /// Answer of `GET /api/v1/alerts`.

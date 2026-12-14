@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
+import { OPEN_PAGE_EVENT } from '@/lib/open-page'
 import { fake } from '@/test/handlers'
 import { renderApp } from '@/test/render'
 
@@ -108,6 +109,21 @@ describe('the page frame', () => {
   })
 })
 
+describe('a request from the desktop app to open a page', () => {
+  it('opens the page of a device, and ignores a page it does not know', async () => {
+    await renderApp('/')
+    await screen.findByRole('navigation', { name: 'Main' })
+
+    window.dispatchEvent(new CustomEvent(OPEN_PAGE_EVENT, { detail: '/settings' }))
+    expect(screen.queryByRole('heading', { level: 1, name: 'Settings' })).not.toBeInTheDocument()
+
+    const device = fake.devices[0]
+    if (!device) throw new Error('the fake network has no device')
+    window.dispatchEvent(new CustomEvent(OPEN_PAGE_EVENT, { detail: `/devices/${device.id}` }))
+    expect(await screen.findByRole('heading', { level: 1, name: device.name })).toBeInTheDocument()
+  })
+})
+
 describe('the alerts button', () => {
   it('counts what was not opened yet, lists it newest first, and counts down once opened', async () => {
     fake.alerts = [
@@ -116,12 +132,14 @@ describe('the alerts button', () => {
         title: 'A new device joined',
         body: 'Unnamed device is on your network.',
         createdAt: new Date().toISOString(),
+        link: { page: 'device', id: 9 },
       },
       {
         id: 2,
         title: 'Weekly summary',
         body: 'Your week is ready.',
         createdAt: new Date().toISOString(),
+        link: null,
       },
     ]
     const user = userEvent.setup()

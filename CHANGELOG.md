@@ -10,6 +10,10 @@ All notable changes are recorded here. Format: [Keep a Changelog](https://keepac
 - When a program looks up website names in its own way (browsers such as Chrome, Edge, Brave and Vivaldi do), the Live feed now says why its rows only have an address.
 - **Settings › History** says about how big the history file is, next to **Delete all history**.
 
+### Fixed
+
+- Clicking the notification about a new device now opens SpiderRed on that device's page (on the list of devices when several joined at once). It works while the notification is still on the screen; Windows does not report a click once the notification has moved to the notification list. Notifications about paused blocking, a stopped name server and the weekly summary open their page the same way.
+
 ## [1.1.2] - 2026-12-11
 
 ### Changed

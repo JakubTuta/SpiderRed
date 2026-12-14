@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use spiderred_core::alerts::ToastText;
-use spiderred_core::api::Settings;
+use spiderred_core::api::{AlertLink, Settings};
 use spiderred_core::history::week_start;
 use spiderred_core::insights::digest_text;
 use spiderred_core::live::LiveState;
@@ -111,7 +111,7 @@ impl DigestSender {
         match due {
             Ok(Due::Say(text)) => {
                 tracing::info!("sending the weekly summary");
-                self.log.push(text.title, text.body);
+                self.log.push(text.title, text.body, Some(AlertLink::Past));
             }
             Ok(Due::Nothing) => {
                 tracing::info!("the week was watched too little for a weekly summary");

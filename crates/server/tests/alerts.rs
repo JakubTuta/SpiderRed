@@ -332,6 +332,53 @@ async fn lists_alerts_for_the_desktop_app_and_returns_only_newer_ones() {
 }
 
 #[tokio::test]
+async fn points_the_alert_at_the_page_of_the_one_device_that_joined() {
+    let mut h = harness().await;
+    h.source.set_neighbors(vec![
+        neighbor("192.168.1.1", ROUTER),
+        neighbor("192.168.1.30", TV),
+    ]);
+    h.app.poll_now().await;
+
+    let (_, body) = get_alerts(&h, "").await;
+    let link = &body["items"][0]["link"];
+    assert_eq!(link["page"], "device");
+    assert!(link["id"].as_i64().is_some_and(|id| id > 0), "{link}");
+
+    // The id is the one the device list gives, so the page the click opens exists.
+    let request = Request::builder()
+        .uri("/api/v1/devices")
+        .header(header::HOST, ADDR)
+        .header(header::AUTHORIZATION, bearer())
+        .body(Body::empty())
+        .unwrap();
+    let response = h.router.clone().oneshot(request).await.unwrap();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let devices: Value = serde_json::from_slice(&bytes).unwrap();
+    let ids: Vec<&Value> = devices["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|device| &device["id"])
+        .collect();
+    assert!(ids.contains(&&link["id"]), "{link} is not in {ids:?}");
+}
+
+#[tokio::test]
+async fn points_the_alert_at_the_device_list_when_several_joined() {
+    let mut h = harness().await;
+    h.source.set_neighbors(vec![
+        neighbor("192.168.1.1", ROUTER),
+        neighbor("192.168.1.30", TV),
+        neighbor("192.168.1.31", LAPTOP),
+    ]);
+    h.app.poll_now().await;
+
+    let (_, body) = get_alerts(&h, "").await;
+    assert_eq!(body["items"][0]["link"], json!({ "page": "devices" }));
+}
+
+#[tokio::test]
 async fn refuses_a_query_it_does_not_understand() {
     let h = harness().await;
     for query in [

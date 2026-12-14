@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use spiderred_core::api::Alert;
+use spiderred_core::api::{Alert, AlertLink};
 
 /// How many alerts are kept. A window that was closed for a while only needs the news.
 const KEPT: usize = 16;
@@ -28,7 +28,7 @@ struct Inner {
 
 impl AlertLog {
     /// Adds an alert as the newest one.
-    pub(crate) fn push(&self, title: String, body: String) {
+    pub(crate) fn push(&self, title: String, body: String, link: Option<AlertLink>) {
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         inner.last_id += 1;
         let alert = Alert {
@@ -36,6 +36,7 @@ impl AlertLog {
             title,
             body,
             created_at: jiff::Timestamp::now(),
+            link,
         };
         if inner.items.len() == KEPT {
             inner.items.pop_front();
@@ -80,12 +81,17 @@ mod tests {
     fn numbers_alerts_from_one_and_returns_only_newer_ones() {
         let log = AlertLog::default();
         assert!(log.after(0).is_empty());
-        log.push("a".to_owned(), "first".to_owned());
-        log.push("b".to_owned(), "second".to_owned());
+        log.push("a".to_owned(), "first".to_owned(), None);
+        log.push(
+            "b".to_owned(),
+            "second".to_owned(),
+            Some(AlertLink::Devices),
+        );
         assert_eq!(ids(&log.after(0)), [1, 2]);
         assert_eq!(ids(&log.after(1)), [2]);
         assert!(log.after(2).is_empty());
         assert_eq!(log.after(1)[0].body, "second");
+        assert_eq!(log.after(1)[0].link, Some(AlertLink::Devices));
     }
 
     #[test]
@@ -109,7 +115,7 @@ mod tests {
     fn keeps_only_the_newest_alerts() {
         let log = AlertLog::default();
         for number in 0..(KEPT + 4) {
-            log.push("t".to_owned(), number.to_string());
+            log.push("t".to_owned(), number.to_string(), None);
         }
         let kept = log.after(0);
         assert_eq!(kept.len(), KEPT);

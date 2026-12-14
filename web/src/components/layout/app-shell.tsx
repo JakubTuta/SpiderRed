@@ -1,8 +1,9 @@
-import { useRouterState } from '@tanstack/react-router'
+import { useRouter, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 
 import { ToastProvider } from '@/components/kit/toast'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { listenForOpenPage } from '@/lib/open-page'
 import { rememberSlimMenu, savedSlimMenu } from '@/lib/screen-flags'
 
 import { Sidebar } from './sidebar'
@@ -33,11 +34,21 @@ export function AppShell({ children, live = true }: { children: ReactNode; live?
   const slim = chosen ?? narrow
   const main = useRef<HTMLElement>(null)
   const path = useRouterState({ select: (state) => state.location.pathname })
+  const router = useRouter()
 
   // A new page starts at the top.
   useEffect(() => {
     main.current?.scrollTo(0, 0)
   }, [path])
+
+  // The desktop app asks for a page when a notification is clicked.
+  useEffect(
+    () =>
+      listenForOpenPage((page) => {
+        router.history.push(page)
+      }),
+    [router],
+  )
 
   return (
     <TooltipProvider>

@@ -14,7 +14,8 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use spiderred_core::api::{
-    DnsCoverage, DnsSensorChecks, DnsSensorProblem, DnsSensorState, DnsSensorStatus, Settings,
+    AlertLink, DnsCoverage, DnsSensorChecks, DnsSensorProblem, DnsSensorState, DnsSensorStatus,
+    Settings,
 };
 use spiderred_core::dns_sensor::{
     InFlight, LookupTally, MAX_TCP_CONNECTIONS, MAX_TCP_PER_CLIENT, SELF_TEST_NAME, backup_address,
@@ -609,6 +610,7 @@ impl DnsSensor {
                     "The home name server is not working. {} Devices use their backup name server.",
                     describe(problem)
                 ),
+                Some(AlertLink::Blocking),
             );
         }
         self.refresh_status();

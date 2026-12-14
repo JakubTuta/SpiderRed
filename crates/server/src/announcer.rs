@@ -107,6 +107,7 @@ impl Announcer {
                 devices.iter().find(|device| device.mac == mac)
             })
             .map(|device| AlertDevice {
+                id: device.id,
                 name: device.discovered_name.clone(),
                 vendor: device.vendor.clone(),
             })
@@ -122,7 +123,7 @@ impl Announcer {
             devices: new_devices,
         };
         if let Some(text) = alert.toast_text() {
-            self.log.push(text.title, text.body);
+            self.log.push(text.title, text.body, Some(alert.link()));
         }
         // Nobody listening is normal: the desktop app reads the log instead.
         let _ = self.alerts.send(alert);
